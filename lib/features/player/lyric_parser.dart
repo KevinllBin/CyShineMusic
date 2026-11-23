@@ -64,19 +64,25 @@ class KaraokeWordTiming {
 class KaraokeLyricsParser {
   const KaraokeLyricsParser._();
 
-  static final _lineTimeExp = RegExp(
-    r'\[(\d{1,3}(?::\d{1,3}){0,2}(?:\.\d{1,3})?)\]',
-  );
+  static const _timeToken = r'\d{1,3}(?::\d{1,3}){0,2}(?:\.\d{1,3})?';
+  static const _dottedTimeToken = r'\d{1,3}\.\d{2}\.\d{2,3}';
+  static final _lineTimeExp = RegExp('\\[($_timeToken)\\]');
   static final _leadingTimeFieldExp = RegExp(r'^(?:\[[\d:.]+\])+');
   static final _wordTimingExp = RegExp(r'<(\d+),(\d+)>');
-  static final _absWordTagExp = RegExp(
-    r'<(\d{1,3}(?::\d{1,3}){0,2}(?:\.\d{1,3})?)>',
+  static final _absWordTagExp = RegExp('<($_timeToken)>');
+  static final _embeddedLineTimeExp = RegExp(
+    '\\[($_timeToken|$_dottedTimeToken)\\]',
+  );
+  static final _squareWordTagExp = RegExp(
+    r'\[((?:\d{1,3}:){1,2}\d{1,3}\.\d{1,3}|'
+    '$_dottedTimeToken'
+    r')\]',
   );
 
   /// Parses a single combined lyric string read back from a local file's
   /// embedded tag (written by `LyricBuilder.build`). That text may carry
-  /// absolute-timestamp word tags (`<mm:ss.xxx>`, distinct
-  /// from the API's `<offsetMs,durationMs>` word format) and, when
+  /// absolute-timestamp word tags (`<mm:ss.xxx>`, `[mm:ss.xxx]` or
+  /// `[mm.ss.xx]`, distinct from the API's `<offsetMs,durationMs>`) and, when
   /// translation/roman tracks were embedded too, reuses the main lyric's
   /// timestamps for those extra blocks. Lines are grouped by timestamp: the
   /// first occurrence is the main lyric (with its word tags converted into
@@ -88,10 +94,29 @@ class KaraokeLyricsParser {
       if (trimmed.isEmpty) continue;
       final field = _leadingTimeFieldExp.firstMatch(trimmed);
       if (field == null) continue;
-      final body = trimmed.substring(field.end);
+      final timeTags = _embeddedLineTimeExp
+          .allMatches(field.group(0)!)
+          .toList(growable: false);
+      if (timeTags.isEmpty) continue;
+      var body = trimmed.substring(field.end);
+      final hasSquareWordTags =
+          !_absWordTagExp.hasMatch(body) && _squareWordTagExp.hasMatch(body);
+      if (hasSquareWordTags) {
+        // Inline tags identify a word-timed line. Its first tag anchors the
+        // line and its last leading tag starts the first word.
+        final firstWord = _normalizeEmbeddedTime(timeTags.last.group(1)!);
+        final taggedBody = body.trimLeft().replaceAllMapped(
+          _squareWordTagExp,
+          (tag) => '<${_normalizeEmbeddedTime(tag.group(1)!)}>',
+        );
+        body = _absWordTagExp.matchAsPrefix(taggedBody) != null
+            ? taggedBody
+            : '<$firstWord>$taggedBody';
+      }
       if (body.replaceAll(_absWordTagExp, '').trim().isEmpty) continue;
-      for (final time in _lineTimeExp.allMatches(field.group(0)!)) {
-        final ms = _parseTimeMs(time.group(1)!);
+      final lineTimes = hasSquareWordTags ? timeTags.take(1) : timeTags;
+      for (final time in lineTimes) {
+        final ms = _parseTimeMs(_normalizeEmbeddedTime(time.group(1)!));
         if (ms == null) continue;
         bodiesByMs.putIfAbsent(ms, () => []).add(body);
       }
@@ -100,9 +125,14 @@ class KaraokeLyricsParser {
     final sortedMs = bodiesByMs.keys.toList()..sort();
     for (final ms in sortedMs) {
       final bodies = bodiesByMs[ms]!;
-      final words = _parseAbsoluteWords(bodies.first);
       final text = bodies.first.replaceAll(_absWordTagExp, '').trim();
       if (text.isEmpty) continue;
+      final parsedWords = _parseAbsoluteWords(bodies.first);
+      // The karaoke renderer draws the timed words. Keep the full line visible
+      // when incomplete timestamps leave part of the text without a range.
+      final words = parsedWords.map((word) => word.text).join().trim() == text
+          ? parsedWords
+          : const <KaraokeWordTiming>[];
       String? extraAt(int index) {
         if (index >= bodies.length) return null;
         final value = bodies[index].replaceAll(_absWordTagExp, '').trim();
@@ -123,6 +153,13 @@ class KaraokeLyricsParser {
       );
     }
     return KaraokeLyrics(_finalizeLineEnds(lines));
+  }
+
+  static String _normalizeEmbeddedTime(String label) {
+    final dot = label.indexOf('.');
+    return dot >= 0 && label.indexOf('.', dot + 1) >= 0
+        ? label.replaceFirst('.', ':')
+        : label;
   }
 
   /// Absolute word tags carry absolute timestamps and bracket each word:

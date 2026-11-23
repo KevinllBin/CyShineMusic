@@ -886,6 +886,38 @@ void main() {
       expect(lyrics.lines.first.words, isEmpty);
       expect(lyrics.lines.first.endMs, 3000);
     });
+
+    test('parseEmbedded reads square tags as absolute word boundaries', () {
+      final lyrics = KaraokeLyricsParser.parseEmbedded(
+        '[00:01.000][00.01.20]你[00.01.45]好[00.01.80]\n'
+        '[00.01.00]Hi\n'
+        '[00:03.000][00:03.100]再[00:03.300]见[00:03.600]',
+      );
+
+      expect(lyrics.lines.map((line) => line.startMs), [1000, 3000]);
+      final first = lyrics.lines.first;
+      expect(first.text, '你好');
+      expect(first.translation, 'Hi');
+      expect(first.words.map((word) => word.text), ['你', '好']);
+      expect(first.words.map((word) => word.startMs), [1200, 1450]);
+      expect(first.words.map((word) => word.endMs), [1450, 1800]);
+      expect(lyrics.lines.last.words.map((word) => word.text), ['再', '见']);
+    });
+
+    test('parseEmbedded preserves repeated lines and incomplete word text', () {
+      final lyrics = KaraokeLyricsParser.parseEmbedded(
+        '[00:01.000][00.03.00]Refrain [Live]\n'
+        '[00.05.00]你[00.05.30]好',
+      );
+
+      expect(lyrics.lines.map((line) => line.startMs), [1000, 3000, 5000]);
+      expect(lyrics.lines.map((line) => line.text), [
+        'Refrain [Live]',
+        'Refrain [Live]',
+        '你好',
+      ]);
+      expect(lyrics.lines.every((line) => !line.hasWordTiming), isTrue);
+    });
   });
 
   group('WY yrc', () {
