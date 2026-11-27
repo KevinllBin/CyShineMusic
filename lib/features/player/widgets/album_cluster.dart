@@ -8,7 +8,9 @@ import '../../../core/storage/settings_store.dart';
 import '../../shell/player_pull_scope.dart';
 import '../../shell/player_transition.dart';
 import '../player_controller.dart';
+import 'immersive_album_art.dart';
 import 'mini_lyrics_panel.dart';
+import 'player_layout.dart';
 import 'player_palette.dart';
 import 'player_cover_actions_sheet.dart';
 import 'spinning_cover_art.dart';
@@ -18,9 +20,15 @@ const double _compactAlbumContentLift = 36;
 const double _miniLyricsBottomInset = 20;
 
 class AlbumPage extends ConsumerWidget {
-  const AlbumPage({super.key, this.wide = false, this.onOpenLyrics});
+  const AlbumPage({
+    super.key,
+    this.wide = false,
+    this.immersive = false,
+    this.onOpenLyrics,
+  });
 
   final bool wide;
+  final bool immersive;
   final VoidCallback? onOpenLyrics;
 
   @override
@@ -64,6 +72,10 @@ class AlbumPage extends ConsumerWidget {
         final metadataKey = track == null
             ? 'album-metadata:loading'
             : 'album-metadata:${track.id}:${track.album}';
+        final immersiveHeight = math.min(
+          constraints.maxWidth,
+          math.max(0.0, constraints.maxHeight - 132),
+        );
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -71,7 +83,11 @@ class AlbumPage extends ConsumerWidget {
               child: Transform.translate(
                 offset: Offset(
                   0,
-                  reserveMiniLyrics ? -_compactAlbumContentLift : 0,
+                  immersive
+                      ? -24
+                      : reserveMiniLyrics
+                      ? -_compactAlbumContentLift
+                      : 0,
                 ),
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
@@ -79,8 +95,11 @@ class AlbumPage extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox.square(
-                        dimension: resolvedCoverSize,
+                      SizedBox(
+                        width: immersive
+                            ? constraints.maxWidth
+                            : resolvedCoverSize,
+                        height: immersive ? immersiveHeight : resolvedCoverSize,
                         // The tap recognizer coexists with the parent's vertical
                         // pull recognizer, so dragging still dismisses the page.
                         child: PlayerPullHandle(
@@ -100,38 +119,39 @@ class AlbumPage extends ConsumerWidget {
                                         wide: wide,
                                       ),
                                     ),
-                              child: PlayerCoverAnchor(
-                                expanded: true,
-                                child: track == null
-                                    ? _LoadingAlbumArtwork(
-                                        size: resolvedCoverSize,
-                                      )
-                                    : SpinningCoverArt(
-                                        track: track,
-                                        size: resolvedCoverSize,
-                                        placeholder: ColoredBox(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.34,
-                                          ),
-                                          child: Center(
-                                            child: Icon(
-                                              Icons.album_rounded,
-                                              size: 56,
-                                              color: playerMuted(context),
+                              child: immersive && track != null
+                                  ? ImmersiveAlbumCover(track: track)
+                                  : PlayerCoverAnchor(
+                                      expanded: true,
+                                      child: track == null
+                                          ? _LoadingAlbumArtwork(
+                                              size: resolvedCoverSize,
+                                            )
+                                          : SpinningCoverArt(
+                                              track: track,
+                                              size: resolvedCoverSize,
+                                              placeholder: ColoredBox(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.34,
+                                                ),
+                                                child: Center(
+                                                  child: Icon(
+                                                    Icons.album_rounded,
+                                                    size: 56,
+                                                    color: playerMuted(context),
+                                                  ),
+                                                ),
+                                              ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black
+                                                      .withValues(alpha: 0.16),
+                                                  blurRadius: 28,
+                                                  offset: const Offset(0, 18),
+                                                ),
+                                              ],
                                             ),
-                                          ),
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(
-                                              alpha: 0.16,
-                                            ),
-                                            blurRadius: 28,
-                                            offset: const Offset(0, 18),
-                                          ),
-                                        ],
-                                      ),
-                              ),
+                                    ),
                             ),
                           ),
                         ),
@@ -151,7 +171,9 @@ class AlbumPage extends ConsumerWidget {
             ),
             if (showMiniLyrics)
               Positioned(
-                left: 0,
+                left: immersive
+                    ? playerCompactOuterInset + playerContentInset
+                    : 0,
                 bottom: _miniLyricsBottomInset,
                 width: math.min(320, constraints.maxWidth * 0.78),
                 child: MiniLyricsPanel(onOpenLyrics: onOpenLyrics!),

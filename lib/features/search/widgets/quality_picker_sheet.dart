@@ -9,6 +9,7 @@ import '../../../core/music_sources/music_url_resolver.dart';
 import '../../../core/services/download_service.dart';
 import '../../../core/ui/app_toast.dart';
 import '../../../core/ui/app_sheet.dart';
+import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../../core/ui/expressive_download_button.dart';
 import '../../music_sources/music_source_action_guard.dart';
@@ -104,6 +105,7 @@ class _QualityPickerSheetState extends ConsumerState<QualityPickerSheet> {
                       'download-quality-option-${option.type.code}',
                     ),
                     option: option,
+                    source: widget.music.source,
                     selected: false,
                     showSelection: false,
                     onPressed: _submitting
@@ -224,42 +226,29 @@ class _QualityPickerSheetState extends ConsumerState<QualityPickerSheet> {
                   ],
                 ),
                 const SizedBox(height: 22),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _submitting
-                            ? null
-                            : () => Navigator.of(context).maybePop(),
-                        child: const Text('取消'),
+                AppConfirmationButtons(
+                  onCancel: _submitting
+                      ? null
+                      : () => Navigator.of(context).maybePop(),
+                  onConfirm: _submitting ? null : _onConfirm,
+                  confirmChild: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ExpressiveDownloadGlyph(
+                        isLoading: _submitting,
+                        size: 24,
+                        foregroundColor: _submitting
+                            ? scheme.primary
+                            : scheme.onPrimary,
+                        secondaryColor: _submitting
+                            ? scheme.tertiary
+                            : scheme.onPrimary,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        onPressed: _submitting ? null : _onConfirm,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ExpressiveDownloadGlyph(
-                              isLoading: _submitting,
-                              size: 24,
-                              foregroundColor: _submitting
-                                  ? scheme.primary
-                                  : scheme.onPrimary,
-                              secondaryColor: _submitting
-                                  ? scheme.tertiary
-                                  : scheme.onPrimary,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(_submitting ? '准备中...' : '开始下载'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Text(_submitting ? '准备中...' : '开始下载'),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -316,9 +305,10 @@ class _QualityPickerSheetState extends ConsumerState<QualityPickerSheet> {
 
   String _qualityLabel(QualityOption option) {
     final size = option.size?.trim();
-    return size == null || size.isEmpty
-        ? option.type.code
-        : '${option.type.code} · $size';
+    final label = widget.music.source == MusicSource.am
+        ? qualityName(option.type, source: MusicSource.am)
+        : option.type.code;
+    return size == null || size.isEmpty ? label : '$label · $size';
   }
 
   Future<void> _onConfirm() => _download(_selected);

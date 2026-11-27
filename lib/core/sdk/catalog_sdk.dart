@@ -9,14 +9,16 @@ import 'catalog/qs_catalog.dart';
 
 class CatalogSdk {
   static bool supports(MusicSource source, SearchCategory category) =>
-      category == SearchCategory.songs ||
-      category == SearchCategory.all ||
-      const {
-        MusicSource.wy,
-        MusicSource.tx,
-        MusicSource.kw,
-        MusicSource.qs,
-      }.contains(source);
+      source == MusicSource.am
+      ? category != SearchCategory.playlists
+      : category == SearchCategory.songs ||
+            category == SearchCategory.all ||
+            const {
+              MusicSource.wy,
+              MusicSource.tx,
+              MusicSource.kw,
+              MusicSource.qs,
+            }.contains(source);
 
   static Future<CatalogResult> search(
     String keyword,

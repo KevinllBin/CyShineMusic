@@ -11,6 +11,7 @@ import '../../../core/ui/app_toast.dart';
 import '../../playlists/playlist_browser_sheet.dart';
 import '../../playlists/playlist_store.dart';
 import '../../search/widgets/quality_picker_sheet.dart';
+import '../../settings/widgets/player_appearance_settings.dart';
 import '../player_controller.dart';
 import 'player_quality_sheet.dart';
 
@@ -28,6 +29,23 @@ Future<void> showPlayerCoverActionsSheet(
   neutralSurface: true,
   builder: (_) => _PlayerCoverActionsSheet(track: track, wide: wide),
 );
+
+Future<void> _showPlayerAppearanceSheet(BuildContext context) =>
+    showAppSheet<void>(
+      context: context,
+      heightFraction: 0.78,
+      fitsContent: true,
+      floating: true,
+      neutralSurface: true,
+      builder: (_) => const AppSheetLayout(
+        title: PlayerAppearanceSettings.title,
+        centerTitle: true,
+        body: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: PlayerAppearanceSettings(showHeader: false),
+        ),
+      ),
+    );
 
 Future<void> _addCurrentMusicToPlaylist(
   BuildContext context,
@@ -221,6 +239,12 @@ class _PlayerCoverActionsSheet extends ConsumerWidget {
             if (unavailable != null) prism.ListFooter(text: unavailable),
             const SizedBox(height: 24),
             prism.generateGroup([
+              prism.DecorationListItem(
+                key: const ValueKey('player-cover-action-appearance'),
+                title: const Text(PlayerAppearanceSettings.title),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                onPressed: () => unawaited(_showPlayerAppearanceSheet(context)),
+              ),
               prism.DecorationListItem(
                 key: const ValueKey('player-cover-action-mini-lyrics'),
                 title: const Text('迷你歌词'),

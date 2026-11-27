@@ -1,11 +1,14 @@
 import 'enums.dart';
 
 class MusicUrl {
-  const MusicUrl({required this.url, this.type, this.fileName});
+  const MusicUrl({required this.url, this.type, this.fileName, this.release});
 
   final String url;
   final Quality? type;
   final String? fileName;
+
+  /// Ephemeral stream resources; credentials and callbacks are never serialized.
+  final Future<void> Function()? release;
 
   factory MusicUrl.fromJson(Map<String, dynamic> json) => MusicUrl(
     url: (json['url'] as String?) ?? '',

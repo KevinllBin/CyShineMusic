@@ -228,10 +228,9 @@ class DownloadService {
               throw Exception('音源未返回音频地址');
             }
             final resolvedQuality = musicUrl.type ?? requestedQuality;
-            final extension = FileNaming.extensionFor(
-              requestedQuality,
-              resolvedQuality,
-            );
+            final extension = music.source == MusicSource.am
+                ? 'm4a'
+                : FileNaming.extensionFor(requestedQuality, resolvedQuality);
             final fileName = FileNaming.build(
               music,
               extension,
@@ -283,6 +282,8 @@ class DownloadService {
               }
               await _deleteTemporaryFile(candidateTmpPath);
               rethrow;
+            } finally {
+              await musicUrl.release?.call();
             }
             log('step3 OK source=${source.name} bytes downloaded to tmp');
             return _DownloadedAudio(

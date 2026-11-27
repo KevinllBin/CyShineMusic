@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ui/car_display_layout.dart';
@@ -8,6 +9,7 @@ import '../shell/player_transition.dart';
 import 'player_controller.dart';
 import 'widgets/album_cluster.dart';
 import 'widgets/immersive_background.dart';
+import 'widgets/immersive_album_art.dart';
 import 'widgets/lyrics_panel.dart';
 import 'widgets/player_layout.dart';
 import 'widgets/top_chrome_row.dart';
@@ -51,6 +53,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     final showEmpty = ref.watch(
       playerControllerProvider.select((s) => s.track == null && !s.loading),
     );
+    final immersive =
+        !showEmpty &&
+        MediaQuery.orientationOf(context) == Orientation.portrait &&
+        !CarDisplayLayout.wideOf(context) &&
+        ref.watch(
+          settingsProvider.select(
+            (s) => s.immersivePlayerEnabled && !s.carPadModeEnabled,
+          ),
+        );
 
     ref.listen<PlayerState>(playerControllerProvider, (prev, next) {
       // The page outlives the route, so without this guard a playback error
@@ -67,7 +78,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     // Back handling and pop scoping live in AppShell: this subtree is a
     // sibling of the route content rather than the route itself, so a
     // PopScope here would register against the shell's own ModalRoute.
-    return IgnorePointer(
+    final chrome = SafeArea(
+      key: const ValueKey('player-chrome'),
+      child: Column(
+        children: [
+          TopChromeRow(onOpenSongs: () => widget.onDismissRequested('/songs')),
+          Expanded(
+            child: showEmpty
+                ? const _EmptyPlayer()
+                : _NowPlayingBody(immersive: immersive),
+          ),
+        ],
+      ),
+    );
+    final page = IgnorePointer(
       ignoring: !widget.active,
       child: Scaffold(
         key: PlayerTransitionScope.maybeOf(context)?.pageKey,
@@ -83,37 +107,44 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
               child: FadeTransition(
                 opacity: widget.progress.drive(const PlayerPhase(0, 0.12)),
                 child: RepaintBoundary(
-                  child: ImmersiveBackground(revealProgress: widget.progress),
+                  child: immersive
+                      ? const ImmersiveAlbumBackdrop()
+                      : ImmersiveBackground(revealProgress: widget.progress),
                 ),
               ),
             ),
             FadeTransition(
               opacity: widget.progress.drive(const PlayerPhase(0.33, 0.86)),
-              child: SafeArea(
-                key: const ValueKey('player-chrome'),
-                child: Column(
-                  children: [
-                    TopChromeRow(
-                      onOpenSongs: () => widget.onDismissRequested('/songs'),
-                    ),
-                    Expanded(
-                      child: showEmpty
-                          ? const _EmptyPlayer()
-                          : const _NowPlayingBody(),
-                    ),
-                  ],
-                ),
-              ),
+              child: immersive
+                  ? Theme(
+                      data: Theme.of(
+                        context,
+                      ).copyWith(colorScheme: const ColorScheme.dark()),
+                      child: chrome,
+                    )
+                  : chrome,
             ),
           ],
         ),
       ),
     );
+    if (!immersive || !widget.active) return page;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: page,
+    );
   }
 }
 
 class _NowPlayingBody extends ConsumerStatefulWidget {
-  const _NowPlayingBody();
+  const _NowPlayingBody({required this.immersive});
+
+  final bool immersive;
 
   @override
   ConsumerState<_NowPlayingBody> createState() => _NowPlayingBodyState();
@@ -268,13 +299,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
     // Keep the lyrics' horizontal inset inside each row so their blur halos
     // have room before reaching the pager clips. Text starts at the same
     // position as the progress track, including the slider's own inset.
+    // The immersive artwork reaches both edges. Keep all text and controls
+    // aligned to the same insets in either mode.
+    final outerInset = widget.immersive ? 0.0 : playerCompactOuterInset;
+    final contentInset =
+        playerCompactOuterInset + playerContentInset - outerInset;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        playerCompactOuterInset,
-        4,
-        playerCompactOuterInset,
-        14,
-      ),
+      padding: EdgeInsets.fromLTRB(outerInset, 4, outerInset, 14),
       child: Column(
         children: [
           Expanded(
@@ -304,10 +335,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                         key: const ValueKey('player-compact-album-clip'),
                         clipBehavior: Clip.hardEdge,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: playerContentInset,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: widget.immersive
+                                ? 0
+                                : playerContentInset,
                           ),
-                          child: AlbumPage(onOpenLyrics: _openLyricsPage),
+                          child: AlbumPage(
+                            onOpenLyrics: _openLyricsPage,
+                            immersive: widget.immersive,
+                          ),
                         ),
                       ),
                       ClipRect(
@@ -316,7 +352,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                         child: LyricsPanel(
                           edgeFadeEnabled: !_compactPagerMoving,
                           horizontalPadding:
-                              playerContentInset + playerProgressTrackInset,
+                              contentInset + playerProgressTrackInset,
                         ),
                       ),
                     ],
@@ -325,9 +361,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: playerContentInset),
-            child: TransportBar(),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: contentInset),
+            child: const TransportBar(),
           ),
         ],
       ),

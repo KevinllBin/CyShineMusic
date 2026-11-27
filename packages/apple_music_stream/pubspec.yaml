@@ -1,0 +1,19 @@
+name: apple_music_stream
+description: Apple Music HLS sample decryption and seekable M4A streams for BASS.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.4
+  flutter: '>=3.41.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.cyshine.apple_music_stream
+        pluginClass: AppleMusicStreamPlugin

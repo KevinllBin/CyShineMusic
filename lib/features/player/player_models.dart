@@ -66,9 +66,15 @@ class PlayerTrack {
     required String? coverUrl,
     Iterable<Quality>? availableQualities,
   }) {
+    final catalogueOptions = music.sortedQualities;
+    final catalogueQualities = catalogueOptions.map((item) => item.type);
+    final qualities =
+        music.source == MusicSource.am && catalogueOptions.isNotEmpty
+        ? catalogueQualities
+        : availableQualities ?? catalogueQualities;
     final qualityOptions = _mergeQualityOptions(
-      availableQualities ?? music.sortedQualities.map((item) => item.type),
-      music.sortedQualities,
+      qualities,
+      catalogueOptions,
       selected: quality,
     );
     return PlayerTrack(

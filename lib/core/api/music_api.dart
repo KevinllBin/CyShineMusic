@@ -13,24 +13,41 @@ import '../models/search_category.dart';
 import '../models/online_collection_kind.dart';
 import '../sdk/catalog_sdk.dart';
 import '../sdk/catalog/qs_catalog.dart';
+import '../sdk/catalog/apple_music_catalog.dart';
+import '../sdk/internal/builders.dart';
 import '../sdk/leaderboard_sdk.dart';
 import '../sdk/music_sdk.dart' as sdk;
 import '../sdk/playlist_catalog_sdk.dart';
 import '../sdk/playlist_sdk.dart';
 import '../sdk/qs_sdk.dart';
 import '../storage/settings_store.dart';
+import '../storage/apple_music_card_store.dart';
 
 class MusicApi {
   MusicApi({
     Iterable<MusicSource> enabledSearchSources = kDefaultEnabledSearchSources,
     Iterable<MusicSource> searchSourceOrder = kDefaultDiscoverySourceOrder,
+    AppleMusicCatalog? appleMusic,
+    Future<String> Function()? readAppleMusicCard,
   }) : _enabledSearchSources = Set<MusicSource>.unmodifiable(
          enabledSearchSources,
        ),
-       _searchSourceOrder = List<MusicSource>.unmodifiable(searchSourceOrder);
+       _searchSourceOrder = List<MusicSource>.unmodifiable(searchSourceOrder),
+       _appleMusic = appleMusic,
+       _readAppleMusicCard = readAppleMusicCard;
 
   final Set<MusicSource> _enabledSearchSources;
   final List<MusicSource> _searchSourceOrder;
+  final AppleMusicCatalog? _appleMusic;
+  final Future<String> Function()? _readAppleMusicCard;
+
+  Future<String> _appleCard() async {
+    final card = await _readAppleMusicCard?.call();
+    if (_appleMusic == null || card == null || card.isEmpty) {
+      throw const AppleMusicException('请先在设置中导入 ikun 卡密');
+    }
+    return card;
+  }
 
   // Local: hits each music platform directly. There is no CancelToken here —
   // the aggregator and 5 platform SDKs don't thread it through to SdkHttp, so
@@ -42,6 +59,29 @@ class MusicApi {
     int page = 1,
     int limit = 30,
   }) async {
+    if (source == MusicSource.am) {
+      final card = await _appleCard();
+      final result = await _appleMusic!.searchSongs(card, keyword, page, limit);
+      return SearchResponse(
+        list: sortByKeyword(result.songs, keyword),
+        page: page,
+        limit: limit,
+        allPage: result.hasMore ? page + 1 : page,
+        total: result.total ?? result.songs.length,
+        source: source,
+      );
+    }
+    // Preserve each platform's failure isolation in the aggregate search.
+    final apple =
+        source == MusicSource.all &&
+            _enabledSearchSources.contains(MusicSource.am)
+        ? searchMusic(
+            keyword: keyword,
+            source: MusicSource.am,
+            page: page,
+            limit: limit,
+          ).then<SearchResponse?>((value) => value, onError: (Object _) => null)
+        : Future<SearchResponse?>.value();
     final result = await sdk.MusicSdkAggregator.search(
       keyword: keyword,
       source: source,
@@ -50,13 +90,25 @@ class MusicApi {
       page: page,
       limit: limit,
     );
+    final appleResult = await apple;
     return SearchResponse(
-      list: result.list,
+      list: appleResult == null
+          ? result.list
+          : sortByKeyword(
+              dedupeMusic([...result.list, ...appleResult.list]),
+              keyword,
+            ),
       page: result.page,
       limit: result.limit,
       allPage: result.allPage,
-      total: result.total,
+      total: result.total + (appleResult?.total ?? 0),
       source: result.source,
+      notices:
+          source == MusicSource.all &&
+              _enabledSearchSources.contains(MusicSource.am) &&
+              appleResult == null
+          ? const ['Apple Music 暂时加载失败，请切换平台重试']
+          : const [],
     );
   }
 
@@ -148,13 +200,10 @@ class MusicApi {
         final results = await Future.wait(
           targets.map((s) async {
             try {
-              return await CatalogSdk.search(
-                keyword,
-                s,
-                type,
-                page,
-                pageSize,
-              ).timeout(const Duration(seconds: 25));
+              return await (s == MusicSource.am
+                      ? _appleCatalogSearch(keyword, type, page, pageSize)
+                      : CatalogSdk.search(keyword, s, type, page, pageSize))
+                  .timeout(const Duration(seconds: 25));
             } catch (_) {
               notices.add('${s.label}${type.label}加载失败，可切换平台或重试');
               return null;
@@ -182,7 +231,7 @@ class MusicApi {
     return SearchResponse(
       list: songs?.list ?? const [],
       catalog: catalog,
-      notices: notices,
+      notices: [...notices, ...?songs?.notices],
       page: page,
       limit: pageSize,
       allPage: hasMore && category != SearchCategory.all ? page + 1 : page,
@@ -207,8 +256,7 @@ class MusicApi {
       boardId: id,
       maxTracks: maxTracks,
     ),
-    OnlineCollectionKind.artist ||
-    OnlineCollectionKind.album => CatalogSdk.detail(
+    OnlineCollectionKind.artist || OnlineCollectionKind.album => _catalogDetail(
       source,
       id,
       artist: kind == OnlineCollectionKind.artist,
@@ -226,7 +274,7 @@ class MusicApi {
     // Saved artist/album collections retain a typed origin, so refresh never
     // treats an album ID as a playlist ID from the same platform.
     if (input.startsWith('artist:') || input.startsWith('album:')) {
-      final result = await CatalogSdk.detail(
+      final result = await _catalogDetail(
         source,
         input.substring(input.indexOf(':') + 1),
         artist: input.startsWith('artist:'),
@@ -290,7 +338,41 @@ class MusicApi {
 
   // Local: direct call to the platform lyric API for each source.
   Future<LyricInfo> getLyric({required MusicInfo musicInfo}) {
+    if (musicInfo.source == MusicSource.am) return _appleLyric(musicInfo);
     return sdk.MusicSdkAggregator.getLyric(musicInfo);
+  }
+
+  Future<LyricInfo> _appleLyric(MusicInfo music) async {
+    final card = await _appleCard();
+    return _appleMusic!.getLyric(card, music);
+  }
+
+  Future<CatalogResult> _appleCatalogSearch(
+    String keyword,
+    SearchCategory category,
+    int page,
+    int limit,
+  ) async {
+    final card = await _appleCard();
+    return _appleMusic!.search(card, keyword, category, page, limit);
+  }
+
+  Future<PlaylistInfo> _catalogDetail(
+    MusicSource source,
+    String id, {
+    required bool artist,
+    int? maxTracks,
+  }) async {
+    if (source == MusicSource.am) {
+      final card = await _appleCard();
+      return _appleMusic!.detail(
+        card,
+        id,
+        artist: artist,
+        maxTracks: maxTracks,
+      );
+    }
+    return CatalogSdk.detail(source, id, artist: artist, maxTracks: maxTracks);
   }
 
   // Local: returns the picUrl already on the MusicInfo (faster path), or
@@ -307,15 +389,18 @@ class MusicApi {
 }
 
 final musicApiProvider = Provider<MusicApi>((ref) {
-  final enabledSearchSources = ref.watch(
-    settingsProvider.select((settings) => settings.enabledSearchSources),
-  );
+  final enabledSearchSources = ref.watch(effectiveSearchSourcesProvider);
   final searchSourceOrder = ref.watch(
     settingsProvider.select((settings) => settings.discoverySourceOrder),
   );
   return MusicApi(
     enabledSearchSources: enabledSearchSources,
     searchSourceOrder: searchSourceOrder,
+    appleMusic: ref.watch(appleMusicCatalogProvider),
+    readAppleMusicCard: () async {
+      final card = await ref.read(appleMusicCardProvider.future);
+      return card ?? '';
+    },
   );
 });
 

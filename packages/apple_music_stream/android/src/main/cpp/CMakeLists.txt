@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(AppleTemariJni LANGUAGES CXX)
+add_library(AppleTemariJni SHARED TemariJni.cpp)
+target_link_libraries(AppleTemariJni PRIVATE dl)
+target_link_options(AppleTemariJni PRIVATE "-Wl,-z,max-page-size=16384")

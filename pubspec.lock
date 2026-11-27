@@ -17,6 +17,13 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "10.0.1"
+  apple_music_stream:
+    dependency: "direct main"
+    description:
+      path: "packages/apple_music_stream"
+      relative: true
+    source: path
+    version: "0.1.0"
   archive:
     dependency: "direct main"
     description:
@@ -889,7 +896,7 @@ packages:
       path: "packages/prism_ui"
       relative: true
     source: path
-    version: "0.1.2"
+    version: "0.1.3"
   pub_semver:
     dependency: "direct main"
     description:

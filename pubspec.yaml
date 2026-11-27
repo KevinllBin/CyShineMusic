@@ -43,6 +43,8 @@ dependencies:
   audio_session: ^0.2.4
   bass_player:
     path: packages/bass_player
+  apple_music_stream:
+    path: packages/apple_music_stream
   music_source_runtime:
     path: packages/music_source_runtime
   music_home_widget:

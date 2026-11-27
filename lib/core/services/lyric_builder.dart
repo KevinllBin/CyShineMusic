@@ -102,6 +102,7 @@ class LyricBuilder {
       case MusicSource.kg:
       case MusicSource.kw:
       case MusicSource.qs:
+      case MusicSource.am:
         return true;
       case MusicSource.all:
       case MusicSource.wy:
