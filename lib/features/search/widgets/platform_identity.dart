@@ -6,12 +6,14 @@ extension MusicSourceBrand on MusicSource {
   String get shortName => switch (this) {
     MusicSource.all => '全部',
     MusicSource.wy => '网易',
+    MusicSource.am => 'AM',
     _ => label,
   };
 
   String get fullName => switch (this) {
     MusicSource.all => '全平台',
     MusicSource.wy => '网易云音乐',
+    MusicSource.am => 'Apple Music',
     _ => '$label音乐',
   };
 
@@ -22,6 +24,7 @@ extension MusicSourceBrand on MusicSource {
     MusicSource.kw => const Color(0xFFFFC900),
     MusicSource.mg => const Color(0xFFF52879),
     MusicSource.qs => const Color(0xFF2BFF6A),
+    MusicSource.am => const Color(0xFFFA243C),
     MusicSource.all => null,
   };
 }
@@ -38,6 +41,13 @@ class MusicPlatformIcon extends StatelessWidget {
         Icons.public_rounded,
         size: 20,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
+    }
+    if (source == MusicSource.am) {
+      return Icon(
+        Icons.apple,
+        size: 20,
+        color: Theme.of(context).colorScheme.onSurface,
       );
     }
     return ClipRRect(

@@ -89,13 +89,15 @@ class _SettingsMenuActionState extends State<SettingsMenuAction> {
               mainAxisSize: MainAxisSize.min,
               spacing: 4,
               children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * 0.32,
-                  ),
-                  child: prism.PopupValueText(
-                    label,
-                    alignment: AlignmentDirectional.centerEnd,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.32,
+                    ),
+                    child: prism.PopupValueText(
+                      label,
+                      alignment: AlignmentDirectional.centerEnd,
+                    ),
                   ),
                 ),
                 const glyph.GlyphIcon(glyph.Glyphs.picker, size: 16),

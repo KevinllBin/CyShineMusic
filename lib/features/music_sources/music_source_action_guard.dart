@@ -5,6 +5,7 @@ import '../../core/services/local_audio_source.dart';
 import '../../core/models/download_capabilities.dart';
 import '../../core/models/enums.dart';
 import '../../core/music_sources/music_source_controller.dart';
+import '../../core/storage/apple_music_card_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../downloads/download_history_entry.dart';
 
@@ -13,11 +14,32 @@ Future<bool> ensureOnlineMusicSourcesAvailable(
   Iterable<MusicSource> sources,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  final requested = sources.toSet();
+  if (requested.contains(MusicSource.am)) {
+    String? card;
+    try {
+      card = await container.read(appleMusicCardProvider.future);
+    } catch (_) {
+      /* Show a safe error below. */
+    }
+    if (!context.mounted) return false;
+    if (card == null || card.isEmpty) {
+      showAppToast(
+        context,
+        '请先在设置 → 音源与网络中导入 ikun 卡密',
+        type: AppToastType.warning,
+      );
+      return false;
+    }
+    if (requested.every((source) => source == MusicSource.am)) return true;
+  }
   var capabilities = container.read(downloadCapabilitiesProvider).valueOrNull;
   if (capabilities == null) {
     try {
       final state = await container.read(musicSourceControllerProvider.future);
-      capabilities = state.downloadCapabilities;
+      capabilities =
+          container.read(downloadCapabilitiesProvider).valueOrNull ??
+          state.downloadCapabilities;
     } catch (_) {
       if (!context.mounted) return false;
       showAppToast(context, '音乐源状态加载失败，请稍后重试', type: AppToastType.warning);

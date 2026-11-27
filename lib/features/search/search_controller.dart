@@ -10,6 +10,7 @@ import '../../core/models/search_response.dart';
 import '../../core/models/search_category.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/storage/apple_music_card_store.dart';
 
 class SearchQuery {
   const SearchQuery({
@@ -114,36 +115,37 @@ class SearchController extends Notifier<SearchState> {
       _responseCache.clear();
       _inFlight.clear();
     });
-    ref.listen<Set<MusicSource>>(
-      settingsProvider.select((settings) => settings.enabledSearchSources),
-      (previous, next) {
-        _activeRequest = Object();
-        _settingsRevision++;
-        _categoryPages.clear();
-        _inFlight.clear();
-        _responseCache.removeWhere(
-          (query, _) =>
-              query.source == MusicSource.all ||
-              (query.source != MusicSource.all && !next.contains(query.source)),
-        );
-        final activeSource = state.isSearchActive
-            ? _sourceEnabled(state.source, next)
-                  ? state.source
-                  : _defaultSearchSource(next)
-            : _defaultSearchSource(next);
-        final keyword = state.keyword;
-        state = state.copyWith(
-          source: activeSource,
-          page: 1,
-          loading: false,
-          error: null,
-          response: null,
-        );
-        if (keyword.trim().isNotEmpty) {
-          unawaited(search(keyword: keyword, source: activeSource));
-        }
-      },
-    );
+    ref.listen<Set<MusicSource>>(effectiveSearchSourcesProvider, (
+      previous,
+      next,
+    ) {
+      _activeRequest = Object();
+      _settingsRevision++;
+      _categoryPages.clear();
+      _inFlight.clear();
+      _responseCache.removeWhere(
+        (query, _) =>
+            query.source == MusicSource.all ||
+            query.source == MusicSource.am ||
+            (query.source != MusicSource.all && !next.contains(query.source)),
+      );
+      final activeSource = state.isSearchActive
+          ? _sourceEnabled(state.source, next)
+                ? state.source
+                : _defaultSearchSource(next)
+          : _defaultSearchSource(next);
+      final keyword = state.keyword;
+      state = state.copyWith(
+        source: activeSource,
+        page: 1,
+        loading: false,
+        error: null,
+        response: null,
+      );
+      if (keyword.trim().isNotEmpty) {
+        unawaited(search(keyword: keyword, source: activeSource));
+      }
+    });
     ref.listen<MusicSource>(
       settingsProvider.select((settings) => settings.defaultSearchSource),
       (previous, next) {
@@ -174,7 +176,7 @@ class SearchController extends Notifier<SearchState> {
   }
 
   void setSource(MusicSource source) {
-    final enabled = ref.read(settingsProvider).enabledSearchSources;
+    final enabled = ref.read(effectiveSearchSourcesProvider);
     if (source != MusicSource.all && !enabled.contains(source)) return;
     if (source == state.source) return;
     _categoryPages.clear();
@@ -342,10 +344,10 @@ class SearchController extends Notifier<SearchState> {
 
   MusicSource _defaultSearchSource([Set<MusicSource>? enabledSources]) {
     final settings = ref.read(settingsProvider);
-    final enabled = enabledSources ?? settings.enabledSearchSources;
-    return _sourceEnabled(settings.defaultSearchSource, enabled)
-        ? settings.defaultSearchSource
-        : MusicSource.all;
+    final enabled =
+        enabledSources ??
+        ref.read<Set<MusicSource>>(effectiveSearchSourcesProvider);
+    return settings.effectiveDefaultSearchSource(enabled);
   }
 }
 

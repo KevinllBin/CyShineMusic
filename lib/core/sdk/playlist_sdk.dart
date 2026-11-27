@@ -55,6 +55,7 @@ class PlaylistSdk {
       case MusicSource.qs:
         return qishuiSdk.playlist(target.id, maxTracks: maxTracks);
       case MusicSource.all:
+      case MusicSource.am:
         throw Exception('无法识别歌单来源');
     }
   }

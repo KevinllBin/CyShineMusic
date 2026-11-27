@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/models/enums.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/log_category.dart';
 import 'media_item_copy.dart';
@@ -393,20 +394,38 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     _broadcastState(_player.snapshot);
   }
 
+  Future<void> Function()? _streamRelease;
+
   Future<Duration?> load({
     required MediaItem item,
     required Uri sourceUri,
     int? queueIndex,
+    Future<void> Function()? release,
   }) async {
     final loadGeneration = ++_loadGeneration;
+    final previousRelease = _streamRelease;
+    _streamRelease = release;
     _retryAfterSourceFailure = null;
     _queueIndex = queueIndex;
     _publishMediaItem(item);
-    final resolvedDuration = await _loadSourceBounded(
-      sourceUri,
-      formatHint: item.extras?['quality']?.toString(),
-      loadGeneration: loadGeneration,
-    );
+    final Duration? resolvedDuration;
+    try {
+      resolvedDuration = await _loadSourceBounded(
+        sourceUri,
+        formatHint: item.extras?['quality']?.toString(),
+        shortNetworkPrebuffer:
+            item.extras?['source'] == MusicSource.am.label &&
+            sourceUri.scheme == 'http' &&
+            sourceUri.host == InternetAddress.loopbackIPv4.address,
+        loadGeneration: loadGeneration,
+      );
+    } catch (_) {
+      await release?.call();
+      if (loadGeneration == _loadGeneration) _streamRelease = null;
+      rethrow;
+    } finally {
+      await previousRelease?.call();
+    }
     if (loadGeneration != _loadGeneration) return resolvedDuration;
     _trackTransitionActive = false;
     _clearTransitionSnapshot();
@@ -418,6 +437,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<Duration?> _loadSourceBounded(
     Uri sourceUri, {
     String? formatHint,
+    required bool shortNetworkPrebuffer,
     required int loadGeneration,
   }) async {
     if (!_engineInitialized) await initializeEngine();
@@ -433,7 +453,11 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
             'format=${formatHint ?? 'unknown'}',
       ),
     );
-    final loading = _player.load(sourceUri, formatHint: formatHint);
+    final loading = _player.load(
+      sourceUri,
+      formatHint: formatHint,
+      shortNetworkPrebuffer: shortNetworkPrebuffer,
+    );
     try {
       final resolvedDuration = await loading.timeout(timeout);
       stopwatch.stop();
@@ -738,9 +762,12 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    final release = _streamRelease;
+    _streamRelease = null;
     _retryAfterSourceFailure = null;
     _logTransport('stop');
     await _player.stop();
+    await release?.call();
     await super.stop();
   }
 
@@ -767,6 +794,8 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     await _interruptionSubscription?.cancel();
     await _becomingNoisySubscription?.cancel();
     await _player.dispose();
+    await _streamRelease?.call();
+    _streamRelease = null;
   }
 
   void _clearTransitionSnapshot() {

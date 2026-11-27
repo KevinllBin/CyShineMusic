@@ -72,7 +72,7 @@ class PlaylistCatalogSdk {
         page: requestedPage,
         limit: limit,
       ),
-      MusicSource.all => const <PlaylistSummary>[],
+      MusicSource.am || MusicSource.all => const <PlaylistSummary>[],
     };
     final seen = <String>{};
     return [

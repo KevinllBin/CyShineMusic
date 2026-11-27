@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/icons.dart';
 
 import '../../../core/services/app_icon_service.dart';
+import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import 'settings_sheet.dart';
 
 Future<AppIconVariant?> showAppIconSheet(
@@ -100,11 +101,12 @@ class _AppIconSheetState extends State<_AppIconSheet> {
       },
     ),
     actions: [
-      prism.FilledButton(
-        onPressed: _selected == widget.current
+      AppConfirmationButtons(
+        onCancel: () => Navigator.of(context).pop(),
+        onConfirm: _selected == widget.current
             ? null
             : () => Navigator.of(context).pop(_selected),
-        child: const Text('应用图标'),
+        confirmChild: const Text('应用图标'),
       ),
     ],
   );

@@ -129,12 +129,14 @@ class PlayerArtworkImage extends StatefulWidget {
     required this.bytes,
     required this.placeholder,
     this.animate = true,
+    this.fullWidth = false,
   });
 
   final String? url;
   final Uint8List? bytes;
   final Widget placeholder;
   final bool animate;
+  final bool fullWidth;
 
   @override
   State<PlayerArtworkImage> createState() => _PlayerArtworkImageState();
@@ -173,7 +175,9 @@ class _PlayerArtworkImageState extends State<PlayerArtworkImage>
   @override
   void didUpdateWidget(covariant PlayerArtworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url || oldWidget.bytes != widget.bytes) {
+    if (oldWidget.url != widget.url ||
+        oldWidget.bytes != widget.bytes ||
+        oldWidget.fullWidth != widget.fullWidth) {
       _subscribe();
     }
     if (!widget.animate) _finishChange();
@@ -201,11 +205,15 @@ class _PlayerArtworkImageState extends State<PlayerArtworkImage>
       _clearImages();
       return;
     }
-    // The main cover, mini player and shared cover resolve the same 480px key.
+    // Standard covers share a 480px entry. Full-width artwork needs more detail.
+    final decodeSize = widget.fullWidth ? 1080 : 480;
     final stream = ResizeImage(
       source,
-      width: 480,
-      height: 480,
+      width: decodeSize,
+      height: decodeSize,
+      policy: widget.fullWidth
+          ? ResizeImagePolicy.fit
+          : ResizeImagePolicy.exact,
     ).resolve(createLocalImageConfiguration(context));
     if (_resolvedKey == stream.key) return;
     _unsubscribe();

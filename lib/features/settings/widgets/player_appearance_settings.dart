@@ -9,7 +9,11 @@ import 'settings_action.dart';
 
 /// Player options and their lyric typography subsection, expanded on Appearance.
 class PlayerAppearanceSettings extends ConsumerWidget {
-  const PlayerAppearanceSettings({super.key});
+  const PlayerAppearanceSettings({super.key, this.showHeader = true});
+
+  static const title = '播放界面设置';
+
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -18,6 +22,8 @@ class PlayerAppearanceSettings extends ConsumerWidget {
         (settings) => (
           blurDisabled: settings.lyricViewBlurDisabled,
           squareCover: settings.squareAlbumCoverEnabled,
+          immersive: settings.immersivePlayerEnabled,
+          flowingLight: settings.flowingLightEnabled,
         ),
       ),
     );
@@ -25,12 +31,26 @@ class PlayerAppearanceSettings extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const prism.InfoHeader(
-          padding: EdgeInsets.only(top: 24, bottom: 8),
-          info: prism.Info(label: '播放界面设置', glyph: AppGlyphs.devices),
-        ),
+        if (showHeader)
+          const prism.InfoHeader(
+            padding: EdgeInsets.only(top: 24, bottom: 8),
+            info: prism.Info(label: title, glyph: AppGlyphs.devices),
+          ),
         SettingsGroup(
           children: [
+            SettingsSwitchAction(
+              icon: Icons.panorama_rounded,
+              title: '沉浸式播放效果',
+              value: options.immersive,
+              onChanged: notifier.setImmersivePlayerEnabled,
+            ),
+            SettingsSwitchAction(
+              key: const ValueKey('flowing-light-setting'),
+              icon: Icons.blur_on_rounded,
+              title: '动态流光',
+              value: options.flowingLight,
+              onChanged: notifier.setFlowingLightEnabled,
+            ),
             SettingsSwitchAction(
               key: const ValueKey('lyric-view-blur-disabled-setting'),
               icon: Icons.blur_off_rounded,

@@ -8,6 +8,7 @@ import 'package:prism_ui/prism_color_swatches.dart';
 import 'package:prism_ui/prism_palette.dart';
 
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import '../../../theme/color_style.dart';
 import '../../../theme/dynamic_color_status.dart';
 import '../../../theme/seed_palette.dart';
@@ -181,13 +182,10 @@ class _ThemeColorEditorState extends State<_ThemeColorEditor> {
       ],
     ),
     actions: [
-      prism.TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      prism.FilledButton(
-        onPressed: () => Navigator.of(context).pop(_color.value.toARGB32()),
-        child: const Text('应用'),
+      AppConfirmationButtons(
+        onCancel: () => Navigator.of(context).pop(),
+        onConfirm: () => Navigator.of(context).pop(_color.value.toARGB32()),
+        confirmChild: const Text('应用'),
       ),
     ],
   );

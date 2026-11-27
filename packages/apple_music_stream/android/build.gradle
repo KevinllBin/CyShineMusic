@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+}
+
+group = 'com.cyshine.apple_music_stream'
+version = '0.1.0'
+
+android {
+    namespace = 'com.cyshine.apple_music_stream'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = JavaVersion.VERSION_17.toString() }
+    defaultConfig {
+        minSdk = 24
+        externalNativeBuild { cmake { cppFlags '-std=c++17' } }
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    testOptions {
+        unitTests.all {
+            if (project.hasProperty('appleNativeTestDir')) {
+                jvmArgs "-Djava.library.path=${project.property('appleNativeTestDir')}"
+            }
+            ['appleMusicTestCardFile', 'appleMusicTestOutputDir'].each { name ->
+                if (project.hasProperty(name)) systemProperty name, project.property(name)
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

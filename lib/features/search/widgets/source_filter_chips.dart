@@ -5,6 +5,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
 import '../../../core/storage/settings_store.dart';
+import '../../../core/storage/apple_music_card_store.dart';
 import '../../../theme/app_motion.dart';
 import '../search_controller.dart';
 
@@ -16,10 +17,10 @@ class SourceFilterChips extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final selected = ref.watch(searchControllerProvider).source;
     final settings = ref.watch(settingsProvider);
+    final enabled = ref.watch(effectiveSearchSourcesProvider);
     final sources = [
       MusicSource.all,
-      for (final source in settings.discoverySourceOrder)
-        if (settings.enabledSearchSources.contains(source)) source,
+      ...{...settings.discoverySourceOrder, ...enabled}.where(enabled.contains),
     ];
     final selectedIndex = sources.indexOf(selected);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);

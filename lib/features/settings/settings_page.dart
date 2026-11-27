@@ -18,6 +18,7 @@ import '../../core/services/permission_service.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/app_icon_service.dart';
+import '../../core/storage/apple_music_card_store.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
@@ -34,6 +35,7 @@ import '../songs/local_song_scan_cache.dart';
 import '../update/app_update_prompt.dart';
 import 'settings_section.dart';
 import 'widgets/app_icon_sheet.dart';
+import 'widgets/apple_music_card_action.dart';
 import 'widgets/appearance_theme_settings.dart';
 import 'widgets/discovery_source_order_sheet.dart';
 import 'widgets/player_appearance_settings.dart';
@@ -59,6 +61,12 @@ class SettingsPage extends ConsumerWidget {
     final equalizer = section == SettingsSection.playback
         ? ref.watch(equalizerProvider)
         : null;
+    final searchSources = section == SettingsSection.playback
+        ? ref.watch(effectiveSearchSourcesProvider)
+        : const <MusicSource>{};
+    final defaultSearchSource = settings.effectiveDefaultSearchSource(
+      searchSources,
+    );
     final appIcon =
         section == SettingsSection.appearance && supportsCustomAppIcons
         ? ref.watch(appIconProvider)
@@ -129,6 +137,7 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
+                              const AppleMusicCardAction(),
                               SettingsSwitchAction(
                                 key: const ValueKey(
                                   'source-file-picker-setting',
@@ -223,22 +232,21 @@ class SettingsPage extends ConsumerWidget {
                                 title: '默认搜索平台',
                                 options: [
                                   for (final source in kSearchSources)
-                                    SettingsMenuOption(
-                                      id: source.code,
-                                      label: source == MusicSource.all
-                                          ? '全平台'
-                                          : source.label,
-                                      selected:
-                                          source ==
-                                          settings.defaultSearchSource,
-                                      enabled:
-                                          source == MusicSource.all ||
-                                          settings.enabledSearchSources
-                                              .contains(source),
-                                      onSelected: () => ref
-                                          .read(settingsProvider.notifier)
-                                          .setDefaultSearchSource(source),
-                                    ),
+                                    if (source != MusicSource.am ||
+                                        searchSources.contains(source))
+                                      SettingsMenuOption(
+                                        id: source.code,
+                                        label: source == MusicSource.all
+                                            ? '全平台'
+                                            : source.label,
+                                        selected: source == defaultSearchSource,
+                                        enabled:
+                                            source == MusicSource.all ||
+                                            searchSources.contains(source),
+                                        onSelected: () => ref
+                                            .read(settingsProvider.notifier)
+                                            .setDefaultSearchSource(source),
+                                      ),
                                 ],
                               ),
                               SettingsMenuAction(
@@ -708,16 +716,6 @@ class SettingsPage extends ConsumerWidget {
                                       ),
                                   ],
                                 ),
-                              const SizedBox(height: 4),
-                              SettingsSwitchAction(
-                                key: const ValueKey('flowing-light-setting'),
-                                icon: Icons.blur_on_rounded,
-                                title: '动态流光',
-                                value: settings.flowingLightEnabled,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setFlowingLightEnabled(value),
-                              ),
                               const SizedBox(height: 4),
                             ],
                           ),

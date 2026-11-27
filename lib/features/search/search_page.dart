@@ -10,6 +10,7 @@ import '../../core/debug/debug_paint_guard.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/storage/apple_music_card_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../discovery/discovery_content.dart';
 import '../music_sources/music_source_action_guard.dart';
@@ -169,13 +170,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       settingsProvider.select((settings) => settings.platformButtonOnLeft),
     );
 
-    ref.listen<Set<MusicSource>>(
-      settingsProvider.select((settings) => settings.enabledSearchSources),
-      (previous, next) {
-        _tipRequest = null;
-        _lastSuggestionWidgets = const <Widget>[];
-      },
-    );
+    ref.listen<Set<MusicSource>>(effectiveSearchSourcesProvider, (
+      previous,
+      next,
+    ) {
+      _tipRequest = null;
+      _lastSuggestionWidgets = const <Widget>[];
+    });
 
     ref.listen<SearchState>(
       searchControllerProvider,
@@ -393,7 +394,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   MusicSource _sourceForSearchRequest(SearchState state) {
-    final enabled = ref.read(settingsProvider).enabledSearchSources;
+    final enabled = ref.read(effectiveSearchSourcesProvider);
     return state.source == MusicSource.all || !enabled.contains(state.source)
         ? MusicSource.all
         : state.source;

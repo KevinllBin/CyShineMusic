@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../models/download_capabilities.dart';
+import '../models/enums.dart';
+import '../storage/apple_music_card_store.dart';
 import '../services/app_logger.dart';
 import 'music_source_metadata_parser.dart';
 import 'music_source_models.dart';
@@ -557,8 +559,26 @@ final musicSourceControllerProvider =
 
 final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
   (ref) {
-    return ref
-        .watch(musicSourceControllerProvider)
-        .whenData((state) => state.downloadCapabilities);
+    final local = ref.watch(musicSourceControllerProvider);
+    final card = ref.watch(
+      appleMusicCardProvider.select((state) => state.asData?.value),
+    );
+    if (card == null || card.isEmpty) {
+      return local.whenData((state) => state.downloadCapabilities);
+    }
+    final capabilities =
+        local.valueOrNull?.downloadCapabilities ?? DownloadCapabilities.empty;
+    return AsyncData(
+      DownloadCapabilities(
+        sources: {
+          ...capabilities.sources,
+          MusicSource.am: kAppleMusicQualities,
+        },
+        availableSources: {
+          ...capabilities.availableSources,
+          MusicSource.am,
+        }.toList(),
+      ),
+    );
   },
 );

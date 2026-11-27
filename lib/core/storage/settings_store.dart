@@ -32,6 +32,7 @@ const String _kPlaylistArtworkColorsEnabledKey =
 const String _kFlowingLightEnabledKey = 'flowing_light_enabled';
 const String _kLyricViewBlurDisabledKey = 'lyric_view_blur_disabled';
 const String _kSquareAlbumCoverEnabledKey = 'square_album_cover_enabled';
+const String _kImmersivePlayerEnabledKey = 'immersive_player_enabled';
 const String _kLyricFontWeightKey = 'lyric_font_weight';
 const String _kLyricFontSizeKey = 'lyric_font_size';
 const String _kCarPadModeEnabledKey = 'car_pad_mode_enabled';
@@ -121,6 +122,7 @@ class AppSettings {
     required this.flowingLightEnabled,
     this.lyricViewBlurDisabled = false,
     this.squareAlbumCoverEnabled = false,
+    this.immersivePlayerEnabled = false,
     this.lyricFontWeight = kLyricFontWeightDefault,
     this.lyricFontSize = kLyricFontSizeDefault,
     required this.carPadModeEnabled,
@@ -160,11 +162,11 @@ class AppSettings {
   final LiquidGlassMode liquidGlassMode;
   final bool playlistArtworkColorsEnabled;
 
-  /// Whether the player backdrop animates its extracted colors. Off falls back
-  /// to the static blurred-artwork backdrop.
+  /// Whether the regular player backdrop animates its extracted colors.
   final bool flowingLightEnabled;
   final bool lyricViewBlurDisabled;
   final bool squareAlbumCoverEnabled;
+  final bool immersivePlayerEnabled;
   final double lyricFontWeight;
   final double lyricFontSize;
 
@@ -185,6 +187,11 @@ class AppSettings {
   final Set<MusicSource> enabledSearchSources;
   final MusicSource defaultSearchSource;
 
+  MusicSource effectiveDefaultSearchSource(Set<MusicSource> availableSources) =>
+      availableSources.contains(defaultSearchSource)
+      ? defaultSearchSource
+      : MusicSource.all;
+
   /// Applies to song search results in discovery, libraries and collections.
   final bool replaceQueueOnSearchPlay;
   final List<MusicSource> discoverySourceOrder;
@@ -202,6 +209,20 @@ class AppSettings {
   final bool bluetoothLyricNoticeSeen;
   final bool debugMode;
 
+  ({bool flowingLight, bool immersive}) _resolvePlayerEffects({
+    bool? flowingLight,
+    bool? immersive,
+  }) {
+    // An explicit choice replaces the current effect. If a legacy backup
+    // enables both, keep immersive, which already took precedence on screen.
+    final useImmersive =
+        immersive ?? (immersivePlayerEnabled && flowingLight != true);
+    return (
+      flowingLight: !useImmersive && (flowingLight ?? flowingLightEnabled),
+      immersive: useImmersive,
+    );
+  }
+
   AppSettings copyWith({
     String? downloadDir,
     DownloadFileNameFormat? downloadFileNameFormat,
@@ -218,6 +239,7 @@ class AppSettings {
     bool? flowingLightEnabled,
     bool? lyricViewBlurDisabled,
     bool? squareAlbumCoverEnabled,
+    bool? immersivePlayerEnabled,
     double? lyricFontWeight,
     double? lyricFontSize,
     bool? carPadModeEnabled,
@@ -264,6 +286,8 @@ class AppSettings {
     lyricViewBlurDisabled: lyricViewBlurDisabled ?? this.lyricViewBlurDisabled,
     squareAlbumCoverEnabled:
         squareAlbumCoverEnabled ?? this.squareAlbumCoverEnabled,
+    immersivePlayerEnabled:
+        immersivePlayerEnabled ?? this.immersivePlayerEnabled,
     lyricFontWeight: lyricFontWeight ?? this.lyricFontWeight,
     lyricFontSize: lyricFontSize ?? this.lyricFontSize,
     carPadModeEnabled: carPadModeEnabled ?? this.carPadModeEnabled,
@@ -359,6 +383,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final defaultSearchSource = MusicSource.fromCode(
       _prefs.getString(_kDefaultSearchSourceKey) ?? 'all',
     );
+    final storedFlowingLight = _prefs.getBool(_kFlowingLightEnabledKey);
+    final playerEffects = AppSettings.fallback._resolvePlayerEffects(
+      flowingLight: storedFlowingLight,
+      immersive: _prefs.getBool(_kImmersivePlayerEnabledKey),
+    );
+    if (playerEffects.immersive && storedFlowingLight != false) {
+      unawaited(_prefs.setBool(_kFlowingLightEnabledKey, false));
+    }
     return AppSettings(
       downloadDir: downloadDir,
       downloadFileNameFormat: DownloadFileNameFormat.fromCode(
@@ -393,11 +425,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
       ),
       playlistArtworkColorsEnabled:
           _prefs.getBool(_kPlaylistArtworkColorsEnabledKey) ?? true,
-      flowingLightEnabled: _prefs.getBool(_kFlowingLightEnabledKey) ?? true,
+      flowingLightEnabled: playerEffects.flowingLight,
       lyricViewBlurDisabled:
           _prefs.getBool(_kLyricViewBlurDisabledKey) ?? false,
       squareAlbumCoverEnabled:
           _prefs.getBool(_kSquareAlbumCoverEnabledKey) ?? false,
+      immersivePlayerEnabled: playerEffects.immersive,
       lyricFontWeight: _validLyricFontWeight(_prefs.get(_kLyricFontWeightKey))
           ? normalizeLyricFontWeight(
               (_prefs.get(_kLyricFontWeightKey) as num).toDouble(),
@@ -420,7 +453,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
       navigationMode: _decodeNavigationMode(_prefs),
       networkAdapterMode: NetworkAdapterPreference.current,
       enabledSearchSources: enabledSearchSources,
-      defaultSearchSource: enabledSearchSources.contains(defaultSearchSource)
+      defaultSearchSource:
+          _canStoreDefaultSearchSource(
+            defaultSearchSource,
+            enabledSearchSources,
+          )
           ? defaultSearchSource
           : MusicSource.all,
       replaceQueueOnSearchPlay:
@@ -606,10 +643,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(playlistArtworkColorsEnabled: value);
   }
 
-  Future<void> setFlowingLightEnabled(bool value) async {
-    await _prefs.setBool(_kFlowingLightEnabledKey, value);
-    state = state.copyWith(flowingLightEnabled: value);
-  }
+  Future<void> setFlowingLightEnabled(bool value) =>
+      _setPlayerEffects(flowingLight: value);
 
   Future<void> setLyricViewBlurDisabled(bool value) async {
     await _prefs.setBool(_kLyricViewBlurDisabledKey, value);
@@ -619,6 +654,28 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setSquareAlbumCoverEnabled(bool value) async {
     await _prefs.setBool(_kSquareAlbumCoverEnabledKey, value);
     state = state.copyWith(squareAlbumCoverEnabled: value);
+  }
+
+  Future<void> setImmersivePlayerEnabled(bool value) =>
+      _setPlayerEffects(immersive: value);
+
+  Future<void> _setPlayerEffects({bool? flowingLight, bool? immersive}) async {
+    final effects = state._resolvePlayerEffects(
+      flowingLight: flowingLight,
+      immersive: immersive,
+    );
+    final writes = [
+      if (effects.flowingLight != state.flowingLightEnabled)
+        _prefs.setBool(_kFlowingLightEnabledKey, effects.flowingLight),
+      if (effects.immersive != state.immersivePlayerEnabled)
+        _prefs.setBool(_kImmersivePlayerEnabledKey, effects.immersive),
+    ];
+    if (writes.isEmpty) return;
+    state = state.copyWith(
+      flowingLightEnabled: effects.flowingLight,
+      immersivePlayerEnabled: effects.immersive,
+    );
+    await Future.wait(writes);
   }
 
   static bool _validLyricFontWeight(Object? value) =>
@@ -726,6 +783,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       'flowingLightEnabled': state.flowingLightEnabled,
       'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
       'squareAlbumCoverEnabled': state.squareAlbumCoverEnabled,
+      'immersivePlayerEnabled': state.immersivePlayerEnabled,
       'lyricFontWeight': state.lyricFontWeight,
       'lyricFontSize': state.lyricFontSize,
       'carPadModeEnabled': state.carPadModeEnabled,
@@ -782,13 +840,31 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final defaultSearchSource = json.containsKey('defaultSearchSource')
         ? _backupMusicSource(json['defaultSearchSource'], 'defaultSearchSource')
         : current.defaultSearchSource;
-    if (defaultSearchSource != MusicSource.all &&
-        !enabledSearchSources.contains(defaultSearchSource)) {
+    if (!_canStoreDefaultSearchSource(
+      defaultSearchSource,
+      enabledSearchSources,
+    )) {
       throw const FormatException('默认搜索平台未启用');
     }
     final discoverySourceOrder = json.containsKey('discoverySourceOrder')
         ? _backupDiscoverySourceOrder(json['discoverySourceOrder'])
         : current.discoverySourceOrder;
+    final playerEffects = current._resolvePlayerEffects(
+      flowingLight: json.containsKey('flowingLightEnabled')
+          ? _backupBool(
+              json,
+              'flowingLightEnabled',
+              current.flowingLightEnabled,
+            )
+          : null,
+      immersive: json.containsKey('immersivePlayerEnabled')
+          ? _backupBool(
+              json,
+              'immersivePlayerEnabled',
+              current.immersivePlayerEnabled,
+            )
+          : null,
+    );
 
     return current.copyWith(
       downloadDir: downloadDir,
@@ -818,11 +894,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         'playlistArtworkColorsEnabled',
         current.playlistArtworkColorsEnabled,
       ),
-      flowingLightEnabled: _backupBool(
-        json,
-        'flowingLightEnabled',
-        current.flowingLightEnabled,
-      ),
+      flowingLightEnabled: playerEffects.flowingLight,
       lyricViewBlurDisabled: _backupBool(
         json,
         'lyricViewBlurDisabled',
@@ -833,6 +905,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         'squareAlbumCoverEnabled',
         current.squareAlbumCoverEnabled,
       ),
+      immersivePlayerEnabled: playerEffects.immersive,
       lyricFontWeight: _backupLyricFontWeight(json, current.lyricFontWeight),
       lyricFontSize: _backupLyricFontSize(json, current.lyricFontSize),
       carPadModeEnabled: _backupBool(
@@ -952,6 +1025,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       ),
       _prefs.setBool(_kFlowingLightEnabledKey, next.flowingLightEnabled),
       _prefs.setBool(_kLyricViewBlurDisabledKey, next.lyricViewBlurDisabled),
+      _prefs.setBool(_kImmersivePlayerEnabledKey, next.immersivePlayerEnabled),
       _prefs.setBool(
         _kSquareAlbumCoverEnabledKey,
         next.squareAlbumCoverEnabled,
@@ -1254,6 +1328,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     'flowingLightEnabled': state.flowingLightEnabled,
     'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
     'squareAlbumCoverEnabled': state.squareAlbumCoverEnabled,
+    'immersivePlayerEnabled': state.immersivePlayerEnabled,
     'lyricFontWeight': state.lyricFontWeight,
     'lyricFontSize': state.lyricFontSize,
   };
@@ -1303,6 +1378,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
         rawLyricBlurDisabled is! bool) {
       throw const FormatException('云端歌词视图模糊设置无效');
     }
+    final playerEffects = state._resolvePlayerEffects(
+      flowingLight: syncedFlowingLight,
+      immersive: json.containsKey('immersivePlayerEnabled')
+          ? _backupBool(
+              json,
+              'immersivePlayerEnabled',
+              state.immersivePlayerEnabled,
+            )
+          : null,
+    );
     final rawSquareCover = json['squareAlbumCoverEnabled'];
     if (json.containsKey('squareAlbumCoverEnabled') &&
         rawSquareCover is! bool) {
@@ -1366,9 +1451,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
       useDynamicColor: rawDynamic,
       liquidGlassMode: syncedGlass,
       playlistArtworkColorsEnabled: syncedPlaylistColors,
-      flowingLightEnabled: syncedFlowingLight,
+      flowingLightEnabled: playerEffects.flowingLight,
       lyricViewBlurDisabled: rawLyricBlurDisabled as bool?,
       squareAlbumCoverEnabled: rawSquareCover as bool?,
+      immersivePlayerEnabled: playerEffects.immersive,
       lyricFontWeight: syncedLyricWeight,
       lyricFontSize: syncedLyricSize,
     );
@@ -1381,9 +1467,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (syncedStyle != null) {
       await _prefs.setString(_kColorStyleKey, syncedStyle.code);
     }
-    if (syncedFlowingLight != null) {
-      await _prefs.setBool(_kFlowingLightEnabledKey, syncedFlowingLight);
-    }
+    await Future.wait([
+      if (syncedFlowingLight != null ||
+          next.flowingLightEnabled != state.flowingLightEnabled)
+        _prefs.setBool(_kFlowingLightEnabledKey, next.flowingLightEnabled),
+      if (json.containsKey('immersivePlayerEnabled') ||
+          next.immersivePlayerEnabled != state.immersivePlayerEnabled)
+        _prefs.setBool(
+          _kImmersivePlayerEnabledKey,
+          next.immersivePlayerEnabled,
+        ),
+    ]);
     if (rawLyricBlurDisabled != null) {
       await _prefs.setBool(_kLyricViewBlurDisabledKey, rawLyricBlurDisabled);
     }
@@ -1425,7 +1519,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _kEnabledSearchSourcesKey,
       ordered.map((candidate) => candidate.code).toList(growable: false),
     );
-    final defaultSource = ordered.contains(state.defaultSearchSource)
+    final defaultSource =
+        _canStoreDefaultSearchSource(state.defaultSearchSource, ordered)
         ? state.defaultSearchSource
         : MusicSource.all;
     if (defaultSource != state.defaultSearchSource) {
@@ -1439,13 +1534,21 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   Future<void> setDefaultSearchSource(MusicSource source) async {
-    if (source != MusicSource.all &&
-        !state.enabledSearchSources.contains(source)) {
+    if (!_canStoreDefaultSearchSource(source, state.enabledSearchSources)) {
       return;
     }
     await _prefs.setString(_kDefaultSearchSourceKey, source.code);
     state = state.copyWith(defaultSearchSource: source);
   }
+
+  // Secure storage can load the Apple Music card after the preference is read.
+  static bool _canStoreDefaultSearchSource(
+    MusicSource source,
+    Set<MusicSource> enabledSources,
+  ) =>
+      source == MusicSource.all ||
+      source == MusicSource.am ||
+      enabledSources.contains(source);
 
   Future<void> setDiscoverySourceOrder(Iterable<MusicSource> sources) async {
     final order = normalizeDiscoverySourceOrder(sources);

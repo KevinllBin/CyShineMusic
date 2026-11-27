@@ -17,6 +17,6 @@ List<LeaderboardSummary> leaderboardCatalogFor(MusicSource source) {
     MusicSource.wy => wyLeaderboards,
     MusicSource.mg => mgLeaderboards,
     // Qishui's directory is loaded dynamically by MusicApi.
-    MusicSource.qs || MusicSource.all => const <LeaderboardSummary>[],
+    MusicSource.am || MusicSource.qs || MusicSource.all => const <LeaderboardSummary>[],
   };
 }

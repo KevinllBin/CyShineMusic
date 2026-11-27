@@ -8,6 +8,7 @@ import 'music_source_controller.dart';
 import 'music_source_models.dart';
 import 'music_source_runtime.dart';
 import 'music_source_store.dart';
+import 'apple_music_resolver.dart';
 
 typedef MusicSourceUrlConsumer<T> =
     Future<T> Function(MusicSourceRecord source, MusicUrl url);
@@ -50,6 +51,9 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
 
   @override
   Future<Quality> highestQualityFor(MusicInfo music) async {
+    if (music.source == MusicSource.am) {
+      return highestAppleMusicQuality(_ref, music);
+    }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
     final enabled = sourceState.enabledRecords;
     if (enabled.isEmpty) {
@@ -76,6 +80,17 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
     bool Function()? isCancelled,
     bool Function(Object error)? shouldFallbackOnConsumerError,
   }) async {
+    if (music.source == MusicSource.am) {
+      return useAppleMusic(
+        _ref,
+        music: music,
+        quality: quality,
+        use: use,
+        excludedSourceIds: excludedSourceIds,
+        isCancelled: isCancelled,
+        shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
+      );
+    }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
     if (sourceState.enabledRecords.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');

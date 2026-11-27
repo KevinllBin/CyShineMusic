@@ -5,7 +5,8 @@ enum MusicSource {
   tx('tx', 'QQ'),
   wy('wy', '网易云'),
   mg('mg', '咪咕'),
-  qs('qs', '汽水');
+  qs('qs', '汽水'),
+  am('am', 'Apple Music');
 
   const MusicSource(this.code, this.label);
   final String code;
@@ -25,6 +26,7 @@ enum MusicSource {
 const List<MusicSource> kSearchSources = [
   MusicSource.all,
   ...kManageableSearchSources,
+  MusicSource.am,
 ];
 const List<MusicSource> kManageableSearchSources = [
   MusicSource.kw,
@@ -142,6 +144,8 @@ const List<Quality> kQualityRank = [
   Quality.k192,
   Quality.k128,
 ];
+
+const kAppleMusicQualities = [Quality.hires, Quality.flac, Quality.k320];
 
 enum OnlinePlaybackQuality {
   highest('highest', '最高可用', '自动选择歌曲提供的最高音质', null),

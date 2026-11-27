@@ -635,6 +635,7 @@ class PlayerController extends StateNotifier<PlayerState>
           await _audioHandler.load(
             item: initialItem,
             sourceUri: Uri.parse(resolved.url),
+            release: resolved.release,
             queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
           );
           return resolved;

@@ -27,6 +27,9 @@ List<QualityOption> availablePlaybackQualityOptions(PlayerTrack track) {
 
 String playerQualityLabel(PlayerTrack track) {
   final quality = Quality.tryFromCode(track.qualityLabel);
+  if (quality != null && track.sourceLabel == MusicSource.am.label) {
+    return qualityName(quality, source: MusicSource.am);
+  }
   return switch (quality) {
     Quality.atmosPlus => 'Atmos+',
     Quality.flac24bit => '24-bit FLAC',
@@ -51,7 +54,11 @@ Future<void> showPlaybackQualitySheet(
     neutralSurface: true,
     fitsContent: true,
     floating: true,
-    builder: (_) => _PlaybackQualitySheet(options: options, current: current),
+    builder: (_) => _PlaybackQualitySheet(
+      options: options,
+      current: current,
+      source: track.sourceLabel == MusicSource.am.label ? MusicSource.am : null,
+    ),
   );
   if (selected == null || selected == current || !controller.mounted) return;
   if (container.read(playerControllerProvider).track?.id != track.id) {
@@ -64,10 +71,15 @@ Future<void> showPlaybackQualitySheet(
 }
 
 class _PlaybackQualitySheet extends StatelessWidget {
-  const _PlaybackQualitySheet({required this.options, required this.current});
+  const _PlaybackQualitySheet({
+    required this.options,
+    required this.current,
+    this.source,
+  });
 
   final List<QualityOption> options;
   final Quality? current;
+  final MusicSource? source;
 
   @override
   Widget build(BuildContext context) => AppSheetLayout(
@@ -84,6 +96,7 @@ class _PlaybackQualitySheet extends StatelessWidget {
               QualityOptionTile(
                 key: ValueKey('player-quality-option-${option.type.code}'),
                 option: option,
+                source: source,
                 selected: option.type == current,
                 onPressed: () => Navigator.of(context).pop(option.type),
               ),

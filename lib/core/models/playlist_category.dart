@@ -45,7 +45,7 @@ List<PlaylistCatalogCategory> playlistCatalogCategoriesFor(
   MusicSource.qs => const [
     PlaylistCatalogCategory(id: 'recommend', label: '推荐'),
   ],
-  MusicSource.all => const <PlaylistCatalogCategory>[],
+  MusicSource.am || MusicSource.all => const <PlaylistCatalogCategory>[],
 };
 
 PlaylistCatalogCategory defaultPlaylistCatalogCategoryFor(MusicSource source) {
