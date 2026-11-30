@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../models/music_info.dart';
 import '../models/music_url.dart';
 import '../services/app_logger.dart';
+import '../storage/apple_music_card_store.dart';
 import 'music_source_controller.dart';
 import 'music_source_models.dart';
 import 'music_source_runtime.dart';
@@ -32,9 +34,10 @@ abstract interface class MusicUrlResolver {
 }
 
 class LocalMusicUrlResolver implements MusicUrlResolver {
-  const LocalMusicUrlResolver(this._ref);
+  const LocalMusicUrlResolver(this._ref, [this._appleMusicSelection]);
 
   final Ref _ref;
+  final Future<AppleMusicService>? _appleMusicSelection;
 
   @override
   Future<MusicUrl> resolve({
@@ -52,7 +55,11 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
   @override
   Future<Quality> highestQualityFor(MusicInfo music) async {
     if (music.source == MusicSource.am) {
-      return highestAppleMusicQuality(_ref, music);
+      return highestAppleMusicQuality(
+        _ref,
+        music,
+        selection: _appleMusicSelection,
+      );
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
     final enabled = sourceState.enabledRecords;
@@ -89,6 +96,7 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
         excludedSourceIds: excludedSourceIds,
         isCancelled: isCancelled,
         shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
+        selection: _appleMusicSelection,
       );
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
@@ -296,3 +304,13 @@ List<Quality> rankMusicSourceQualities(Iterable<Quality> qualities) {
 final musicUrlResolverProvider = Provider<MusicUrlResolver>(
   LocalMusicUrlResolver.new,
 );
+
+MusicUrlResolver readMusicUrlResolverForTrack(Ref ref, MusicSource source) {
+  final resolver = ref.read(musicUrlResolverProvider);
+  if (source != MusicSource.am || resolver is! LocalMusicUrlResolver) {
+    return resolver;
+  }
+  // Read together with MusicApi so audio and metadata share the service even
+  // if the user changes it during HLS preparation or metadata embedding.
+  return LocalMusicUrlResolver(ref, ref.read(appleMusicServiceProvider.future));
+}

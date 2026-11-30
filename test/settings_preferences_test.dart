@@ -25,36 +25,34 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test(
-    'Qishui search is added once on upgrade and stays disabled after an explicit choice',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        'enabled_search_source_codes': ['kw'],
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final first = _settingsContainer(prefs);
-      expect(first.read(settingsProvider).enabledSearchSources, {
-        MusicSource.kw,
-        MusicSource.qs,
-      });
-      await first
-          .read(settingsProvider.notifier)
-          .setSearchSourceEnabled(MusicSource.qs, false);
-      first.dispose();
-      final restored = _settingsContainer(prefs);
-      addTearDown(restored.dispose);
-      expect(restored.read(settingsProvider).enabledSearchSources, {
-        MusicSource.kw,
-      });
-      expect(
-        restored.read(settingsProvider).enabledSearchSources,
-        isNot(contains(MusicSource.mg)),
-      );
-    },
-  );
+  test('Qishui and Apple Music search are added once on upgrade', () async {
+    SharedPreferences.setMockInitialValues({
+      'enabled_search_source_codes': ['kw'],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final first = _settingsContainer(prefs);
+    expect(first.read(settingsProvider).enabledSearchSources, {
+      MusicSource.kw,
+      MusicSource.qs,
+      MusicSource.am,
+    });
+    final settings = first.read(settingsProvider.notifier);
+    await settings.setSearchSourceEnabled(MusicSource.qs, false);
+    await settings.setSearchSourceEnabled(MusicSource.am, false);
+    first.dispose();
+    final restored = _settingsContainer(prefs);
+    addTearDown(restored.dispose);
+    expect(restored.read(settingsProvider).enabledSearchSources, {
+      MusicSource.kw,
+    });
+    expect(
+      restored.read(settingsProvider).enabledSearchSources,
+      isNot(contains(MusicSource.mg)),
+    );
+  });
 
   test(
-    'settings default to five search sources and highest quality preferences',
+    'settings default to six search sources and highest quality preferences',
     () async {
       final prefs = await SharedPreferences.getInstance();
       final container = _settingsContainer(prefs);
@@ -520,6 +518,7 @@ void main() {
         MusicSource.tx,
         MusicSource.wy,
         MusicSource.qs,
+        MusicSource.am,
       ]) {
         expect(await notifier.setSearchSourceEnabled(source, false), isTrue);
       }

@@ -18,7 +18,6 @@ import '../../core/services/permission_service.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/app_icon_service.dart';
-import '../../core/storage/apple_music_card_store.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
@@ -35,7 +34,7 @@ import '../songs/local_song_scan_cache.dart';
 import '../update/app_update_prompt.dart';
 import 'settings_section.dart';
 import 'widgets/app_icon_sheet.dart';
-import 'widgets/apple_music_card_action.dart';
+import 'widgets/apple_music_settings_action.dart';
 import 'widgets/appearance_theme_settings.dart';
 import 'widgets/discovery_source_order_sheet.dart';
 import 'widgets/player_appearance_settings.dart';
@@ -137,7 +136,7 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
-                              const AppleMusicCardAction(),
+                              const AppleMusicSettingsAction(),
                               SettingsSwitchAction(
                                 key: const ValueKey(
                                   'source-file-picker-setting',
@@ -232,21 +231,19 @@ class SettingsPage extends ConsumerWidget {
                                 title: '默认搜索平台',
                                 options: [
                                   for (final source in kSearchSources)
-                                    if (source != MusicSource.am ||
-                                        searchSources.contains(source))
-                                      SettingsMenuOption(
-                                        id: source.code,
-                                        label: source == MusicSource.all
-                                            ? '全平台'
-                                            : source.label,
-                                        selected: source == defaultSearchSource,
-                                        enabled:
-                                            source == MusicSource.all ||
-                                            searchSources.contains(source),
-                                        onSelected: () => ref
-                                            .read(settingsProvider.notifier)
-                                            .setDefaultSearchSource(source),
-                                      ),
+                                    SettingsMenuOption(
+                                      id: source.code,
+                                      label: source == MusicSource.all
+                                          ? '全平台'
+                                          : source.label,
+                                      selected: source == defaultSearchSource,
+                                      enabled:
+                                          source == MusicSource.all ||
+                                          searchSources.contains(source),
+                                      onSelected: () => ref
+                                          .read(settingsProvider.notifier)
+                                          .setDefaultSearchSource(source),
+                                    ),
                                 ],
                               ),
                               SettingsMenuAction(

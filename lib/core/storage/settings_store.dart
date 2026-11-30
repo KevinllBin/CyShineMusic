@@ -46,6 +46,7 @@ const String _kNavigationModeKey = 'navigation_mode';
 const String _kNetworkAdapterModeKey = 'network_adapter_mode';
 const String _kEnabledSearchSourcesKey = 'enabled_search_source_codes';
 const String _kQishuiSearchAddedKey = 'qishui_search_added_v1';
+const String _kAppleMusicSearchAddedKey = 'apple_music_search_added_v1';
 const String _kDefaultSearchSourceKey = 'default_search_source';
 const String _kReplaceQueueOnSearchPlayKey = 'replace_queue_on_search_play';
 const String _kDiscoverySourceOrderKey = 'discovery_source_order';
@@ -371,14 +372,24 @@ class SettingsNotifier extends Notifier<AppSettings> {
     var enabledSearchSources = decodeEnabledSearchSources(
       _prefs.getStringList(_kEnabledSearchSourcesKey),
     );
-    // Add the newly supported search platform once, retaining the user's other
-    // choices. Later explicit disabling and backup restores remain respected.
-    if (_prefs.getBool(_kQishuiSearchAddedKey) != true) {
-      enabledSearchSources = Set.unmodifiable({...enabledSearchSources, MusicSource.qs});
-      unawaited(_prefs.setStringList(_kEnabledSearchSourcesKey, [
-        for (final source in enabledSearchSources) source.code,
-      ]));
-      unawaited(_prefs.setBool(_kQishuiSearchAddedKey, true));
+    // Add newly supported search platforms once so users can disable them later.
+    final addQishui = _prefs.getBool(_kQishuiSearchAddedKey) != true;
+    final addAppleMusic = _prefs.getBool(_kAppleMusicSearchAddedKey) != true;
+    if (addQishui || addAppleMusic) {
+      enabledSearchSources = Set.unmodifiable({
+        ...enabledSearchSources,
+        if (addQishui) MusicSource.qs,
+        if (addAppleMusic) MusicSource.am,
+      });
+      unawaited(
+        _prefs.setStringList(_kEnabledSearchSourcesKey, [
+          for (final source in enabledSearchSources) source.code,
+        ]),
+      );
+      if (addQishui) unawaited(_prefs.setBool(_kQishuiSearchAddedKey, true));
+      if (addAppleMusic) {
+        unawaited(_prefs.setBool(_kAppleMusicSearchAddedKey, true));
+      }
     }
     final defaultSearchSource = MusicSource.fromCode(
       _prefs.getString(_kDefaultSearchSourceKey) ?? 'all',
@@ -834,12 +845,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final localMusicDirs = json.containsKey('localMusicDirs')
         ? _backupDirectories(json['localMusicDirs'], fallback: downloadDir)
         : current.localMusicDirs;
-    final enabledSearchSources = json.containsKey('enabledSearchSources')
+    var enabledSearchSources = json.containsKey('enabledSearchSources')
         ? _backupSearchSources(json['enabledSearchSources'])
         : current.enabledSearchSources;
     final defaultSearchSource = json.containsKey('defaultSearchSource')
         ? _backupMusicSource(json['defaultSearchSource'], 'defaultSearchSource')
         : current.defaultSearchSource;
+    // Older backups stored an Apple Music default outside the enabled list.
+    if (defaultSearchSource == MusicSource.am &&
+        !enabledSearchSources.contains(MusicSource.am)) {
+      enabledSearchSources = Set.unmodifiable({
+        ...enabledSearchSources,
+        MusicSource.am,
+      });
+    }
     if (!_canStoreDefaultSearchSource(
       defaultSearchSource,
       enabledSearchSources,
@@ -1541,14 +1560,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(defaultSearchSource: source);
   }
 
-  // Secure storage can load the Apple Music card after the preference is read.
   static bool _canStoreDefaultSearchSource(
     MusicSource source,
     Set<MusicSource> enabledSources,
-  ) =>
-      source == MusicSource.all ||
-      source == MusicSource.am ||
-      enabledSources.contains(source);
+  ) => source == MusicSource.all || enabledSources.contains(source);
 
   Future<void> setDiscoverySourceOrder(Iterable<MusicSource> sources) async {
     final order = normalizeDiscoverySourceOrder(sources);
@@ -1696,3 +1711,7 @@ List<MusicSource> normalizeDiscoverySourceOrder(Iterable<MusicSource> sources) {
   }
   return List<MusicSource>.unmodifiable(order);
 }
+
+final effectiveSearchSourcesProvider = Provider<Set<MusicSource>>((ref) {
+  return ref.watch(settingsProvider.select((s) => s.enabledSearchSources));
+});

@@ -115,9 +115,7 @@ class SearchPlatformMenu extends ConsumerWidget {
                 if (isSearchActive) {
                   ref.read(searchControllerProvider.notifier).setSource(source);
                 }
-                // A concrete platform is also the next discovery default.
-                // Aggregate search has no corresponding discovery page.
-                if (source != MusicSource.all) {
+                if (order.contains(source)) {
                   ref.read(selectedDiscoverySourceProvider.notifier).state =
                       source;
                 }

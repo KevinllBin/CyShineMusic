@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../models/download_capabilities.dart';
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../storage/apple_music_card_store.dart';
 import '../services/app_logger.dart';
@@ -560,9 +561,14 @@ final musicSourceControllerProvider =
 final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
   (ref) {
     final local = ref.watch(musicSourceControllerProvider);
-    final card = ref.watch(
-      appleMusicCardProvider.select((state) => state.asData?.value),
+    final service = ref.watch(
+      appleMusicServiceProvider.select((state) => state.asData?.value),
     );
+    final card = service == null || service == AppleMusicService.directory
+        ? null
+        : ref.watch(
+            appleMusicCardFor(service).select((state) => state.asData?.value),
+          );
     if (card == null || card.isEmpty) {
       return local.whenData((state) => state.downloadCapabilities);
     }

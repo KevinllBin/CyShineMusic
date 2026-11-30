@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/tagger.dart';
@@ -17,6 +19,7 @@ import 'player_palette.dart';
 
 const _queueEntryHeight = 66.0;
 const _queueEntrySpacing = 6.0;
+const _queueEntryRadius = 18.0;
 const _queueItemExtent = _queueEntryHeight + _queueEntrySpacing;
 const _queueListTopPadding = 12.0;
 
@@ -113,39 +116,49 @@ class _PlaybackQueueSheet extends ConsumerWidget {
           queueIndex: state.queueIndex,
           track: state.track,
           playing: state.playing,
+          loading: state.loading,
           mode: state.playbackMode,
         ),
       ),
     );
+    final controller = ref.read(playerControllerProvider.notifier);
+    final track = vm.track;
     final count = vm.queue.isNotEmpty
         ? vm.queue.length
-        : (vm.track == null ? 0 : 1);
+        : (track == null ? 0 : 1);
     final currentPosition = vm.queueIndex >= 0 && vm.queueIndex < count
         ? vm.queueIndex + 1
-        : (vm.queue.isEmpty && vm.track != null ? 1 : null);
+        : (vm.queue.isEmpty && track != null ? 1 : null);
+    final countLabel = currentPosition == null
+        ? '$count 首'
+        : '$currentPosition / $count 首';
     return AppSheetLayout(
       title: '播放列表',
-      subtitle: currentPosition == null
-          ? '$count 首 · ${vm.mode.label}'
-          : '$currentPosition / $count 首 · ${vm.mode.label}',
+      subtitle: '$countLabel · ${vm.mode.label}${count > 0 ? ' · 左滑可移除' : ''}',
       body: vm.queue.isNotEmpty
           ? _PlaybackQueueList(
               queue: vm.queue,
               queueIndex: vm.queueIndex,
-              track: vm.track,
+              track: track,
               playing: vm.playing,
-              onSelect: (index) => ref
-                  .read(playerControllerProvider.notifier)
-                  .playQueueItem(index),
+              loading: vm.loading,
+              onSelect: controller.playQueueItem,
+              onRemove: controller.removeQueueEntry,
             )
-          : vm.track == null
+          : track == null
           ? const _PlaybackQueueEmpty()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
               children: [
-                _PlaybackQueueCurrentTrackTile(
-                  track: vm.track!,
-                  playing: vm.playing,
+                _PlaybackQueueSwipeRow(
+                  key: ValueKey(track.id),
+                  onRemove: vm.loading
+                      ? null
+                      : () => controller.removeStandaloneTrack(track.id),
+                  child: _PlaybackQueueCurrentTrackTile(
+                    track: track,
+                    playing: vm.playing,
+                  ),
                 ),
               ],
             ),
@@ -159,14 +172,18 @@ class _PlaybackQueueList extends StatefulWidget {
     required this.queueIndex,
     required this.track,
     required this.playing,
+    required this.loading,
     required this.onSelect,
+    required this.onRemove,
   });
 
   final List<DownloadHistoryEntry> queue;
   final int queueIndex;
   final PlayerTrack? track;
   final bool playing;
+  final bool loading;
   final ValueChanged<int> onSelect;
+  final ValueChanged<DownloadHistoryEntry> onRemove;
 
   @override
   State<_PlaybackQueueList> createState() => _PlaybackQueueListState();
@@ -214,28 +231,88 @@ class _PlaybackQueueListState extends State<_PlaybackQueueList> {
             );
           });
         }
-        return ListView.builder(
-          key: const ValueKey('playback-queue-list'),
-          controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(14, _queueListTopPadding, 14, 18),
-          itemCount: widget.queue.length,
-          itemExtent: _queueItemExtent,
-          itemBuilder: (context, index) {
-            final active = index == widget.queueIndex;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: _queueEntrySpacing),
-              child: _PlaybackQueueEntryTile(
-                key: ValueKey('playback-queue-entry-$index'),
-                entry: widget.queue[index],
-                active: active,
-                playing: active && widget.playing,
-                currentTrack: active ? widget.track : null,
-                onTap: () => widget.onSelect(index),
-              ),
-            );
-          },
+        return SlidableAutoCloseBehavior(
+          child: ListView.builder(
+            key: const ValueKey('playback-queue-list'),
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(
+              14,
+              _queueListTopPadding,
+              14,
+              18,
+            ),
+            itemCount: widget.queue.length,
+            itemExtent: _queueItemExtent,
+            findChildIndexCallback: (key) {
+              final entry = (key as ValueKey<DownloadHistoryEntry>).value;
+              final index = widget.queue.indexOf(entry);
+              return index < 0 ? null : index;
+            },
+            itemBuilder: (context, index) {
+              final entry = widget.queue[index];
+              final active = index == widget.queueIndex;
+              return Padding(
+                key: ValueKey(entry),
+                padding: const EdgeInsets.only(bottom: _queueEntrySpacing),
+                child: _PlaybackQueueSwipeRow(
+                  onRemove: active && widget.loading
+                      ? null
+                      : () => widget.onRemove(entry),
+                  child: _PlaybackQueueEntryTile(
+                    key: ValueKey('playback-queue-entry-$index'),
+                    entry: entry,
+                    active: active,
+                    playing: active && widget.playing,
+                    currentTrack: active ? widget.track : null,
+                    onTap: () => widget.onSelect(index),
+                  ),
+                ),
+              );
+            },
+          ),
         );
       },
+    );
+  }
+}
+
+class _PlaybackQueueSwipeRow extends StatelessWidget {
+  const _PlaybackQueueSwipeRow({super.key, this.onRemove, required this.child});
+
+  final VoidCallback? onRemove;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final onRemove = this.onRemove;
+    if (onRemove == null) return child;
+    final scheme = prism.Theme.of(context).colorScheme;
+    return Semantics(
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: '从播放列表移除'): onRemove,
+      },
+      child: ClipRSuperellipse(
+        borderRadius: const BorderRadius.all(
+          Radius.circular(_queueEntryRadius),
+        ),
+        child: Slidable(
+          groupTag: 'playback-queue',
+          endActionPane: ActionPane(
+            motion: const BehindMotion(),
+            extentRatio: 0.26,
+            children: [
+              SlidableAction(
+                onPressed: (_) => onRemove(),
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+                icon: Icons.remove_circle_outline_rounded,
+                label: '移除',
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
     );
   }
 }
@@ -269,7 +346,7 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
     ].join(' · ');
 
     return prism.Card(
-      radius: 18,
+      radius: _queueEntryRadius,
       isSelected: active,
       onPressed: onTap,
       child: Padding(
@@ -355,7 +432,7 @@ class _PlaybackQueueCurrentTrackTile extends StatelessWidget {
       if (track.album.trim().isNotEmpty) track.album.trim(),
     ].join(' · ');
     return prism.Card(
-      radius: 18,
+      radius: _queueEntryRadius,
       inert: true,
       padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
       child: Row(

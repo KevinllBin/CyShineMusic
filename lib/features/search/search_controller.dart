@@ -5,12 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/dio_factory.dart';
 import '../../core/api/music_api.dart';
+import '../../core/models/apple_music_service.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/search_response.dart';
 import '../../core/models/search_category.dart';
 import '../../core/services/app_logger.dart';
-import '../../core/storage/settings_store.dart';
 import '../../core/storage/apple_music_card_store.dart';
+import '../../core/storage/settings_store.dart';
 
 class SearchQuery {
   const SearchQuery({
@@ -172,6 +173,33 @@ class SearchController extends Notifier<SearchState> {
         }
       },
     );
+    ref.listen<AsyncValue<AppleMusicService>>(appleMusicServiceProvider, (
+      previous,
+      next,
+    ) {
+      final service = next.asData?.value;
+      final priorService = previous?.valueOrNull;
+      if (service == null || priorService == null || priorService == service) {
+        return;
+      }
+      bool usesApple(MusicSource source) =>
+          source == MusicSource.am || source == MusicSource.all;
+      _settingsRevision++;
+      _responseCache.removeWhere((query, _) => usesApple(query.source));
+      _inFlight.removeWhere((query, _) => usesApple(query.source));
+      if (!usesApple(state.source) || !state.isSearchActive) return;
+      _activeRequest = Object();
+      _categoryPages.clear();
+      state = state.copyWith(
+        page: 1,
+        loading: false,
+        error: null,
+        response: null,
+      );
+      if (state.keyword.trim().isNotEmpty) {
+        unawaited(search(keyword: state.keyword, source: state.source));
+      }
+    });
     return SearchState(source: _defaultSearchSource());
   }
 

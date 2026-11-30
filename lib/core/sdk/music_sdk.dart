@@ -184,7 +184,9 @@ class MusicSdkAggregator {
     Iterable<MusicSource>? sources, {
     Iterable<MusicSource>? sourceOrder,
   }) {
-    final requested = sources ?? kDefaultEnabledSearchSources;
+    final requested = (sources ?? kDefaultEnabledSearchSources).where(
+      (source) => source != MusicSource.am,
+    );
     final order = sourceOrder ?? kManageableSearchSources;
     final enabled = <MusicSource>[];
     for (final source in order) {
