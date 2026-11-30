@@ -760,14 +760,31 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     return null;
   }
 
+  Future<void> clearCurrentTrack() {
+    _loadGeneration++;
+    _pauseGeneration++;
+    _resumeAfterInterruption = false;
+    _trackTransitionActive = false;
+    _clearTransitionSnapshot();
+    _currentMediaItem = null;
+    _queueIndex = null;
+    mediaItem.add(null);
+    return stop();
+  }
+
   @override
   Future<void> stop() async {
+    final loadGeneration = _loadGeneration;
     final release = _streamRelease;
     _streamRelease = null;
     _retryAfterSourceFailure = null;
     _logTransport('stop');
-    await _player.stop();
-    await release?.call();
+    try {
+      await _player.stop();
+    } finally {
+      await release?.call();
+    }
+    if (loadGeneration != _loadGeneration) return;
     await super.stop();
   }
 

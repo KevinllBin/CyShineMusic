@@ -1,5 +1,6 @@
 package com.cyshine.apple_music_stream
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -31,6 +32,54 @@ class AppleStreamTest {
         assertEquals(600L, playlist.segments[1].start)
         assertEquals(679L, playlist.segments[1].end)
         assertEquals("skd://second", playlist.segments[1].keyUri)
+    }
+
+    @Test fun masterPlaylistSelectsTheRequestedCodecAndHonorsInitializationRange() {
+        val master = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+            aac/variant.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=1800000,CODECS="alac"
+            alac/variant.m3u8
+        """.trimIndent()
+        val base = "https://example.com/album/master.m3u8"
+        assertEquals(
+            "https://example.com/album/alac/variant.m3u8",
+            selectAppleVariantUrl(base, master, "alac"),
+        )
+        assertEquals(
+            "https://example.com/album/aac/variant.m3u8",
+            selectAppleVariantUrl(base, master, "aac"),
+        )
+        val media = parseApplePlaylist(base, """
+            #EXTM3U
+            #EXT-X-MAP:URI="track.mp4",BYTERANGE="500@32"
+            #EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://first"
+            #EXT-X-BYTERANGE:100
+            track.mp4
+        """.trimIndent())
+        assertEquals(32L..531L, media.initialization)
+        assertEquals(532L, media.segments.single().start)
+        assertEquals(631L, media.segments.single().end)
+    }
+
+    @Test fun templateEndpointsAndResponsesStayWithTheirOwnService() {
+        val ikun = ApplePlaybackService.IKUN
+        val ceru = ApplePlaybackService.CERU
+        assertEquals(ceru, ApplePlaybackService.fromWireName("ceru"))
+        assertEquals("c.wwwweb.top", ikun.endpoint("/music/key").host)
+        assertEquals("source.shiqianjiang.cn", ceru.endpoint("/api/music/key").host)
+        assertThrows(IllegalArgumentException::class.java) {
+            ceru.endpoint("https://c.wwwweb.top/music/key")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ikun.endpoint("https://source.shiqianjiang.cn/api/music/key")
+        }
+        val payload = JSONObject().put("fixture", true)
+        assertSame(payload, ceru.templateData(payload))
+        val wrapped = JSONObject().put("code", 200).put("data", payload)
+        assertSame(payload, ikun.templateData(wrapped))
+        assertSame(payload, ceru.templateData(wrapped))
     }
 
     @Test fun mediaDataBoxContainsTheIndexedAudioSamples() {

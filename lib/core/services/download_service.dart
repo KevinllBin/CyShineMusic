@@ -177,6 +177,7 @@ class DownloadService {
     final taskId = progress.start(music, batchTaskId: batchTaskId);
 
     final api = _ref.read(musicApiProvider);
+    final resolver = readMusicUrlResolverForTrack(_ref, music.source);
     final dio = _ref.read(apiClientProvider);
     final settings = _ref.read(settingsProvider);
 
@@ -193,7 +194,6 @@ class DownloadService {
     Directory? taskCacheDir;
     try {
       ensureActive();
-      final resolver = _ref.read(musicUrlResolverProvider);
       final requestedQuality = selectedQuality ??= await resolver
           .highestQualityFor(music);
       ensureActive();

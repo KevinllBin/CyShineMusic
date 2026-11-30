@@ -1376,6 +1376,107 @@ void main() {
   });
 
   test(
+    'queue removal preserves playback and the next song in shuffle',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final queue = _remoteQueue(6);
+      await harness.controller.playFromPlaylistQueue(
+        queue[1],
+        queue,
+        playlistId: 'saved-playlist',
+      );
+      harness.controller.setPlaybackMode(PlayerPlaybackMode.shuffle);
+      await harness.controller.enqueueNext(queue.last);
+      harness.audio.emitPlaybackState(bass.BassProcessingState.ready);
+      const position = Duration(seconds: 12);
+      harness.audio.emitPosition(position);
+
+      await harness.controller.removeQueueEntry(queue.first);
+      await harness.controller.removeQueueEntry(queue.first);
+
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queue, [queue[1], queue[5], ...queue.sublist(2, 5)]);
+      expect(state.queueIndex, 0);
+      expect(state.track?.title, queue[1].name);
+      expect(state.position, position);
+      expect(state.playing, isTrue);
+      expect(harness.audio.loadedUris, hasLength(1));
+      expect(harness.audio.queue.value, hasLength(5));
+      expect(harness.audio.playbackState.value.queueIndex, 0);
+
+      final store = PlayerSessionStore(await SharedPreferences.getInstance());
+      await _waitUntil(() => store.read()?.queue.length == 5);
+      expect(
+        store.read()?.queue.map((entry) => entry.id),
+        state.queue.map((entry) => entry.id),
+      );
+      expect(store.read()?.queuePlaylistId, 'saved-playlist');
+
+      await harness.controller.playNext();
+      expect(harness.controller.currentMusic?.id, queue.last.musicId);
+    },
+  );
+
+  test(
+    'removing the paused song selects the next available song paused',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final directory = await Directory.systemTemp.createTemp(
+        'cyshine-missing-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final songs = _remoteQueue(2);
+      final missing = _localEntry('missing', '${directory.path}/missing.mp3');
+      await harness.controller.playFromHistoryQueue(songs.first, [
+        songs.first,
+        missing,
+        songs.last,
+      ]);
+      await harness.controller.toggle();
+      harness.controller.setPlaybackMode(PlayerPlaybackMode.repeatOne);
+
+      await harness.controller.removeQueueEntry(songs.first);
+
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queue, [missing, songs.last]);
+      expect(state.queueIndex, 1);
+      expect(state.track?.title, songs.last.name);
+      expect(state.playbackMode, PlayerPlaybackMode.repeatOne);
+      expect(state.playing, isFalse);
+      expect(harness.audio.playCount, 1);
+    },
+  );
+
+  test('removing the last song clears the player and saved session', () async {
+    final harness = await _Harness.create(loadFailures: 0);
+    addTearDown(harness.dispose);
+    final queue = _remoteQueue(1);
+    harness.controller.setPlaybackMode(PlayerPlaybackMode.shuffle);
+    await harness.controller.playFromPlaylistQueue(
+      queue.single,
+      queue,
+      playlistId: 'saved-playlist',
+    );
+    final store = PlayerSessionStore(await SharedPreferences.getInstance());
+    await _waitUntil(() => store.read()?.queue.isNotEmpty ?? false);
+
+    await harness.controller.removeQueueEntry(queue.single);
+
+    final state = harness.container.read(playerControllerProvider);
+    expect(state.queue, isEmpty);
+    expect(state.queueIndex, -1);
+    expect(state.track, isNull);
+    expect(state.playing, isFalse);
+    expect(state.playbackMode, PlayerPlaybackMode.shuffle);
+    expect(harness.controller.queuePlaylistId, isNull);
+    expect(harness.audio.queue.value, isEmpty);
+    expect(harness.audio.mediaItem.value, isNull);
+    await _waitUntil(() => store.read() == null);
+  });
+
+  test(
     'shuffle next enters an enqueued queue after standalone playback',
     () async {
       final harness = await _Harness.create(loadFailures: 0);

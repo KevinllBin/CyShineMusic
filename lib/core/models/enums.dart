@@ -26,7 +26,6 @@ enum MusicSource {
 const List<MusicSource> kSearchSources = [
   MusicSource.all,
   ...kManageableSearchSources,
-  MusicSource.am,
 ];
 const List<MusicSource> kManageableSearchSources = [
   MusicSource.kw,
@@ -35,6 +34,7 @@ const List<MusicSource> kManageableSearchSources = [
   MusicSource.wy,
   MusicSource.mg,
   MusicSource.qs,
+  MusicSource.am,
 ];
 const Set<MusicSource> kDefaultEnabledSearchSources = {
   MusicSource.kw,
@@ -42,6 +42,7 @@ const Set<MusicSource> kDefaultEnabledSearchSources = {
   MusicSource.tx,
   MusicSource.wy,
   MusicSource.qs,
+  MusicSource.am,
 };
 
 enum DownloadFileNameFormat {

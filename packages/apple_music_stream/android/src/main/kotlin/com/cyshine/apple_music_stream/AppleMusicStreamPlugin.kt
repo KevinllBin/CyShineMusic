@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
 
 class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
@@ -46,7 +47,9 @@ class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val adamId = call.argument<String>("adamId").orEmpty()
                 val endpoint = call.argument<String>("keyEndpoint").orEmpty()
                 val card = call.argument<String>("card").orEmpty()
-                if (!url.startsWith("https://") || card.isEmpty() || !Regex("\\d+").matches(adamId)) {
+                val service = ApplePlaybackService.fromWireName(call.argument<String>("service"))
+                val codec = call.argument<String>("codec")
+                if (service == null || !url.startsWith("https://") || card.isEmpty() || !Regex("\\d+").matches(adamId)) {
                     result.error("APPLE_ARGUMENTS", "Apple Music 播放信息无效", null)
                     return
                 }
@@ -57,17 +60,24 @@ class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     }
                     val job = scope.launch {
                         var prepared: PreparedAppleTrack? = null
+                        var replied = false
+                        val timings = ConcurrentHashMap<String, Any>()
                         try {
-                            prepared = withTimeout(90_000) { AppleTrackPreparer().prepare(url, adamId, endpoint, card) }
-                            val reader = AppleVirtualTrackReader(prepared)
+                            withTimeout(90_000) {
+                                prepared = AppleTrackPreparer(timings = timings).prepare(url, adamId, endpoint, card, service, codec)
+                            }
+                            val reader = AppleVirtualTrackReader(checkNotNull(prepared))
                             val address = synchronized(lock) {
                                 coroutineContext.ensureActive()
                                 if (!server.isAlive) server.start(NanoTimeout, true)
                                 server.tracks[id] = reader
+                                prepared = null // The reader now owns its templates.
                                 "http://127.0.0.1:${server.listeningPort}/$id.m4a"
                             }
-                            withContext(Dispatchers.Main) { result.success(address) }
-                            prepared = null // The reader now owns its templates.
+                            withContext(Dispatchers.Main) {
+                                result.success(mapOf("url" to address, "timings" to timings.toMap()))
+                                replied = true
+                            }
                         } catch (error: Throwable) {
                             withContext(NonCancellable) {
                                 server.tracks.remove(id)?.let { runCatching { it.close() } }
@@ -82,7 +92,7 @@ class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             // A cancelled MethodChannel call must still receive a reply;
                             // otherwise every rapid track switch retains a pending Dart future.
                             withContext(NonCancellable + Dispatchers.Main) {
-                                if (attached) result.error("APPLE_STREAM", message, null)
+                                if (attached && !replied) result.error("APPLE_STREAM", message, timings.toMap())
                             }
                         } finally {
                             synchronized(lock) { jobs.remove(id) }

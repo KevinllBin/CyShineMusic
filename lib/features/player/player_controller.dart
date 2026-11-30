@@ -515,6 +515,7 @@ class PlayerController extends StateNotifier<PlayerState>
             : null) ??
         music.playbackQualityFor(playbackPreference);
     _currentMusic = music;
+    if (!preservePresentation) _currentQuality = selectedQuality;
     _logPlayback(
       'load_start kind=remote music=${music.source.code}:${music.id} '
       'requestedQuality=${quality?.code ?? playbackPreference.code} '
@@ -561,17 +562,16 @@ class PlayerController extends StateNotifier<PlayerState>
     );
     if (!identical(_requestToken, token)) return false;
 
-    // Lyrics only depend on `music`, not on URL resolution/audio setup/cover.
-    // Start them after the old transport is stopped so no old playback state
-    // can leak back into the new track's loading screen.
-    // A quality switch invalidates the previous request token. If lyrics were
-    // still loading, restart that request so the preserved spinner can finish.
-    if (!preservePresentation || state.lyricLoading || state.lyrics.isEmpty) {
-      unawaited(_loadLyricsForMusic(music, token, logPrefix: 'lyric load'));
-    }
-
     try {
-      final resolver = _ref.read(musicUrlResolverProvider);
+      final api = _ref.read(musicApiProvider);
+      final resolver = readMusicUrlResolverForTrack(_ref, music.source);
+      // Start lyrics after stopping the old transport. Restart pending lyrics
+      // if a quality switch superseded their request.
+      if (!preservePresentation || state.lyricLoading || state.lyrics.isEmpty) {
+        unawaited(
+          _loadLyricsForMusic(music, token, logPrefix: 'lyric load', api: api),
+        );
+      }
       if (quality == null &&
           playbackPreference == OnlinePlaybackQuality.highest) {
         // Catalogue quality lists can be absent (Qishui) or incomplete. Start
@@ -580,7 +580,6 @@ class PlayerController extends StateNotifier<PlayerState>
         selectedQuality = await resolver.highestQualityFor(music);
         if (!identical(_requestToken, token)) return false;
       }
-      final api = _ref.read(musicApiProvider);
       Future<String?> fetchCover() async {
         final String? coverUrl;
         try {
@@ -866,6 +865,7 @@ class PlayerController extends StateNotifier<PlayerState>
         (error.operation == 'source-expired' || error.operation == 'network');
     final autoPlay = !downloadFailed || _audioHandler.playing;
     final pauseGeneration = _sleepTimerPauseGeneration;
+    final token = _requestToken;
     _lateSourceFallbackActive = true;
     unawaited(() async {
       await AppLogger.write(
@@ -873,7 +873,11 @@ class PlayerController extends StateNotifier<PlayerState>
         'active source playback failed, trying fallback: $error',
       );
       try {
-        if (!mounted || pauseGeneration != _sleepTimerPauseGeneration) return;
+        if (!mounted ||
+            !identical(_requestToken, token) ||
+            pauseGeneration != _sleepTimerPauseGeneration) {
+          return;
+        }
         await _playRemoteMusic(
           music,
           quality: quality,
@@ -1090,8 +1094,9 @@ class PlayerController extends StateNotifier<PlayerState>
         'pause_request source=network_stall_limit',
       ),
     );
+    final token = _requestToken;
     await _audioHandler.pause();
-    if (!mounted) return;
+    if (!mounted || !identical(_requestToken, token)) return;
     _persistPositionCheckpoint();
     // The network can return while pausing, and that event has already passed.
     if (!_audioHandler.hasNetworkTrouble) {
@@ -1279,6 +1284,89 @@ class PlayerController extends StateNotifier<PlayerState>
     );
     _syncQueueAvailability();
     _persistFullSession();
+  }
+
+  Future<void> removeQueueEntry(DownloadHistoryEntry entry) async {
+    if (identical(_grooveShiftEntry, entry)) {
+      // Cancellation may deliver a handoff that has already happened. Resolve
+      // the current index after that event so we remove the right song.
+      await _audioHandler.cancelGrooveShift();
+      if (!mounted) return;
+    }
+    final index = _queue.indexOf(entry);
+    if (index < 0) return;
+    final removingCurrent = index == _queueIndex;
+    if (removingCurrent &&
+        (state.loading || _transportSuppressionToken != null)) {
+      return;
+    }
+    final replacement = removingCurrent ? _nextPlayableQueueIndex() : null;
+    int shiftedIndex(int oldIndex) =>
+        oldIndex > index ? oldIndex - 1 : oldIndex;
+
+    _queue = List<DownloadHistoryEntry>.of(_queue)..removeAt(index);
+    _playOrder = [
+      for (final oldIndex in _playOrder)
+        if (oldIndex != index) shiftedIndex(oldIndex),
+    ];
+    if (_queue.isEmpty) _queuePlaylistId = null;
+
+    if (!removingCurrent) {
+      _queueIndex = shiftedIndex(_queueIndex);
+      if (_hasCurrentQueueTrack) _alignPlayOrderCursor(_queueIndex);
+      _syncQueueAvailability();
+      _persistFullSession();
+      return;
+    }
+
+    if (replacement == null) return _stopRemovedTrack();
+
+    _resetFailureBudget();
+    final playback = _playQueueIndex(
+      shiftedIndex(replacement),
+      autoPlay: _audioHandler.playing,
+    );
+    _syncQueueAvailability();
+    _persistFullSession();
+    return playback;
+  }
+
+  Future<void> removeStandaloneTrack(String trackId) {
+    if (_queue.isNotEmpty ||
+        state.track?.id != trackId ||
+        state.loading ||
+        _transportSuppressionToken != null) {
+      return Future<void>.value();
+    }
+    return _stopRemovedTrack();
+  }
+
+  Future<void> _stopRemovedTrack() async {
+    final token = Object();
+    _requestToken = token;
+    _transportSuppressionToken = token;
+    _pendingRestoredSession = null;
+    _currentMusic = null;
+    _currentQuality = null;
+    _queueIndex = -1;
+    _playOrder = const [];
+    _playOrderCursor = -1;
+    _cancelNetworkResume();
+    _resetStallRecovery();
+    _positionCheckpointTimer?.cancel();
+    _positionCheckpointTimer = null;
+
+    final stopping = _audioHandler.clearCurrentTrack();
+    state = PlayerState(playbackMode: state.playbackMode);
+    _syncQueueAvailability();
+    _queueStoreOperation(_sessionStore.clear);
+    try {
+      await stopping;
+    } catch (error) {
+      unawaited(AppLogger.write('player', 'stop after queue removal: $error'));
+    }
+    if (!identical(_requestToken, token)) return;
+    _endTransportSuppression(token);
   }
 
   Future<void> playPrevious() {
@@ -1568,7 +1656,11 @@ class PlayerController extends StateNotifier<PlayerState>
     _rebuildPlayOrder(anchorIndex: _queueIndex);
   }
 
-  Future<void> _playQueueIndex(int index, {bool resetPlayOrder = false}) {
+  Future<void> _playQueueIndex(
+    int index, {
+    bool resetPlayOrder = false,
+    bool autoPlay = true,
+  }) {
     if (index < 0 || index >= _queue.length) {
       _syncQueueAvailability();
       return Future<void>.value();
@@ -1580,30 +1672,34 @@ class PlayerController extends StateNotifier<PlayerState>
       _alignPlayOrderCursor(index);
     }
     final entry = _queue[index];
-    return _playQueueEntry(entry);
+    return _playQueueEntry(entry, autoPlay: autoPlay);
   }
 
-  Future<void> _playQueueEntry(DownloadHistoryEntry entry) {
+  Future<void> _playQueueEntry(
+    DownloadHistoryEntry entry, {
+    bool autoPlay = true,
+  }) {
     _pendingRestoredSession = null;
     final path = entry.savedPath?.trim();
     if (path != null && path.isNotEmpty && isLocalAudioSourceAvailable(path)) {
-      if (state.track?.localPath == path) {
+      if (autoPlay && state.track?.localPath == path) {
         _syncQueueAvailability();
         return _restartCurrentTrack();
       }
       return _playLocal(
         PlayerTrack.fromHistory(entry),
         fallbackMusic: entry.musicInfo,
+        autoPlay: autoPlay,
       );
     }
     final music = entry.musicInfo;
     if (music != null) {
       final remoteTrackId = '${music.source.code}:${music.id}:remote';
-      if (state.track?.id == remoteTrackId) {
+      if (autoPlay && state.track?.id == remoteTrackId) {
         _syncQueueAvailability();
         return _restartCurrentTrack();
       }
-      return _playRemoteMusic(music);
+      return _playRemoteMusic(music, autoPlay: autoPlay);
     }
     state = state.copyWith(error: '歌曲不可播放');
     return Future<void>.value();
@@ -1614,11 +1710,17 @@ class PlayerController extends StateNotifier<PlayerState>
       await _audioHandler.play();
       return;
     }
+    final token = _requestToken;
     final pauseGeneration = _sleepTimerPauseGeneration;
     _completionHandledForTrackId = null;
     await _audioHandler.seek(Duration.zero);
-    if (!mounted || pauseGeneration != _sleepTimerPauseGeneration) return;
+    if (!mounted ||
+        !identical(_requestToken, token) ||
+        pauseGeneration != _sleepTimerPauseGeneration) {
+      return;
+    }
     await _audioHandler.play();
+    if (!identical(_requestToken, token)) return;
     _persistPositionCheckpoint();
   }
 
@@ -1780,6 +1882,19 @@ class PlayerController extends StateNotifier<PlayerState>
       return _playOrder.length > 1 ? _playOrder[1] : _queueIndex;
     }
     return _queueIndex + 1 < _queue.length ? _queueIndex + 1 : 0;
+  }
+
+  int? _nextPlayableQueueIndex() {
+    final next = _nextQueueIndex();
+    if (next == null || next == _queueIndex) return null;
+    if (_isPlayableEntry(_queue[next])) return next;
+
+    final start = _playOrder.indexOf(next);
+    for (var offset = 1; offset < _playOrder.length; offset++) {
+      final index = _playOrder[(start + offset) % _playOrder.length];
+      if (index != _queueIndex && _isPlayableEntry(_queue[index])) return index;
+    }
+    return null;
   }
 
   int? _nextQueueIndexAfterFailure() {
@@ -2273,10 +2388,11 @@ class PlayerController extends StateNotifier<PlayerState>
     MusicInfo music,
     Object token, {
     required String logPrefix,
+    MusicApi? api,
   }) async {
     try {
-      final lyricInfo = await _ref
-          .read(musicApiProvider)
+      final lyricApi = api ?? _ref.read<MusicApi>(musicApiProvider);
+      final lyricInfo = await lyricApi
           .getLyric(musicInfo: music)
           .timeout(_lyricLoadTimeout);
       if (!identical(_requestToken, token)) return;
