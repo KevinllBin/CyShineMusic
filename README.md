@@ -51,23 +51,22 @@ CyShineMusic 是一个使用 Flutter 构建的 Android 音乐客户端，提供�
 
 <table>
   <tr>
-    <td align="center"><img src="./screenshots/discovery.jpg" width="180" alt="发现页"><br>发现</td>
-    <td align="center"><img src="./screenshots/rankings.jpg" width="180" alt="排行榜列表"><br>排行榜</td>
-    <td align="center"><img src="./screenshots/online-playlist-detail.jpg" width="180" alt="在线榜单详情"><br>榜单详情</td>
-    <td align="center"><img src="./screenshots/playlist-detail.jpg" width="180" alt="歌单歌曲列表"><br>歌单歌曲</td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td align="center"><img src="./screenshots/player-disc.jpg" width="220" alt="粉色播放器圆形封面"><br>圆形封面</td>
-    <td align="center"><img src="./screenshots/player-cover.jpg" width="220" alt="蓝色播放器方形封面"><br>方形封面</td>
-    <td align="center"><img src="./screenshots/player-cover-green.jpg" width="220" alt="绿色播放器方形封面"><br>封面取色</td>
+    <td align="center"><img src="./screenshots/discovery.jpg" width="180" alt="发现页的官方排行榜与精选歌单"><br>发现</td>
+    <td align="center"><img src="./screenshots/discovery-platforms.jpg" width="180" alt="发现页的音乐平台选择菜单"><br>平台切换</td>
+    <td align="center"><img src="./screenshots/rankings.jpg" width="180" alt="音乐排行榜列表"><br>排行榜</td>
+    <td align="center"><img src="./screenshots/search-apple-music.jpg" width="180" alt="Apple Music 搜索结果中的艺人和歌曲"><br>Apple Music 搜索</td>
   </tr>
   <tr>
-    <td align="center"><img src="./screenshots/player-lyrics.jpg" width="220" alt="蓝色逐字歌词与翻译"><br>逐字歌词</td>
-    <td align="center"><img src="./screenshots/player-lyrics-pink.jpg" width="220" alt="粉色逐字歌词与翻译"><br>歌词取色</td>
-    <td align="center"><img src="./screenshots/settings.jpg" width="220" alt="浅色主题设置页"><br>设置</td>
+    <td align="center"><img src="./screenshots/playlist-detail.jpg" width="180" alt="在线歌单的封面、简介与歌曲列表"><br>歌单详情</td>
+    <td align="center"><img src="./screenshots/playlist-detail-green.jpg" width="180" alt="按歌单封面取色的绿色详情页"><br>歌单封面取色</td>
+    <td align="center"><img src="./screenshots/local-songs.jpg" width="180" alt="本地歌曲列表"><br>本地歌曲</td>
+    <td align="center"><img src="./screenshots/settings.jpg" width="180" alt="应用设置首页"><br>设置</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="./screenshots/player-disc.jpg" width="180" alt="蓝色播放器的圆形专辑封面"><br>圆形封面</td>
+    <td align="center"><img src="./screenshots/player-cover.jpg" width="180" alt="暖色播放器的方形专辑封面"><br>方形封面</td>
+    <td align="center"><img src="./screenshots/player-lyrics.jpg" width="180" alt="播放中的逐字歌词与翻译"><br>逐字歌词</td>
+    <td align="center"><img src="./screenshots/player-settings.jpg" width="180" alt="播放界面设置与歌词样式调节"><br>播放界面设置</td>
   </tr>
 </table>
 
