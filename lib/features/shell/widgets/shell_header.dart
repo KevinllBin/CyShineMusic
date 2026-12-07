@@ -9,6 +9,7 @@ import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../../../core/ui/widgets/batch_selection_button.dart';
 import '../../../core/ui/widgets/header_control_style.dart';
 import '../../../theme/app_motion.dart';
+import '../../debug/widgets/debug_log_header_actions.dart';
 import '../../settings/settings_section.dart';
 import '../../songs/songs_toolbar_state.dart';
 import '../../playlists/widgets/expanding_header_search.dart';
@@ -100,6 +101,12 @@ class ShellHeader extends ConsumerWidget {
                         },
                       ),
                     ),
+              actions: location == '/debug'
+                  ? prism.genActions(
+                      const [DebugLogHeaderActions()],
+                      edge: prism.AppBarActionEdge.container,
+                    )
+                  : const [],
             ),
           ),
         ),
