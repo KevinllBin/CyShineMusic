@@ -37,7 +37,7 @@ class ShellPageFrame extends ConsumerWidget {
         isDiscoveryLocation(location) ||
         isImmersivePlaylistDetailLocation(location);
     return ColoredBox(
-      color: location.startsWith('/settings')
+      color: location.startsWith('/settings') || location == '/debug'
           ? Theme.of(context).colorScheme.appSettingsSurface
           : Colors.transparent,
       child: Padding(
