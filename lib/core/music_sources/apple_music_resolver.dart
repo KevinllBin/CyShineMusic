@@ -15,16 +15,14 @@ import '../storage/apple_music_card_store.dart';
 import 'music_source_models.dart';
 import 'music_url_resolver.dart';
 
-final _ikunSource = _sourceRecord(AppleMusicService.ikun);
-final _ceruSource = _sourceRecord(AppleMusicService.ceru);
 const _logScope = 'music-source-apple';
 const _ceruRetryTimeout = Duration(seconds: 10);
 
-MusicSourceRecord _sourceRecord(AppleMusicService service) => MusicSourceRecord(
-  id: 'builtin-${service.name}-apple-music',
-  name: '${service.label} · Apple Music',
+final _ceruSource = MusicSourceRecord(
+  id: 'builtin-ceru-apple-music',
+  name: '聆澜 · Apple Music',
   description: 'Apple Music',
-  author: service == AppleMusicService.ikun ? 'ikunshare' : service.label,
+  author: '聆澜',
   homepage: '',
   version: '1',
   origin: 'builtin',
@@ -33,28 +31,16 @@ MusicSourceRecord _sourceRecord(AppleMusicService service) => MusicSourceRecord(
   capabilities: const {MusicSource.am: kAppleMusicQualities},
 );
 
-Future<({AppleMusicService service, String card})> _playbackAccess(
-  Ref ref,
-  Future<AppleMusicService>? selection,
-) async {
-  final service =
-      await (selection ?? ref.read(appleMusicServiceProvider.future));
-  if (service == AppleMusicService.directory) {
-    throw AppleMusicException(appleMusicCardRequiredMessage(service));
-  }
-  final card = await ref.read(appleMusicCardFor(service).future);
+Future<String> _playbackCard(Ref ref) async {
+  final card = await ref.read(ceruAppleMusicCardProvider.future);
   if (card == null || card.isEmpty) {
-    throw AppleMusicException(appleMusicCardRequiredMessage(service));
+    throw const AppleMusicException(appleMusicCardRequiredMessage);
   }
-  return (service: service, card: card);
+  return card;
 }
 
-Future<Quality> highestAppleMusicQuality(
-  Ref ref,
-  MusicInfo music, {
-  Future<AppleMusicService>? selection,
-}) async {
-  await _playbackAccess(ref, selection);
+Future<Quality> highestAppleMusicQuality(Ref ref, MusicInfo music) async {
+  await _playbackCard(ref);
   return music.sortedQualities
           .map((q) => q.type)
           .where(kAppleMusicQualities.contains)
@@ -70,16 +56,9 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
   Set<String> excludedSourceIds = const {},
   bool Function()? isCancelled,
   bool Function(Object)? shouldFallbackOnConsumerError,
-  Future<AppleMusicService>? selection,
 }) async {
-  final (:service, :card) = await _playbackAccess(ref, selection);
-  final source = service == AppleMusicService.ikun ? _ikunSource : _ceruSource;
-  final ikun = service == AppleMusicService.ikun
-      ? ref.read(ikunAppleMusicClientProvider)
-      : null;
-  final ceru = service == AppleMusicService.ceru
-      ? ref.read(ceruAppleMusicClientProvider)
-      : null;
+  final card = await _playbackCard(ref);
+  final ceru = ref.read(ceruAppleMusicClientProvider);
   final normalized = switch (quality) {
     Quality.master || Quality.hires || Quality.flac24bit => Quality.hires,
     Quality.flac || Quality.ape || Quality.wav => Quality.flac,
@@ -94,13 +73,12 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
     if (isCancelled?.call() ?? false) {
       throw const MusicSourceFallbackCancelledException();
     }
-    if (candidate == normalized && excludedSourceIds.contains(source.id)) {
+    if (candidate == normalized && excludedSourceIds.contains(_ceruSource.id)) {
       continue;
     }
     Future<void> Function()? release;
     Timer? cancellation;
-    final attempt =
-        'service=${service.name} songId=$songId quality=${candidate.code}';
+    final attempt = 'service=ceru songId=$songId quality=${candidate.code}';
     final timeout = retryingAfterTimeout ? _ceruRetryTimeout : null;
     final elapsed = Stopwatch()..start();
     var stage = 'resolve_url';
@@ -113,9 +91,12 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
       ),
     );
     try {
-      final media = ikun != null
-          ? await ikun.getMedia(card, music, candidate)
-          : await ceru!.getMedia(card, music, candidate, timeout: timeout);
+      final media = await ceru.getMedia(
+        card,
+        music,
+        candidate,
+        timeout: timeout,
+      );
       if (isCancelled?.call() ?? false) {
         throw const MusicSourceFallbackCancelledException();
       }
@@ -159,7 +140,6 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
           adamId: media.adamId,
           keyEndpoint: media.keyEndpoint,
           card: card,
-          service: service.name,
           codec: media.codec,
           onTimings: (timings) => preparationTimings = timings,
         ),
@@ -179,14 +159,14 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
       final resolved = MusicUrl(url: url, type: candidate, release: release);
       stage = 'consumer';
       elapsed.reset();
-      final value = await use(source, resolved);
+      final value = await use(_ceruSource, resolved);
       if (isCancelled?.call() ?? false) {
         throw const MusicSourceFallbackCancelledException();
       }
       return MusicSourceFallbackResult(
-        source: source,
+        source: _ceruSource,
         value: value,
-        attemptedSourceIds: [source.id],
+        attemptedSourceIds: [_ceruSource.id],
       );
     } catch (error) {
       final elapsedMs = elapsed.elapsedMilliseconds;
@@ -219,7 +199,7 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
           : error;
       failures.add(
         MusicSourceAttemptFailure(
-          source: source,
+          source: _ceruSource,
           quality: candidate,
           error: safeError,
         ),

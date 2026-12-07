@@ -63,23 +63,15 @@ class AppleStreamTest {
         assertEquals(631L, media.segments.single().end)
     }
 
-    @Test fun templateEndpointsAndResponsesStayWithTheirOwnService() {
-        val ikun = ApplePlaybackService.IKUN
-        val ceru = ApplePlaybackService.CERU
-        assertEquals(ceru, ApplePlaybackService.fromWireName("ceru"))
-        assertEquals("c.wwwweb.top", ikun.endpoint("/music/key").host)
-        assertEquals("source.shiqianjiang.cn", ceru.endpoint("/api/music/key").host)
+    @Test fun templatesUseTheCeruHostAndAcceptBothResponseShapes() {
+        assertEquals("https://source.shiqianjiang.cn/api/music/key", ceruKeyEndpoint("/api/music/key").toString())
         assertThrows(IllegalArgumentException::class.java) {
-            ceru.endpoint("https://c.wwwweb.top/music/key")
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ikun.endpoint("https://source.shiqianjiang.cn/api/music/key")
+            ceruKeyEndpoint("https://foreign.example/api/music/key")
         }
         val payload = JSONObject().put("fixture", true)
-        assertSame(payload, ceru.templateData(payload))
+        assertSame(payload, ceruTemplateData(payload))
         val wrapped = JSONObject().put("code", 200).put("data", payload)
-        assertSame(payload, ikun.templateData(wrapped))
-        assertSame(payload, ceru.templateData(wrapped))
+        assertSame(payload, ceruTemplateData(wrapped))
     }
 
     @Test fun mediaDataBoxContainsTheIndexedAudioSamples() {

@@ -38,7 +38,7 @@ class MusicSdkAggregator {
       case MusicSource.all:
         throw ArgumentError('use search() for source=all');
       case MusicSource.am:
-        throw UnsupportedError('Apple Music 搜索需要 ikun 卡密');
+        throw UnsupportedError('Apple Music 搜索请使用公开目录');
     }
   }
 
@@ -221,7 +221,7 @@ class MusicSdkAggregator {
       case MusicSource.all:
         throw ArgumentError('lyric requires a concrete source');
       case MusicSource.am:
-        throw UnsupportedError('Apple Music 歌词需要 ikun 卡密');
+        throw UnsupportedError('Apple Music 歌词请使用聆澜服务');
     }
   }
 

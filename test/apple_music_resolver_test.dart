@@ -17,7 +17,6 @@ import 'package:cy_shine_music/core/music_sources/music_source_models.dart';
 import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
 import 'package:cy_shine_music/core/sdk/catalog/apple_music_catalog.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ceru_apple_music_client.dart';
-import 'package:cy_shine_music/core/sdk/catalog/ikun_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
 import 'package:cy_shine_music/core/storage/apple_music_card_store.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
@@ -39,30 +38,16 @@ void main() {
         .setMockMethodCallHandler(_channel, null),
   );
 
-  Future<ProviderContainer> container({
-    Dio? dio,
-    String? service,
-    bool hasIkun = true,
-    bool hasCeru = false,
-  }) async {
-    SharedPreferences.setMockInitialValues({'apple_music_service': ?service});
+  Future<ProviderContainer> container({Dio? dio}) async {
+    SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final result = ProviderContainer(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        appleMusicCardProvider.overrideWith(
-          () => _Card(hasIkun ? 'fixture-card' : null),
-        ),
-        ceruAppleMusicCardProvider.overrideWith(
-          () => _Card(hasCeru ? 'fixture-ceru' : null),
-        ),
+        ceruAppleMusicCardProvider.overrideWith(_Card.new),
         musicSourceControllerProvider.overrideWith(_NoJsSources.new),
         if (dio != null)
           appleMusicCatalogProvider.overrideWithValue(AppleMusicCatalog(dio)),
-        if (dio != null)
-          ikunAppleMusicClientProvider.overrideWithValue(
-            IkunAppleMusicClient(dio),
-          ),
         if (dio != null)
           ceruAppleMusicClientProvider.overrideWithValue(
             CeruAppleMusicClient(dio),
@@ -70,97 +55,79 @@ void main() {
       ],
     );
     addTearDown(result.dispose);
-    await result.read(appleMusicServiceProvider.future);
+    await result.read(ceruAppleMusicCardProvider.future);
     return result;
   }
 
-  test('Ceru reads the old selection and card after an upgrade', () async {
-    const preferenceKey = 'apple_music_service';
-    SharedPreferences.setMockInitialValues({preferenceKey: 'linglan'});
+  test(
+    'upgrades use only current or legacy Ceru cards regardless of the old selection',
+    () async {
+      SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});
+      FlutterSecureStorage.setMockInitialValues({
+        'apple_music_linglan_card': 'fixture-old-ceru',
+        'apple_music_ikun_card': 'fixture-retired-card',
+      });
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      final prefs = await SharedPreferences.getInstance();
+      final ref = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(ref.dispose);
+
+      expect(
+        await ref.read(ceruAppleMusicCardProvider.future),
+        'fixture-old-ceru',
+      );
+      await const FlutterSecureStorage().write(
+        key: 'apple_music_ceru_card',
+        value: 'fixture-current-ceru',
+      );
+      ref.invalidate(ceruAppleMusicCardProvider);
+      expect(
+        await ref.read(ceruAppleMusicCardProvider.future),
+        'fixture-current-ceru',
+      );
+
+      await ref.read(ceruAppleMusicCardProvider.notifier).clear();
+      ref.invalidate(ceruAppleMusicCardProvider);
+      expect(await ref.read(ceruAppleMusicCardProvider.future), isNull);
+      await expectLater(
+        ref.read(musicUrlResolverProvider).highestQualityFor(_song),
+        throwsA(
+          isA<AppleMusicException>().having(
+            (error) => error.message,
+            'message',
+            appleMusicCardRequiredMessage,
+          ),
+        ),
+      );
+    },
+  );
+
+  test('a replacement Ceru card is stored only after validation', () async {
     FlutterSecureStorage.setMockInitialValues({
-      'apple_music_linglan_card': 'fixture-old-card',
-      'apple_music_ikun_card': 'fixture-ikun-card',
+      'apple_music_ceru_card': 'fixture-old-ceru',
     });
     addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-    final prefs = await SharedPreferences.getInstance();
-    final ref = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(ref.dispose);
-
-    expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.ceru,
-    );
-    expect(
-      await ref.read(ceruAppleMusicCardProvider.future),
-      'fixture-old-card',
-    );
-
-    await ref
-        .read(appleMusicServiceProvider.notifier)
-        .select(AppleMusicService.ceru);
-    expect(prefs.getString(preferenceKey), 'ceru');
-    const storage = FlutterSecureStorage();
-    await storage.write(
-      key: 'apple_music_ceru_card',
-      value: 'fixture-new-card',
-    );
-    ref.invalidate(ceruAppleMusicCardProvider);
-    expect(
-      await ref.read(ceruAppleMusicCardProvider.future),
-      'fixture-new-card',
-    );
-
-    await ref.read(ceruAppleMusicCardProvider.notifier).clear();
-    ref.invalidate(ceruAppleMusicCardProvider);
-    expect(await ref.read(ceruAppleMusicCardProvider.future), isNull);
-    expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.ikun,
-    );
-  });
-
-  test('old directory setting uses the available playback service', () async {
-    final ref = await container(
-      service: 'directory',
-      hasIkun: false,
-      hasCeru: true,
-    );
-    expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.ceru,
-    );
-    await ref.read(ceruAppleMusicCardProvider.notifier).clear();
-    expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.directory,
-    );
-  });
-
-  test('saving both cards keeps only the selected service active', () async {
-    SharedPreferences.setMockInitialValues({});
-    FlutterSecureStorage.setMockInitialValues({});
-    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-    final prefs = await SharedPreferences.getInstance();
-    var acceptCeru = false;
-    var validationCount = 0;
+    var acceptCard = false;
     final dio = Dio()
       ..interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) {
-            validationCount++;
-            final data = switch (request.uri.path) {
-              '/app/checkAuth' => {'valid': true},
-              '/api/music/url' when acceptCeru => {
-                'code': 200,
-                'data': {'url': 'https://audio.example.com/track.m3u8'},
-              },
-              '/api/music/url' => {'code': 403},
-              _ => throw StateError('Unexpected route ${request.uri.path}'),
-            };
+            expect(request.uri.host, 'source.shiqianjiang.cn');
+            expect(request.uri.path, '/api/music/url');
+            expect(request.headers['X-Api-Key'], 'fixture-new-ceru');
             handler.resolve(
-              Response(requestOptions: request, statusCode: 200, data: data),
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: acceptCard
+                    ? <String, dynamic>{
+                        'code': 200,
+                        'url': 'https://audio.example.com/track.m3u8',
+                      }
+                    : <String, dynamic>{'code': 403},
+              ),
             );
           },
         ),
@@ -168,45 +135,39 @@ void main() {
     addTearDown(dio.close);
     final ref = ProviderContainer(
       overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        ikunAppleMusicClientProvider.overrideWithValue(
-          IkunAppleMusicClient(dio),
-        ),
         ceruAppleMusicClientProvider.overrideWithValue(
           CeruAppleMusicClient(dio),
         ),
       ],
     );
     addTearDown(ref.dispose);
-    await ref.read(appleMusicServiceProvider.future);
-    final settings = ref.read(appleMusicServiceProvider.notifier);
-    const cards = {
-      AppleMusicService.ikun: 'fixture-ikun',
-      AppleMusicService.ceru: 'fixture-ceru',
-    };
+    await ref.read(ceruAppleMusicCardProvider.future);
+    final store = ref.read(ceruAppleMusicCardProvider.notifier);
 
     await expectLater(
-      settings.save(AppleMusicService.ikun, cards: cards),
+      store.save('fixture-new-ceru'),
       throwsA(isA<AppleMusicException>()),
     );
-    expect(await const FlutterSecureStorage().readAll(), isEmpty);
-    expect(prefs.getString('apple_music_service'), isNull);
-
-    acceptCeru = true;
-    await settings.save(AppleMusicService.ikun, cards: cards);
+    const storage = FlutterSecureStorage();
     expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.ikun,
+      await storage.read(key: 'apple_music_ceru_card'),
+      'fixture-old-ceru',
     );
-    expect(await ref.read(appleMusicCardProvider.future), 'fixture-ikun');
-    expect(await ref.read(ceruAppleMusicCardProvider.future), 'fixture-ceru');
-
-    await settings.save(AppleMusicService.ceru);
     expect(
-      await ref.read(appleMusicServiceProvider.future),
-      AppleMusicService.ceru,
+      await ref.read(ceruAppleMusicCardProvider.future),
+      'fixture-old-ceru',
     );
-    expect(validationCount, 4);
+
+    acceptCard = true;
+    await store.save('  fixture-new-ceru  ');
+    expect(
+      await storage.read(key: 'apple_music_ceru_card'),
+      'fixture-new-ceru',
+    );
+    expect(
+      await ref.read(ceruAppleMusicCardProvider.future),
+      'fixture-new-ceru',
+    );
   });
 
   test(
@@ -225,11 +186,8 @@ void main() {
         await ref.read(musicUrlResolverProvider).highestQualityFor(_song),
         Quality.flac,
       );
-      await ref.read(appleMusicCardProvider.notifier).clear();
-      expect(
-        await ref.read(appleMusicServiceProvider.future),
-        AppleMusicService.directory,
-      );
+      await ref.read(ceruAppleMusicCardProvider.notifier).clear();
+      expect(await ref.read(ceruAppleMusicCardProvider.future), isNull);
       expect(
         ref.read(effectiveSearchSourcesProvider),
         contains(MusicSource.am),
@@ -243,6 +201,7 @@ void main() {
       );
 
       final api = ref.read(musicApiProvider);
+      expect((await api.getLyric(musicInfo: _song)).lyric, isEmpty);
       final results = await api.searchContent(
         keyword: '公开',
         source: MusicSource.am,
@@ -276,7 +235,7 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(
             first.read(sharedPreferencesProvider),
           ),
-          appleMusicCardProvider.overrideWith(_Card.new),
+          ceruAppleMusicCardProvider.overrideWith(_Card.new),
         ],
       );
       addTearDown(restored.dispose);
@@ -286,8 +245,8 @@ void main() {
       );
       expect(restored.read(searchControllerProvider).source, MusicSource.am);
 
-      await restored.read(appleMusicCardProvider.future);
-      await restored.read(appleMusicCardProvider.notifier).clear();
+      await restored.read(ceruAppleMusicCardProvider.future);
+      await restored.read(ceruAppleMusicCardProvider.notifier).clear();
       expect(restored.read(searchControllerProvider).source, MusicSource.am);
       await restored
           .read(settingsProvider.notifier)
@@ -297,7 +256,7 @@ void main() {
   );
 
   test(
-    'service changes isolate Apple searches, cached results and playback',
+    'AM search uses the public catalogue and only Ceru receives the playback card',
     () async {
       final requests = <String>[];
       final dio = Dio()
@@ -307,20 +266,12 @@ void main() {
               final host = request.uri.host;
               final path = request.uri.path;
               requests.add('$host$path');
-              if (host == 'c.wwwweb.top') {
-                expect(request.headers['X-Api-Key'], 'fixture-card');
-              } else if (host == 'source.shiqianjiang.cn') {
+              if (host == 'source.shiqianjiang.cn') {
                 expect(request.headers['X-Api-Key'], 'fixture-ceru');
               } else {
                 expect(request.headers['X-Api-Key'], isNull);
               }
               final Object data = switch (path) {
-                '/music/search' => {
-                  'code': 200,
-                  'data': [
-                    {'id': '123', 'name': 'ikun 结果'},
-                  ],
-                },
                 '/cn/browse' =>
                   '<script src="/assets/index.fixture.js"></script>',
                 '/assets/index.fixture.js' =>
@@ -332,7 +283,7 @@ void main() {
                         {
                           'id': '123',
                           'type': 'songs',
-                          'attributes': {'name': '聆澜目录结果'},
+                          'attributes': {'name': '公开目录结果'},
                         },
                       ],
                     },
@@ -353,22 +304,13 @@ void main() {
             },
           ),
         );
-      final ref = await container(dio: dio, hasCeru: true);
+      final ref = await container(dio: dio);
       final controller = ref.read(searchControllerProvider.notifier);
       controller.setCategory(SearchCategory.songs);
       await controller.search(keyword: '相同查询', source: MusicSource.am);
       expect(
         ref.read(searchControllerProvider).response?.list.single.name,
-        'ikun 结果',
-      );
-
-      final service = ref.read(appleMusicServiceProvider.notifier);
-      await service.select(AppleMusicService.ceru);
-      await ref.pump();
-      await controller.search(keyword: '相同查询', source: MusicSource.am);
-      expect(
-        ref.read(searchControllerProvider).response?.list.single.name,
-        '聆澜目录结果',
+        '公开目录结果',
       );
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -387,13 +329,7 @@ void main() {
               'timings': {'playlistMs': 100, 'indexMs': 400},
             };
           });
-      final resolver = ref.read(
-        Provider(
-          (scope) => readMusicUrlResolverForTrack(scope, MusicSource.am),
-        ),
-      );
-      await service.select(AppleMusicService.ikun);
-      await ref.pump();
+      final resolver = ref.read(musicUrlResolverProvider);
       final result = await resolver.useFirstAvailable(
         music: _song,
         quality: Quality.flac,
@@ -403,10 +339,6 @@ void main() {
         },
       );
       expect(result.value, 'builtin-ceru-apple-music');
-      expect(requests.where((route) => route.startsWith('c.wwwweb.top')), [
-        'c.wwwweb.top/music/search',
-        'c.wwwweb.top/music/search',
-      ]);
       expect(requests.last, 'source.shiqianjiang.cn/api/music/url');
     },
   );
@@ -427,7 +359,7 @@ void main() {
             },
           ),
         );
-      final ref = await container(dio: dio, service: 'ceru', hasCeru: true);
+      final ref = await container(dio: dio);
       await expectLater(
         ref
             .read(musicUrlResolverProvider)
@@ -525,12 +457,8 @@ void main() {
 }
 
 class _Card extends AppleMusicCardStore {
-  _Card([this.card = 'fixture-card']);
-
-  final String? card;
-
   @override
-  Future<String?> build() async => card;
+  Future<String?> build() async => 'fixture-ceru';
   @override
   Future<void> clear() async {
     state = const AsyncData(null);
@@ -547,7 +475,7 @@ Dio _mediaDio(List<String> requested) => Dio()
   ..interceptors.add(
     InterceptorsWrapper(
       onRequest: (request, handler) {
-        requested.add((request.data as Map)['quality'] as String);
+        requested.add(request.uri.queryParameters['quality']!);
         handler.resolve(
           Response(
             requestOptions: request,
@@ -556,7 +484,7 @@ Dio _mediaDio(List<String> requested) => Dio()
               'code': 200,
               'adamId': '123',
               'url': 'https://example.com/track.m3u8',
-              'keyEndpoint': '/music/key',
+              'keyEndpoint': '/api/music/key',
             },
           ),
         );

@@ -177,7 +177,7 @@ class DownloadService {
     final taskId = progress.start(music, batchTaskId: batchTaskId);
 
     final api = _ref.read(musicApiProvider);
-    final resolver = readMusicUrlResolverForTrack(_ref, music.source);
+    final resolver = _ref.read(musicUrlResolverProvider);
     final dio = _ref.read(apiClientProvider);
     final settings = _ref.read(settingsProvider);
 
