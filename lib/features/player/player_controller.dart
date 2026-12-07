@@ -564,7 +564,7 @@ class PlayerController extends StateNotifier<PlayerState>
 
     try {
       final api = _ref.read(musicApiProvider);
-      final resolver = readMusicUrlResolverForTrack(_ref, music.source);
+      final resolver = _ref.read(musicUrlResolverProvider);
       // Start lyrics after stopping the old transport. Restart pending lyrics
       // if a quality switch superseded their request.
       if (!preservePresentation || state.lyricLoading || state.lyrics.isEmpty) {

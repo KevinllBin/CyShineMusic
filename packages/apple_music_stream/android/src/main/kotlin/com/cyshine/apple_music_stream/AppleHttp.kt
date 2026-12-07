@@ -12,7 +12,7 @@ internal val appleCredentialHttpClient by lazy {
     sharedAppleHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
 }
 
-internal suspend fun Call.awaitBody(service: ApplePlaybackService? = null): String = suspendCancellableCoroutine { continuation ->
+internal suspend fun Call.awaitBody(authenticated: Boolean = false): String = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -22,8 +22,8 @@ internal suspend fun Call.awaitBody(service: ApplePlaybackService? = null): Stri
         override fun onResponse(call: Call, response: Response) {
             val result = runCatching {
                 response.use {
-                    if (service != null && it.code in setOf(401, 403)) {
-                        throw AppleServiceException("${service.label} 卡密无效或已过期，请在设置中重新导入", it.code)
+                    if (authenticated && it.code in setOf(401, 403)) {
+                        throw AppleServiceException("聆澜卡密无效或已过期，请在设置中重新导入", it.code)
                     }
                     if (!it.isSuccessful) throw AppleServiceException("Apple Music 服务请求失败（HTTP ${it.code}）", it.code)
                     val body = it.body ?: throw IOException("Apple Music 响应为空")
