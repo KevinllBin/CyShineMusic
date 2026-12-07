@@ -76,6 +76,7 @@ class TxSdk {
     int limit, [
     int retry = 0,
     int searchType = 0,
+    SdkJsonLoader? loader,
   ]) async {
     final data = {
       'comm': {
@@ -128,15 +129,30 @@ class TxSdk {
     };
     final jsonBody = jsonEncode(data);
     final sign = _zzcSign(jsonBody);
-    final result = await SdkHttp.fetch<dynamic>(
-      'https://u.y.qq.com/cgi-bin/musics.fcg?sign=$sign',
-      method: 'POST',
-      headers: const {'User-Agent': 'QQMusic 14090508(android 12)'},
-      body: data,
-    );
+    final endpoint = 'https://u.y.qq.com/cgi-bin/musics.fcg?sign=$sign';
+    // SdkJsonLoader is a GET-shaped test seam used by the catalog parsers. Add
+    // the same JSON request in its query so tests can inspect the exact mobile
+    // payload while the live path still sends it as a signed POST body.
+    dynamic raw;
+    var statusCode = 0;
+    if (loader == null) {
+      final result = await SdkHttp.fetch<dynamic>(
+        endpoint,
+        method: 'POST',
+        headers: const {'User-Agent': 'QQMusic 14090508(android 12)'},
+        body: data,
+      );
+      raw = result.body;
+      statusCode = result.statusCode;
+    } else {
+      raw = await loader(
+        '$endpoint&data=${Uri.encodeComponent(jsonBody)}',
+        headers: const {'User-Agent': 'QQMusic 14090508(android 12)'},
+      );
+    }
     // TX returns Content-Type text/html for this endpoint, so Dio leaves the
     // body as a String — decode it manually before structural checks.
-    var body = result.body;
+    var body = raw;
     if (body is String) {
       try {
         body = jsonDecode(body);
@@ -146,24 +162,38 @@ class TxSdk {
     }
     final reqNode = body is Map ? body['req'] : null;
     final reqCode = reqNode is Map ? reqNode['code'] : null;
-    if (body is! Map || body['code'] != 0 || reqCode != 0) {
+    final payload = reqNode is Map ? reqNode['data'] : null;
+    if (body is! Map ||
+        body['code'] != 0 ||
+        reqCode != 0 ||
+        payload is! Map ||
+        (payload['code'] != null && payload['code'] != 0)) {
+      if (loader != null) throw Exception('tx search failed');
       if (retry < 8) {
         await Future<void>.delayed(
           Duration(milliseconds: (250 * (retry + 1)).clamp(0, 1500)),
         );
-        return _doSearchRequest(keyword, page, limit, retry + 1, searchType);
+        return _doSearchRequest(
+          keyword,
+          page,
+          limit,
+          retry + 1,
+          searchType,
+          loader,
+        );
       }
-      throw Exception('tx search failed (http=${result.statusCode})');
+      throw Exception('tx search failed (http=$statusCode)');
     }
-    return body['req']['data'] as Map;
+    return payload;
   }
 
   static Future<Map> searchCatalog(
     String keyword,
     int type,
     int page,
-    int limit,
-  ) => _doSearchRequest(keyword, page, limit, 0, type);
+    int limit, {
+    SdkJsonLoader? loader,
+  }) => _doSearchRequest(keyword, page, limit, 0, type, loader);
 
   static Future<List<MusicInfo>> search(
     String keyword, {
