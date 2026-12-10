@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -199,7 +200,8 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           final scheme = Theme.of(context).colorScheme;
           return Scaffold(
             backgroundColor: scheme.surface,
-            bottomNavigationBar: _batchMode && !Platform.isWindows
+            bottomNavigationBar:
+                _batchMode && defaultTargetPlatform != TargetPlatform.windows
                 ? PlaylistBatchDownloadBar(
                     selectedCount: selectedCount,
                     downloadableCount: downloadableSelectedCount,
@@ -326,7 +328,8 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           queue,
           padding: const EdgeInsets.only(top: 4),
         ),
-        bottomPadding: _batchMode && !Platform.isWindows
+        bottomPadding:
+            _batchMode && defaultTargetPlatform != TargetPlatform.windows
             ? 12
             : ShellBottomArea.contentPadding(context, 156),
       ),
@@ -420,7 +423,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
             12,
             0,
             12,
-            _batchMode && !Platform.isWindows
+            _batchMode && defaultTargetPlatform != TargetPlatform.windows
                 ? 12
                 : ShellBottomArea.contentPadding(context, 156),
           ),
