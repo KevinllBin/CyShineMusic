@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -637,7 +638,9 @@ class _OnlinePlaylistDetailPageState
                         12,
                         hasTrackFooter
                             ? 0
-                            : _batchMode && !Platform.isWindows
+                            : _batchMode &&
+                                  defaultTargetPlatform !=
+                                      TargetPlatform.windows
                             ? 12
                             : 156,
                       ),
@@ -727,7 +730,8 @@ class _OnlinePlaylistDetailPageState
 
           return Scaffold(
             backgroundColor: scheme.surface,
-            bottomNavigationBar: _batchMode && !Platform.isWindows
+            bottomNavigationBar:
+                _batchMode && defaultTargetPlatform != TargetPlatform.windows
                 ? OnlineCollectionBatchBar(
                     title: playlist.name,
                     selected: selectedTracks,

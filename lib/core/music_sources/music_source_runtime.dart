@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,7 +36,9 @@ class MusicSourceRuntime {
     void Function(MusicSourceUpdateNotice)? onUpdate,
   }) : _channel = channel ?? const MethodChannel(_channelName),
        _onUpdate = onUpdate {
-    if (channel == null && Platform.isWindows) {
+    if (channel == null &&
+        Platform.isWindows &&
+        defaultTargetPlatform == TargetPlatform.windows) {
       _windowsRuntime = WindowsMusicSourceRuntime(
         onEvent: (method, args) => _handleNativeEvent(
           MethodCall('event', <String, dynamic>{'type': method, ...args}),

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1268,7 +1270,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 12,
                 0,
                 12,
-                _batchMode && !Platform.isWindows
+                _batchMode && defaultTargetPlatform != TargetPlatform.windows
                     ? 12
                     : ShellBottomArea.contentPadding(context, 104),
               ),
@@ -1367,7 +1369,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      bottomNavigationBar: _batchMode && !Platform.isWindows
+      bottomNavigationBar:
+          _batchMode && defaultTargetPlatform != TargetPlatform.windows
           ? SongsBatchActionBar(
               selectedCount: selectedCount,
               onDelete: selectedCount == 0
