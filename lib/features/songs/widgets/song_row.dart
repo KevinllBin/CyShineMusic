@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -12,7 +14,13 @@ import '../../../core/ui/cover_image_source.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../../downloads/download_progress.dart';
+import '../../playlists/widgets/playlist_submenu_items.dart';
 import 'song_actions_menu.dart';
+
+bool get _isDesktopSongRow =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
 
 const double _songRowCoverSize = 52;
 const double _songRowMinHeight = 68;
@@ -34,6 +42,7 @@ class SongRow extends ConsumerWidget {
     required this.onDelete,
     this.onDownload,
     this.playlistMode = false,
+    this.batchContextMenuItemsBuilder,
   });
 
   final DownloadHistoryEntry entry;
@@ -49,6 +58,8 @@ class SongRow extends ConsumerWidget {
   final VoidCallback onDelete;
   final VoidCallback? onDownload;
   final bool playlistMode;
+  final List<prism.PopupMenuItem> Function(BuildContext context)?
+  batchContextMenuItemsBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -81,131 +92,173 @@ class SongRow extends ConsumerWidget {
         ? scheme.primary.withValues(alpha: 0.86)
         : scheme.onSurfaceVariant;
 
-    return AnimatedContainer(
-      duration: shortDuration,
-      curve: AppMotion.emphasized,
-      constraints: const BoxConstraints(minHeight: _songRowMinHeight),
-      color: backgroundColor,
-      child: Material(
-        color: Colors.transparent,
-        child: Semantics(
-          button: true,
-          selected: batchMode && selected,
-          hint: batchMode ? '轻触选择歌曲' : '轻触播放',
-          child: InkWell(
-            onTap: batchMode ? onToggleSelected : onPlay,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 2, 8),
-              child: Row(
-                children: [
-                  _SongCover(entry: entry, artworkVersion: artworkVersion),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            if (playing) ...[
-                              _PlayingEqualizer(
-                                key: ValueKey('song-playing-${entry.id}'),
-                                active: playingActive,
+    final isDesktop = _isDesktopSongRow;
+    final batchItemsBuilder = batchContextMenuItemsBuilder;
+    final contextMenuEnabled =
+        !batchMode || (batchMode && batchItemsBuilder != null);
+
+    return prism.ContextMenuArea(
+      enabled: contextMenuEnabled,
+      useRootNavigator: true,
+      itemsBuilder: (menuContext) {
+        if (batchMode && batchItemsBuilder != null) {
+          return batchItemsBuilder(menuContext);
+        }
+        if (playlistMode) {
+          return SongActionsMenu.playlistItems(
+            onPlay: onPlay,
+            onRemove: onDelete,
+            onAddNext: onAddNext,
+            onDownload: onDownload,
+            downloadTask: task,
+            downloaded: entry.savedPath?.trim().isNotEmpty == true,
+          );
+        }
+        final submenuItems = isDesktop
+            ? buildAddEntriesToPlaylistSubmenuItems(
+                context: menuContext,
+                ref: ref,
+                entriesBuilder: () => [entry],
+              )
+            : const <prism.PopupMenuItem>[];
+        return SongActionsMenu.localItems(
+          onPlay: onPlay,
+          onDelete: onDelete,
+          onAddToPlaylist: onAddToPlaylist,
+          addToPlaylistSubItems: submenuItems,
+          onAddNext: onAddNext,
+        );
+      },
+      child: AnimatedContainer(
+        duration: shortDuration,
+        curve: AppMotion.emphasized,
+        constraints: const BoxConstraints(minHeight: _songRowMinHeight),
+        color: backgroundColor,
+        child: Material(
+          color: Colors.transparent,
+          child: Semantics(
+            button: true,
+            selected: batchMode && selected,
+            hint: batchMode ? '轻触选择歌曲' : '轻触播放',
+            child: InkWell(
+              onTap: batchMode ? onToggleSelected : onPlay,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 8, 2, 8),
+                child: Row(
+                  children: [
+                    _SongCover(entry: entry, artworkVersion: artworkVersion),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (playing) ...[
+                                _PlayingEqualizer(
+                                  key: ValueKey('song-playing-${entry.id}'),
+                                  active: playingActive,
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  entry.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: titleColor,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.1,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 6),
                             ],
-                            Expanded(
-                              child: Text(
-                                entry.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: titleColor,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.1,
-                                  letterSpacing: 0,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            _QualityBadge(code: entry.qualityCode),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: supportingColor,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.08,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  AnimatedSize(
-                    duration: mediumDuration,
-                    curve: AppMotion.emphasized,
-                    alignment: Alignment.centerRight,
-                    child: AnimatedSwitcher(
-                      duration: mediumDuration,
-                      switchInCurve: AppMotion.emphasizedDecelerate,
-                      switchOutCurve: AppMotion.emphasizedAccelerate,
-                      transitionBuilder: (child, animation) {
-                        final offset = Tween<Offset>(
-                          begin: const Offset(0.18, 0),
-                          end: Offset.zero,
-                        ).animate(animation);
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: offset,
-                            child: child,
                           ),
-                        );
-                      },
-                      child: batchMode
-                          ? SizedBox.square(
-                              key: const ValueKey('song-select-action'),
-                              dimension: 48,
-                              child: Center(
-                                child: prism.Checkbox(
-                                  value: selected,
-                                  isCircle: true,
-                                  onChanged: (_) => onToggleSelected(),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              _QualityBadge(code: entry.qualityCode),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: supportingColor,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.08,
+                                  ),
                                 ),
                               ),
-                            )
-                          : playlistMode
-                          ? SongActionsMenu.playlist(
-                              key: ValueKey('song-menu-${entry.id}'),
-                              onRemove: onDelete,
-                              onAddNext: onAddNext,
-                              onDownload: onDownload,
-                              downloadTask: task,
-                              downloaded:
-                                  entry.savedPath?.trim().isNotEmpty == true,
-                            )
-                          : SongActionsMenu.local(
-                              key: ValueKey('song-menu-${entry.id}'),
-                              onDelete: onDelete,
-                              onAddToPlaylist: onAddToPlaylist,
-                              onAddNext: onAddNext,
-                            ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    AnimatedSize(
+                      duration: mediumDuration,
+                      curve: AppMotion.emphasized,
+                      alignment: Alignment.centerRight,
+                      child: AnimatedSwitcher(
+                        duration: mediumDuration,
+                        switchInCurve: AppMotion.emphasizedDecelerate,
+                        switchOutCurve: AppMotion.emphasizedAccelerate,
+                        transitionBuilder: (child, animation) {
+                          final offset = Tween<Offset>(
+                            begin: const Offset(0.18, 0),
+                            end: Offset.zero,
+                          ).animate(animation);
+                          return FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: offset,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: batchMode
+                            ? SizedBox.square(
+                                key: const ValueKey('song-select-action'),
+                                dimension: 48,
+                                child: Center(
+                                  child: prism.Checkbox(
+                                    value: selected,
+                                    isCircle: true,
+                                    onChanged: (_) => onToggleSelected(),
+                                  ),
+                                ),
+                              )
+                            : isDesktop
+                            ? const SizedBox.shrink(
+                                key: ValueKey('song-menu-hidden-desktop'),
+                              )
+                            : playlistMode
+                            ? SongActionsMenu.playlist(
+                                key: ValueKey('song-menu-${entry.id}'),
+                                onRemove: onDelete,
+                                onAddNext: onAddNext,
+                                onDownload: onDownload,
+                                downloadTask: task,
+                                downloaded:
+                                    entry.savedPath?.trim().isNotEmpty == true,
+                              )
+                            : SongActionsMenu.local(
+                                key: ValueKey('song-menu-${entry.id}'),
+                                onDelete: onDelete,
+                                onAddToPlaylist: onAddToPlaylist,
+                                onAddNext: onAddNext,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

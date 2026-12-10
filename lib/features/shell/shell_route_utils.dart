@@ -30,7 +30,9 @@ bool isImmersivePlaylistDetailLocation(String location) {
 }
 
 bool isDiscoveryLocation(String location) =>
-    location == '/' || location.startsWith('/discover/');
+    location == '/' ||
+    location == '/discover' ||
+    location.startsWith('/discover/');
 
 bool isSongsLibraryLocation(String location) {
   return location == '/songs' || location == '/songs/search';
@@ -58,6 +60,7 @@ bool isPlayerReturnLocation(String location) {
   if (SettingsSection.fromLocation(path) != null) return true;
   return switch (path) {
     '/' ||
+    '/search' ||
     '/downloads' ||
     '/songs' ||
     '/songs/search' ||

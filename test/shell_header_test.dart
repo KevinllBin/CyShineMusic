@@ -58,6 +58,10 @@ void main() {
     expect(toolbarIndexFor('/songs/search'), 1);
     expect(toolbarIndexFor('/playlists/example'), 1);
   });
+
+  test('standalone /search is a valid player return location', () {
+    expect(isPlayerReturnLocation('/search'), isTrue);
+  });
 }
 
 Future<void> _pumpHeader(

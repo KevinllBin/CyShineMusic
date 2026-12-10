@@ -308,6 +308,9 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     await play();
   }
 
+  Future<void> setVolume(double volume) =>
+      _player.setVolume(volume.clamp(0.0, 1.0));
+
   void bindTransportCallbacks({
     required Object owner,
     required PlayerTransportCallback onPrevious,

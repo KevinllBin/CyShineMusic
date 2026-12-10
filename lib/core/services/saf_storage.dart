@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'desktop_window_service.dart';
 import 'storage_location.dart';
 import 'local_audio_library_events.dart';
 
@@ -135,15 +136,27 @@ class SafStorage {
     return await _channel.invokeMethod<int>('size', {'uri': location}) ?? 0;
   }
 
-  /// Files are removed only after native confirmation. Cancellation and partial
-  /// success are returned separately so callers retain undeleted records.
+  /// Files are removed after confirmation (native on Android, or direct /
+  /// Recycle Bin deletion on desktop). Cancellation and partial success are
+  /// returned separately so callers retain undeleted records.
   static Future<FileDeletionResult> deleteFiles(
-    Iterable<String> locations,
-  ) async {
-    if (!Platform.isAndroid) throw UnsupportedError('系统删除确认仅支持 Android');
+    Iterable<String> locations, {
+    bool moveToTrash = true,
+  }) async {
+    final uniquePaths = locations.where((p) => p.isNotEmpty).toSet().toList();
+    if (uniquePaths.isEmpty) {
+      return const FileDeletionResult(
+        deletedPaths: {},
+        failed: {},
+        cancelled: false,
+      );
+    }
+    if (!Platform.isAndroid) {
+      return _deleteDesktopFiles(uniquePaths, moveToTrash: moveToTrash);
+    }
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'deleteFiles',
-      {'paths': locations.where((p) => p.isNotEmpty).toSet().toList()},
+      {'paths': uniquePaths},
     );
     if (result == null) throw StateError('未收到删除结果');
     final deletion = FileDeletionResult(
@@ -155,6 +168,101 @@ class SafStorage {
     );
     await LocalAudioLibraryEvents.deleted(deletion.deletedPaths);
     return deletion;
+  }
+
+  static Future<FileDeletionResult> _deleteDesktopFiles(
+    List<String> paths, {
+    required bool moveToTrash,
+  }) async {
+    final deletedPaths = <String>{};
+    final failed = <String, String>{};
+    for (final path in paths) {
+      if (isContentLocation(path)) {
+        failed[path] = '当前平台不支持删除此路径';
+        continue;
+      }
+      final error = await _deleteDesktopFile(path, moveToTrash: moveToTrash);
+      if (error == null) {
+        deletedPaths.add(path);
+      } else {
+        failed[path] = error;
+      }
+    }
+    final deletion = FileDeletionResult(
+      deletedPaths: deletedPaths,
+      failed: failed,
+      cancelled: false,
+    );
+    if (deletion.deletedPaths.isNotEmpty) {
+      await LocalAudioLibraryEvents.deleted(deletion.deletedPaths);
+    }
+    return deletion;
+  }
+
+  static Future<String?> _deleteDesktopFile(
+    String path, {
+    required bool moveToTrash,
+  }) async {
+    const retryDelays = [
+      Duration.zero,
+      Duration(milliseconds: 80),
+      Duration(milliseconds: 180),
+    ];
+    for (var attempt = 0; attempt < retryDelays.length; attempt++) {
+      final delay = retryDelays[attempt];
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
+      final entityType = await FileSystemEntity.type(path, followLinks: false);
+      if (entityType == FileSystemEntityType.notFound) {
+        return null;
+      }
+      final lastAttempt = attempt == retryDelays.length - 1;
+      try {
+        if (Platform.isWindows && moveToTrash) {
+          final trashed = await DesktopWindowService.moveToTrash(path);
+          if (trashed == true) {
+            return null;
+          }
+          // When the native runner is absent (e.g. unit/widget tests), fall
+          // through to direct filesystem deletion so tests stay self-contained.
+        }
+        await File(path).delete();
+        return null;
+      } on PlatformException catch (error) {
+        final code = error.details is int ? error.details as int : null;
+        if (!lastAttempt &&
+            (error.code == 'SHARING_VIOLATION' || code == 32 || code == 33)) {
+          continue;
+        }
+        return switch (error.code) {
+          'INVALID_PATH' => '无效的文件路径',
+          'TRASH_ABORTED' => '删除操作已取消',
+          'SHARING_VIOLATION' => '文件正被其他程序占用，无法删除',
+          'ACCESS_DENIED' => '没有权限删除该文件',
+          'TRASH_INCOMPLETE' => '文件未能移至回收站',
+          _ => code != null ? '无法移至回收站（错误码 $code）' : (error.message ?? '无法移至回收站'),
+        };
+      } on FileSystemException catch (error) {
+        final code = error.osError?.errorCode;
+        if (!lastAttempt && (code == 32 || code == 33)) {
+          continue;
+        }
+        if (code == 32 || code == 33) {
+          return '文件正被其他程序占用，无法删除';
+        }
+        if (code == 5) {
+          return '没有权限删除该文件';
+        }
+        final osMessage = error.osError?.message.trim();
+        return (osMessage != null && osMessage.isNotEmpty)
+            ? osMessage
+            : error.message;
+      } catch (error) {
+        return '$error';
+      }
+    }
+    return '删除失败，请重试';
   }
 }
 

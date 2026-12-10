@@ -97,4 +97,55 @@ abstract final class MusicActionGlyphs {
       role: GlyphRole.line,
     ),
   ]);
+
+  /// 桌面侧栏「歌曲」：支持 AnimatedGlyph 填充与音符镂空的唱片库图标。
+  static const sidebarSongs = Glyph([
+    GlyphPolyline([
+      GlyphVertex(8.5, 3.5),
+      GlyphVertex(15.5, 3.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(6.2, 6.2),
+      GlyphVertex(17.8, 6.2),
+    ], role: GlyphRole.line),
+    GlyphBox(3.5, 8.8, 20.5, 20.8, 3.0),
+    GlyphCircle(10.6, 16.6, 1.5, role: GlyphRole.detail, solid: true),
+    GlyphPolyline([
+      GlyphVertex(12.1, 16.6),
+      GlyphVertex(12.1, 12.1, 0.5),
+      GlyphVertex(15.2, 11.4),
+    ], role: GlyphRole.detail),
+  ]);
+
+  /// 桌面侧栏「发现」：支持 AnimatedGlyph 填充与指针镂空的罗盘图标。
+  static const sidebarDiscover = Glyph([
+    GlyphCircle(12, 12, 8.8),
+    GlyphPath(
+      'M15.8 8.2L13.5 13.5L8.2 15.8L10.5 10.5Z',
+      role: GlyphRole.detail,
+      solid: true,
+    ),
+  ]);
+
+  /// 桌面侧栏「歌单管理」：支持 AnimatedGlyph 填充音符头的列表图标。
+  static const sidebarPlaylists = Glyph([
+    GlyphPolyline([
+      GlyphVertex(3.5, 6.0),
+      GlyphVertex(19.5, 6.0),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(3.5, 11.0),
+      GlyphVertex(13.0, 11.0),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(3.5, 16.0),
+      GlyphVertex(10.5, 16.0),
+    ], role: GlyphRole.line),
+    GlyphCircle(15.2, 18.0, 2.3),
+    GlyphPolyline([
+      GlyphVertex(17.5, 18.0),
+      GlyphVertex(17.5, 10.8, 0.6),
+      GlyphVertex(20.5, 10.0),
+    ], role: GlyphRole.line),
+  ]);
 }

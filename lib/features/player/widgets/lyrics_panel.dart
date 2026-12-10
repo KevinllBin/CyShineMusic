@@ -13,10 +13,14 @@ class LyricsPanel extends ConsumerStatefulWidget {
     super.key,
     this.edgeFadeEnabled = true,
     this.horizontalPadding = playerContentInset,
+    this.showTranslationOverride,
+    this.showTranslationToggle = true,
   });
 
   final bool edgeFadeEnabled;
   final double horizontalPadding;
+  final bool? showTranslationOverride;
+  final bool showTranslationToggle;
 
   @override
   ConsumerState<LyricsPanel> createState() => _LyricsPanelState();
@@ -68,21 +72,27 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     } else {
       final lyricsKey = identityHashCode(vm.lyrics).toString();
       transitionKey = lyricsKey;
+      final showTranslation = widget.showTranslationOverride ?? _showTranslation;
       child = Column(
         children: [
           Expanded(
-            child: KaraokeLyricsView(
-              key: ValueKey('lyrics-view-$lyricsKey'),
-              lyrics: vm.lyrics,
-              showTranslation: hasExtraLyrics && _showTranslation,
-              edgeFadeEnabled: widget.edgeFadeEnabled,
-              horizontalPadding: widget.horizontalPadding,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: KaraokeLyricsView(
+                key: ValueKey('lyrics-view-$lyricsKey'),
+                lyrics: vm.lyrics,
+                showTranslation: hasExtraLyrics && showTranslation,
+                edgeFadeEnabled: widget.edgeFadeEnabled,
+                horizontalPadding: widget.horizontalPadding,
+              ),
             ),
           ),
-          if (hasExtraLyrics)
+          if (hasExtraLyrics && widget.showTranslationToggle)
             _LyricsTranslationToggle(
               horizontalPadding: widget.horizontalPadding,
-              showTranslation: _showTranslation,
+              showTranslation: showTranslation,
               hasTranslation: hasTranslation,
               hasRoman: hasRoman,
               onTap: () {

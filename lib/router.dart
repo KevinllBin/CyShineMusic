@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heroine/heroine.dart';
 
 import 'features/debug/debug_log_page.dart';
+import 'features/discovery/discovery_page.dart';
 import 'features/discovery/leaderboards_page.dart';
 import 'features/discovery/online_playlist_detail_page.dart';
 import 'features/downloads/download_history_page.dart';
@@ -23,6 +26,7 @@ import 'features/settings/settings_section.dart';
 import 'features/settings/webdav_sync_page.dart';
 import 'features/music_sources/music_source_page.dart';
 import 'features/shell/app_shell.dart';
+import 'features/shell/desktop_app_shell.dart';
 import 'features/shell/player_pull_scope.dart';
 import 'features/shell/shell_navigation.dart';
 import 'features/shell/shell_page_storage.dart';
@@ -37,6 +41,11 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final appRouter = createAppRouter(navigatorKey: rootNavigatorKey);
 
+bool get _isDesktopTarget =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
+
 GoRouter createAppRouter({
   String initialLocation = '/',
   GlobalKey<NavigatorState>? navigatorKey,
@@ -49,15 +58,29 @@ GoRouter createAppRouter({
     routes: [
       ShellRoute(
         builder: (context, state, child) {
+          final isDesktop = _isDesktopTarget;
           return ShellTabNavigationScope(
             navigationKey: tabShellKey,
-            child: AppShell(
-              location: state.uri.path,
-              routeLocation: state.uri.toString(),
-              playerReturnLocation: _playerReturnLocationFromExtra(state.extra),
-              playlistBackLocation: _playlistBackLocationFromUri(state.uri),
-              child: child,
-            ),
+            child: isDesktop
+                ? DesktopAppShell(
+                    location: state.uri.path,
+                    routeLocation: state.uri.toString(),
+                    playerReturnLocation: _playerReturnLocationFromExtra(
+                      state.extra,
+                    ),
+                    child: child,
+                  )
+                : AppShell(
+                    location: state.uri.path,
+                    routeLocation: state.uri.toString(),
+                    playerReturnLocation: _playerReturnLocationFromExtra(
+                      state.extra,
+                    ),
+                    playlistBackLocation: _playlistBackLocationFromUri(
+                      state.uri,
+                    ),
+                    child: child,
+                  ),
           );
         },
         routes: [
@@ -76,10 +99,29 @@ GoRouter createAppRouter({
                 routes: [
                   GoRoute(
                     path: '/',
+                    redirect: (_, _) => _isDesktopTarget ? '/discover' : null,
                     pageBuilder: (context, state) => NoTransitionPage(
                       child: _shellPageContent(
                         state,
                         child: const SearchPage(),
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: '/discover',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const DiscoveryPage(),
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: '/search',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const SearchPage(showDiscoveryWhenEmpty: false),
                       ),
                     ),
                   ),

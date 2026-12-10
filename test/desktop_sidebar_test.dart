@@ -1,0 +1,765 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:prism_ui/icons/animated_glyph.dart';
+import 'package:prism_ui/icons/caption_icon.dart';
+import 'package:prism_ui/icons/glyph.dart';
+import 'package:prism_ui/icons/glyph_painter.dart';
+import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
+import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:cy_shine_music/core/storage/settings_store.dart';
+import 'package:cy_shine_music/core/ui/app_toast.dart';
+import 'package:cy_shine_music/core/ui/music_action_glyphs.dart';
+import 'package:cy_shine_music/features/player/player_audio_handler.dart';
+import 'package:cy_shine_music/features/playlists/playlist_models.dart';
+import 'package:cy_shine_music/features/playlists/playlist_store.dart';
+import 'package:cy_shine_music/features/playlists/widgets/playlist_artwork.dart';
+import 'package:cy_shine_music/features/settings/widgets/appearance_theme_settings.dart';
+import 'package:cy_shine_music/features/shell/desktop_app_shell.dart';
+import 'package:cy_shine_music/features/shell/widgets/desktop_sidebar.dart';
+import 'package:cy_shine_music/features/shell/widgets/desktop_title_bar.dart';
+import 'package:cy_shine_music/features/songs/local_song_scan_cache.dart';
+import 'package:cy_shine_music/theme/app_theme.dart';
+
+import 'helpers/prism_test_environment.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'desktop shell hides source sidebar item and top source status pill, and supports playlist right-click rename/delete',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final tempRoot = Directory.systemTemp.createTempSync(
+        'cyshine-desktop-sidebar-test-',
+      );
+      final musicDir = Directory(p.join(tempRoot.path, 'music'))..createSync();
+      final supportDir = Directory(p.join(tempRoot.path, 'support'));
+      File(p.join(musicDir.path, 'demo.mp3')).writeAsStringSync('audio');
+      const pathProviderChannel = MethodChannel(
+        'plugins.flutter.io/path_provider',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            pathProviderChannel,
+            (_) async => supportDir.path,
+          );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathProviderChannel, null);
+        if (tempRoot.existsSync()) {
+          tempRoot.deleteSync(recursive: true);
+        }
+      });
+
+      final now = DateTime.utc(2026, 12, 9);
+      final playlist = LocalPlaylist(
+        id: 'pl-1',
+        name: '夜晚循环',
+        tracks: const [],
+        createdAt: now,
+        updatedAt: now,
+      );
+      SharedPreferences.setMockInitialValues({
+        localPlaylistsStorageKey: [jsonEncode(playlist.toJson())],
+        'local_music_dirs': [musicDir.path],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/playlists/pl-1',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/songs',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/songs',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-songs')),
+              ),
+              GoRoute(
+                path: '/playlists',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-playlists')),
+              ),
+              GoRoute(
+                path: '/playlists/:id',
+                builder: (_, state) => Text('detail:${state.pathParameters['id']}'),
+              ),
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-settings')),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sidebar omits 音源管理 and title bar omits top source status pill,
+      // while exposing the library refresh button.
+      expect(find.text('音源管理'), findsNothing);
+      expect(find.text('未启用音源'), findsNothing);
+      expect(find.text('音源加载中'), findsNothing);
+      final titleBar = tester.widget<DesktopTitleBar>(
+        find.byType(DesktopTitleBar),
+      );
+      expect(titleBar.trailing, isNotNull);
+      final refreshButton = find.byKey(
+        const ValueKey('desktop-refresh-library-button'),
+      );
+      expect(refreshButton, findsOneWidget);
+      await tester.tap(refreshButton);
+      await tester.pump();
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+        if (find.byType(CircularProgressIndicator).evaluate().isEmpty &&
+            container.read(localSongScanCacheProvider).snapshot != null) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(
+        container.read(localSongScanCacheProvider).snapshot?.files,
+        hasLength(1),
+      );
+      expect(find.textContaining('刷新失败'), findsNothing);
+
+      // Right-click sidebar playlist -> context menu with 重命名 & 删除.
+      final playlistItem = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-1'),
+      );
+      expect(playlistItem, findsOneWidget);
+      await tester.tapAt(
+        tester.getCenter(playlistItem),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      expect(find.text('重命名'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+
+      // Rename the playlist via context menu.
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名歌单'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '深夜常听');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(localPlaylistsProvider).single.name, '深夜常听');
+      expect(find.text('深夜常听'), findsOneWidget);
+
+      // Right-click again and delete the currently viewed playlist.
+      await tester.tapAt(
+        tester.getCenter(playlistItem),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除这个歌单？'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '删除'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(localPlaylistsProvider), isEmpty);
+      expect(playlistItem, findsNothing);
+      expect(router.routeInformationProvider.value.uri.path, '/playlists');
+
+      // Drain the 3-second toastification auto-dismiss timer before teardown.
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Prism desktop sidebar keeps icon alignment on collapse, aligns indicator across dividers, supports compact overlay, and applies Windows backdrop opacity',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const desktopWindowChannel = MethodChannel(
+        'cy_shine_music/desktop_window',
+      );
+      final backdropCalls = <Map<Object?, Object?>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktopWindowChannel, (call) async {
+            if (call.method == 'setBackdrop') {
+              backdropCalls.add(
+                Map<Object?, Object?>.from(call.arguments as Map),
+              );
+              return 0.5;
+            }
+            if (call.method == 'enableFrameless') return true;
+            if (call.method == 'isMaximized') return false;
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopWindowChannel, null);
+      });
+
+      final now = DateTime.utc(2026, 12, 9);
+      final playlist = LocalPlaylist(
+        id: 'pl-night',
+        name: '深夜歌单',
+        tracks: const [],
+        createdAt: now,
+        updatedAt: now,
+      );
+      SharedPreferences.setMockInitialValues({
+        localPlaylistsStorageKey: [jsonEncode(playlist.toJson())],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/songs',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/songs',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/songs',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-songs')),
+              ),
+              GoRoute(
+                path: '/discover',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-discover')),
+              ),
+              GoRoute(
+                path: '/search',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-search')),
+              ),
+              GoRoute(
+                path: '/downloads',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-downloads')),
+              ),
+              GoRoute(
+                path: '/playlists',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-playlists')),
+              ),
+              GoRoute(
+                path: '/playlists/:id',
+                builder: (_, state) =>
+                    Text('playlist:${state.pathParameters['id']}'),
+              ),
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-settings')),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Full-width chrome title bar spans the full window and renders Windows 11 CaptionIcons.
+      final titleBarRect = tester.getRect(find.byType(DesktopTitleBar));
+      expect(titleBarRect.width, 1440);
+      expect(find.byType(CaptionIcon), findsNWidgets(3));
+
+      // Sidebar blur starts off by default (matching FlClash): opaque chromeSurface & pageBg.
+      expect(backdropCalls, isNotEmpty);
+      expect(backdropCalls.last['enabled'], isFalse);
+      final prismScheme = prism.Theme.of(
+        tester.element(find.byType(DesktopSidebar)),
+      ).colorScheme;
+      prism.Surface readSidebarSurface() => tester.widget<prism.Surface>(
+        find
+            .descendant(
+              of: find.byType(DesktopSidebar),
+              matching: find.byType(prism.Surface),
+            )
+            .first,
+      );
+      expect(readSidebarSurface().color, prismScheme.chromeSurface);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        prism.SurfaceLevel.page.colorOf(prismScheme),
+      );
+
+      // Turning on desktopSidebarBlur enables the native backdrop and translucent chrome.
+      await container
+          .read(settingsProvider.notifier)
+          .setDesktopSidebarBlur(true);
+      await tester.pumpAndSettle();
+      expect(backdropCalls.last['enabled'], isTrue);
+      expect(
+        readSidebarSurface().color,
+        prismScheme.chromeSurface.withValues(alpha: 0.5),
+      );
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        Colors.transparent,
+      );
+
+      // Turning it back off restores opaque chromeSurface immediately.
+      await container
+          .read(settingsProvider.notifier)
+          .setDesktopSidebarBlur(false);
+      await tester.pumpAndSettle();
+      expect(backdropCalls.last['enabled'], isFalse);
+      expect(readSidebarSurface().color, prismScheme.chromeSurface);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        prism.SurfaceLevel.page.colorOf(prismScheme),
+      );
+
+      // Selected glyph fills to 1.0 while unselected glyph stays 0.0.
+      double fillOf(Glyph glyph) {
+        final glyphFinder = find.byWidgetPredicate(
+          (w) => w is AnimatedGlyph && w.glyph == glyph,
+        );
+        final paint = tester.widget<CustomPaint>(
+          find.descendant(of: glyphFinder, matching: find.byType(CustomPaint)),
+        );
+        return (paint.painter! as GlyphPainter).fill;
+      }
+
+      expect(fillOf(MusicActionGlyphs.sidebarSongs), 1.0);
+      expect(fillOf(MusicActionGlyphs.sidebarDiscover), 0.0);
+
+      // Record expanded width and icon horizontal center, then collapse with Ctrl+B.
+      final sidebarFinder = find.byType(prism.NavigationSidebar);
+      expect(tester.getSize(sidebarFinder).width, 220);
+      final songsIconCenterX = tester
+          .getCenter(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is AnimatedGlyph &&
+                  w.glyph == MusicActionGlyphs.sidebarSongs,
+            ),
+          )
+          .dx;
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(sidebarFinder).width, 48);
+      final collapsedSongsIconCenterX = tester
+          .getCenter(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is AnimatedGlyph &&
+                  w.glyph == MusicActionGlyphs.sidebarSongs,
+            ),
+          )
+          .dx;
+      expect(collapsedSongsIconCenterX, closeTo(songsIconCenterX, 0.01));
+
+      // Expand again and navigate across both dividers to the user playlist.
+      await tester.tap(find.byTooltip('展开侧栏 (Ctrl+B)'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebarFinder).width, 220);
+
+      final playlistFinder = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-night'),
+      );
+      await tester.tap(playlistFinder);
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/playlists/pl-night',
+      );
+
+      // Selection indicator aligns vertically with the playlist row past two dividers.
+      final indicatorFinder = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is ShapeDecoration &&
+            (w.decoration as ShapeDecoration).color == prismScheme.primary,
+      );
+      expect(indicatorFinder, findsOneWidget);
+      final indicatorRect = tester.getRect(indicatorFinder);
+      final playlistRect = tester.getRect(playlistFinder);
+      expect(indicatorRect.center.dy, closeTo(playlistRect.center.dy, 0.5));
+
+      // Compact window (< 960px): rail stays 48dp and toggle opens elevated overlay pane.
+      tester.view.physicalSize = const Size(900, 700);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebarFinder).width, 48);
+      final contentBefore = tester.getSize(find.text('playlist:pl-night')).width;
+
+      await tester.tap(find.byTooltip('展开侧栏 (Ctrl+B)'));
+      await tester.pumpAndSettle();
+
+      final overlayPane = find.byWidgetPredicate(
+        (w) => w is prism.Surface && w.elevation > 0,
+      );
+      expect(overlayPane, findsOneWidget);
+      expect(tester.getSize(sidebarFinder).width, 48);
+      expect(
+        tester.getSize(find.text('playlist:pl-night')).width,
+        contentBefore,
+      );
+
+      // Escape dismisses the overlay pane cleanly.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(overlayPane, findsNothing);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'AppearanceThemeSettings exposes sidebar background blur toggle defaulting to off on Windows',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            builder: buildPrismTestEnvironment,
+            home: const Scaffold(
+              body: SingleChildScrollView(child: AppearanceThemeSettings()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).desktopSidebarBlur, isFalse);
+      final blurRow = find.byKey(const ValueKey('desktop-sidebar-blur-switch'));
+      expect(blurRow, findsOneWidget);
+      expect(find.text('侧边栏'), findsOneWidget);
+      expect(find.text('背景模糊'), findsOneWidget);
+
+      await tester.ensureVisible(blurRow);
+      await tester.tap(blurRow);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).desktopSidebarBlur, isTrue);
+    },
+  );
+
+  testWidgets(
+    'desktop title bar shows logo only without title or back button, and sidebar shows playlist cover thumbnails with mouse drag-to-reorder',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.utc(2026, 12, 10);
+      final playlists = [
+        LocalPlaylist(
+          id: 'pl-1',
+          name: '流行指数榜',
+          tracks: const [],
+          createdAt: now,
+          updatedAt: now,
+          originPlaylistId: 'chart-1',
+          originSourceCode: 'tx',
+        ),
+        LocalPlaylist(
+          id: 'pl-2',
+          name: '深夜歌单',
+          tracks: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+        LocalPlaylist(
+          id: 'pl-3',
+          name: '通勤必备',
+          tracks: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+      SharedPreferences.setMockInitialValues({
+        localPlaylistsStorageKey: [
+          for (final playlist in playlists) jsonEncode(playlist.toJson()),
+        ],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/songs',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/songs',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/songs',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-songs')),
+              ),
+              GoRoute(
+                path: '/playlists/:id',
+                builder: (_, state) =>
+                    Text('playlist:${state.pathParameters['id']}'),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Push a route so GoRouter.canPop() is true; title bar must still omit
+      // both the back button and the "CyshineMusic" label, keeping only the logo.
+      unawaited(router.push('/playlists/pl-1'));
+      await tester.pumpAndSettle();
+      expect(router.canPop(), isTrue);
+
+      final titleBarFinder = find.byType(DesktopTitleBar);
+      expect(
+        find.descendant(of: titleBarFinder, matching: find.text('CyshineMusic')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: titleBarFinder, matching: find.byTooltip('返回')),
+        findsNothing,
+      );
+      final logoFinder = find.descendant(
+        of: titleBarFinder,
+        matching: find.byType(Image),
+      );
+      expect(logoFinder, findsOneWidget);
+      final logoCenterX = tester.getCenter(logoFinder).dx;
+      final songsIconCenterX = tester
+          .getCenter(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is AnimatedGlyph &&
+                  w.glyph == MusicActionGlyphs.sidebarSongs,
+            ),
+          )
+          .dx;
+      expect(logoCenterX, closeTo(songsIconCenterX, 0.5));
+
+      // Playlists render PlaylistCover thumbnails instead of AppGlyphs.star.
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is AnimatedGlyph && w.glyph == prism_glyphs.AppGlyphs.star,
+        ),
+        findsNothing,
+      );
+      final coverFinders = find.descendant(
+        of: find.byType(DesktopSidebar),
+        matching: find.byType(PlaylistCover),
+      );
+      expect(coverFinders, findsNWidgets(3));
+      expect(
+        tester.getCenter(coverFinders.first).dx,
+        closeTo(songsIconCenterX, 0.5),
+      );
+
+      // Small mouse click jitter (2px) on a draggable playlist still navigates
+      // cleanly instead of initiating a reorder drag.
+      final pl2Finder = find.byKey(const ValueKey('desktop-sidebar-playlist-pl-2'));
+      final clickGesture = await tester.startGesture(
+        tester.getCenter(pl2Finder),
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryButton,
+      );
+      await clickGesture.moveBy(const Offset(0, 2));
+      await clickGesture.up();
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/playlists/pl-2');
+
+      // Right-click on a draggable playlist still opens the context menu.
+      await tester.tapAt(
+        tester.getCenter(pl2Finder),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      await tester.tapAt(const Offset(1000, 500));
+      await tester.pumpAndSettle();
+      expect(find.byType(prism.PopupMenu), findsNothing);
+
+      // Drag the selected first/second playlist ("pl-2" at index 1) to top (index 0)
+      // using a primary mouse drag and verify order + persistence + indicator.
+      final pl1Finder = find.byKey(const ValueKey('desktop-sidebar-playlist-pl-1'));
+      final pl3Finder = find.byKey(const ValueKey('desktop-sidebar-playlist-pl-3'));
+      final startPos = tester.getCenter(pl1Finder);
+      final targetPos = tester.getCenter(pl3Finder) + const Offset(0, 12);
+
+      final drag = await tester.startGesture(
+        startPos,
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryButton,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      const steps = 10;
+      for (var i = 1; i <= steps; i++) {
+        await drag.moveTo(Offset.lerp(startPos, targetPos, i / steps)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(localPlaylistsProvider).map((p) => p.id).toList(),
+        ['pl-2', 'pl-3', 'pl-1'],
+      );
+      expect(
+        tester.getCenter(pl2Finder).dy,
+        lessThan(tester.getCenter(pl3Finder).dy),
+      );
+      expect(
+        tester.getCenter(pl3Finder).dy,
+        lessThan(tester.getCenter(pl1Finder).dy),
+      );
+
+      // Selection indicator tracks the moved selected playlist ("pl-2") cleanly.
+      final prismScheme = prism.Theme.of(
+        tester.element(find.byType(DesktopSidebar)),
+      ).colorScheme;
+      final indicatorFinder = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is ShapeDecoration &&
+            (w.decoration as ShapeDecoration).color == prismScheme.primary,
+      );
+      expect(indicatorFinder, findsOneWidget);
+      expect(
+        tester.getCenter(indicatorFinder).dy,
+        closeTo(tester.getCenter(pl2Finder).dy, 0.5),
+      );
+
+      // Verify persisted order in SharedPreferences.
+      final storedIds = (prefs.getStringList(localPlaylistsStorageKey) ?? [])
+          .map((raw) => (jsonDecode(raw) as Map<String, dynamic>)['id'])
+          .toList();
+      expect(storedIds, ['pl-2', 'pl-3', 'pl-1']);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

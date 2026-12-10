@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
 
+import 'core/app_info.dart';
 import 'core/services/app_logger.dart';
 import 'core/services/permission_service.dart';
 import 'core/services/saf_storage.dart';
@@ -378,7 +379,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
             );
 
             return MaterialApp.router(
-              title: '栖弦',
+              title: appDisplayName,
               localizationsDelegates: const [PrismChineseStrings.delegate],
               debugShowCheckedModeBanner: false,
               themeAnimationDuration: Duration.zero,

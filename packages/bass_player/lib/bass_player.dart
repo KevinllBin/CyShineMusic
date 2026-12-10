@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'src/windows_bass_backend.dart';
+
 enum BassProcessingState { idle, loading, buffering, ready, completed, error }
 
 enum BassBiquadFilter { peaking, lowShelf, highShelf, lowPass, highPass }
@@ -237,6 +239,7 @@ class BassPlayer {
   }
 
   Future<BassEngineInfo>? _initialization;
+  WindowsBassBackend? _windowsBackend;
   BassEqualizerConfiguration? _pendingEqualizer;
   bool _equalizerPumpRunning = false;
   bool _disposed = false;
@@ -279,6 +282,7 @@ class BassPlayer {
   }
 
   Future<void> _sendDiagnosticRecording() async {
+    if (_windowsBackend != null) return;
     await _invokeMap('setDiagnosticRecording', {
       'playback': _playbackDiagnosticsEnabled,
       'smartTransition': _smartTransitionDiagnosticsEnabled,
@@ -301,8 +305,20 @@ class BassPlayer {
   }
 
   Future<BassEngineInfo> _initialize() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      final backend = WindowsBassBackend(
+        onSnapshot: (snapshot) => _applyLocalState(snapshot),
+      );
+      final info = backend.initialize();
+      if (_disposed) {
+        backend.dispose();
+        throw StateError('BassPlayer was disposed during startup');
+      }
+      _windowsBackend = backend;
+      return info;
+    }
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('BASS playback is available on Android only');
+      throw UnsupportedError('BASS playback is available on Android and Windows only');
     }
     _eventSubscription ??= _events.receiveBroadcastStream().listen(
       _handleEvent,
@@ -330,6 +346,11 @@ class BassPlayer {
         clearDuration: true,
       ),
     );
+    final windows = _windowsBackend;
+    if (windows != null) {
+      final snap = await windows.load(source, headers: headers);
+      return snap.duration;
+    }
     final raw = await _invokeMap('load', {
       'uri': source.toString(),
       'headers': headers,
@@ -346,16 +367,31 @@ class BassPlayer {
       _allowPositionRewindUntil =
           _clock.elapsed + const Duration(milliseconds: 800);
     }
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.play();
+      return;
+    }
     _updateFromMap(await _invokeMap('play'), notifyPlayback: true);
   }
 
   Future<void> pause() async {
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.pause();
+      return;
+    }
     _updateFromMap(await _invokeMap('pause'), notifyPlayback: true);
   }
 
   Future<void> stop() async {
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.stop();
+      return;
+    }
     _updateFromMap(await _invokeMap('stop'), notifyPlayback: true);
   }
 
@@ -363,6 +399,11 @@ class BassPlayer {
     if (_initialization == null) return;
     _allowPositionRewindUntil =
         _clock.elapsed + const Duration(milliseconds: 800);
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.seek(position);
+      return;
+    }
     _updateFromMap(
       await _invokeMap('seek', {'positionMs': position.inMilliseconds}),
       notifyPlayback: true,
@@ -371,6 +412,11 @@ class BassPlayer {
 
   Future<void> setVolume(double volume) async {
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.setVolume(volume);
+      return;
+    }
     await _invokeMap('setVolume', {'volume': volume.clamp(0.0, 1.0)});
   }
 
@@ -387,6 +433,7 @@ class BassPlayer {
         if (pending == null) break;
         try {
           await initialize();
+          if (_windowsBackend != null) continue;
           await _invokeMap('setEqualizer', pending.toMap());
         } catch (error, stackTrace) {
           firstError ??= error;
@@ -408,7 +455,10 @@ class BassPlayer {
     _positionTimer = null;
     await _eventSubscription?.cancel();
     _eventSubscription = null;
-    if (_initialization != null) {
+    if (_windowsBackend != null) {
+      _windowsBackend!.dispose();
+      _windowsBackend = null;
+    } else if (_initialization != null) {
       try {
         await _methods.invokeMethod<void>('dispose');
       } on MissingPluginException {
@@ -429,6 +479,7 @@ class BassPlayer {
     String method, [
     Object? arguments,
   ]) async {
+    if (_windowsBackend != null) return const {};
     try {
       final value = await _methods.invokeMethod<Object?>(method, arguments);
       if (value is Map<Object?, Object?>) return value;
@@ -446,19 +497,22 @@ class BassPlayer {
   Future<void> setGrooveShiftEnabled(bool enabled) async {
     if (!enabled && _initialization == null) return;
     await initialize();
+    if (_windowsBackend != null) return;
     await _invokeMap('setGrooveShift', {'enabled': enabled});
   }
 
   Future<void> setGrooveShiftNext({String? id, Uri? uri}) async {
+    if (_windowsBackend != null) return;
     await _invokeMap('setGrooveShiftNext', {'id': id, 'uri': uri?.toString()});
   }
 
   Future<void> confirmGrooveShift(String id) async {
+    if (_windowsBackend != null) return;
     await _invokeMap('confirmGrooveShift', {'id': id});
   }
 
   Future<void> cancelGrooveShift() async {
-    if (_initialization == null || _disposed) return;
+    if (_initialization == null || _disposed || _windowsBackend != null) return;
     await _invokeMap('cancelGrooveShift');
   }
 

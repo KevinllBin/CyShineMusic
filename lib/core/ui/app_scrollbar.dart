@@ -16,23 +16,29 @@ class AppScrollbar extends StatelessWidget {
     return ScrollbarTheme(
       data: ScrollbarTheme.of(context).copyWith(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          final opacity = states.contains(WidgetState.dragged) ? 0.96 : 0.72;
+          final opacity = states.contains(WidgetState.dragged)
+              ? 0.92
+              : states.contains(WidgetState.hovered)
+              ? 0.78
+              : 0.56;
           return scheme.primary.withValues(alpha: opacity);
         }),
         trackColor: const WidgetStatePropertyAll(Colors.transparent),
         trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
-        crossAxisMargin: 8,
+        crossAxisMargin: 1,
+        mainAxisMargin: 4,
       ),
       child: Scrollbar(
         controller: controller,
         thumbVisibility: false,
         trackVisibility: false,
         interactive: true,
-        // Flutter keeps a 48dp touch target even though the painted thumb is
-        // intentionally slimmer.
-        thickness: 8,
+        thickness: 6,
         radius: const Radius.circular(99),
-        child: child,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: child,
+        ),
       ),
     );
   }

@@ -130,13 +130,20 @@ class _StartupLoading extends StatelessWidget {
               children: [
                 const StartupLogo(size: 124),
                 const SizedBox(height: 28),
-                Text(
-                  '栖弦',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 38,
-                    letterSpacing: 0,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      appDisplayName,
+                      maxLines: 1,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 34,
+                        letterSpacing: 0,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),

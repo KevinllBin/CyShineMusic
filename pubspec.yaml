@@ -1,5 +1,5 @@
 name: cy_shine_music
-description: "栖弦 - Android music client with custom source support."
+description: "CyshineMusic - Android music client with custom source support."
 publish_to: 'none'
 version: 1.1.4+15
 
@@ -30,6 +30,7 @@ dependencies:
 
   crypto: ^3.0.6
   pointycastle: ^3.9.1
+  flutter_qjs_next: ^1.5.2
   html_unescape: ^2.0.0
   xml: ^6.6.1
   fast_gbk: ^1.0.0
@@ -50,6 +51,8 @@ dependencies:
     path: packages/music_source_runtime
   music_home_widget:
     path: packages/music_home_widget
+  taglib_tagger:
+    path: packages/taglib_tagger
   toastification: ^3.2.0
   package_info_plus: ^9.0.1
   pub_semver: ^2.2.0
@@ -79,6 +82,7 @@ flutter:
     - assets/platform_icons/kw.png
     - assets/platform_icons/mg.png
     - assets/platform_icons/qs.png
+    - assets/music_source_preload.js
   shaders:
     - shaders/flowing_light.frag
 flutter_launcher_icons:

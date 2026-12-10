@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart' show MediaItem;
 
+import '../../core/app_info.dart';
 import 'media_item_copy.dart';
 import 'vivo_music_metadata.dart';
 
@@ -52,7 +53,7 @@ class VivoQueueBrowser {
         MediaItem(
           id: emptyItemId,
           title: '暂无播放队列',
-          artist: '请先在栖弦播放歌曲',
+          artist: '请先在 $appDisplayName 播放歌曲',
           extras: {
             VivoMusicMetadata.pageKey: 1,
             VivoMusicMetadata.hasMoreKey: false,

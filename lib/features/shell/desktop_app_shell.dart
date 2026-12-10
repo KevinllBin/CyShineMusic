@@ -1,0 +1,640 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:prism_ui/icons/glyph_icon.dart';
+import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import '../../core/services/desktop_window_service.dart';
+import '../../core/storage/settings_store.dart';
+import '../../core/ui/app_toast.dart';
+import '../../theme/app_motion.dart';
+import '../player/player_controller.dart';
+import '../player/player_page.dart';
+import '../player/widgets/player_control_color.dart';
+import '../playlists/playlist_models.dart';
+import '../playlists/playlist_name_dialog.dart';
+import '../playlists/playlist_store.dart';
+import '../songs/local_song_scan_cache.dart';
+import 'desktop_volume_provider.dart';
+import 'player_pull_scope.dart';
+import 'shell_bottom_area.dart';
+import 'shell_navigation.dart';
+import 'shell_route_utils.dart';
+import 'widgets/desktop_floating_player_capsule.dart';
+import 'widgets/desktop_sidebar.dart';
+import 'widgets/desktop_title_bar.dart';
+
+const _desktopTitleBarHeight = 36.0;
+
+/// Minimalist FlClash-inspired Prism UI desktop shell for Windows / macOS /
+/// Linux.
+///
+/// Features a full-width chrome title bar with Windows 11 caption glyphs, a
+/// Prism [prism.NavigationSidebar] on `chromeSurface` (with native Windows
+/// Mica/Blur backdrop when available, elastic selection indicator, animated
+/// vector glyphs, and compact-window overlay mode), a clean `SurfaceLevel.page`
+/// content canvas, a centered floating bottom player capsule, and an immersive
+/// flowing light player overlay.
+class DesktopAppShell extends ConsumerStatefulWidget {
+  const DesktopAppShell({
+    super.key,
+    required this.child,
+    required this.location,
+    required this.routeLocation,
+    required this.playerReturnLocation,
+  });
+
+  final Widget child;
+  final String location;
+  final String routeLocation;
+  final String playerReturnLocation;
+
+  @override
+  ConsumerState<DesktopAppShell> createState() => _DesktopAppShellState();
+}
+
+class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
+    with TickerProviderStateMixin {
+  bool? _sidebarUserExpanded;
+  bool _canExpandSidebar = true;
+  bool _playerLayerMounted = false;
+  bool _refreshingLibrary = false;
+  double? _backdropOpacity;
+  int _backdropRevision = 0;
+  bool? _lastBackdropEnabled;
+  bool? _lastBackdropDark;
+  int? _lastBackdropTint;
+  String _playerReturnLocation = '/songs';
+  final _desktopCapsuleKey = GlobalKey<DesktopFloatingPlayerCapsuleState>();
+  final _sidebarKey = GlobalKey<prism.NavigationSidebarState>();
+
+  late final AnimationController _playerReveal;
+  late final AnimationController _coverRotation;
+  late final PlayerPullGestures _pullGestures;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(DesktopWindowService.enableFrameless());
+    final startsOnPlayer = widget.location == '/player';
+    _playerLayerMounted = startsOnPlayer;
+    _playerReturnLocation = normalizedPlayerReturnLocation(
+      startsOnPlayer ? widget.playerReturnLocation : widget.routeLocation,
+      '/songs',
+    );
+    _playerReveal = AnimationController(
+      vsync: this,
+      value: startsOnPlayer ? 1 : 0,
+      duration: AppMotion.medium,
+    );
+    _coverRotation = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 24),
+    );
+    _syncCoverRotation();
+    _pullGestures = PlayerPullGestures(
+      onWarm: () {
+        if (!_playerLayerMounted) {
+          setState(() => _playerLayerMounted = true);
+        }
+      },
+      onStart: ({bool fromPlayer = false}) {},
+      onUpdate: (_) {},
+      onEnd: (_) {},
+      onCancel: () {},
+      onOpen: _openPlayer,
+      onClose: _dismissPlayer,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopAppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.location != widget.location) {
+      if (widget.location == '/player') {
+        _playerReturnLocation = normalizedPlayerReturnLocation(
+          widget.playerReturnLocation,
+          oldWidget.routeLocation,
+        );
+        if (!_playerLayerMounted) {
+          setState(() => _playerLayerMounted = true);
+        }
+        _playerReveal.animateTo(1, curve: AppMotion.emphasized);
+      } else if (oldWidget.location == '/player') {
+        _playerReveal.animateTo(0, curve: AppMotion.emphasized);
+      } else {
+        _playerReturnLocation = normalizedPlayerReturnLocation(
+          widget.location,
+          _playerReturnLocation,
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _playerReveal.dispose();
+    _coverRotation.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshLocalLibrary() async {
+    if (_refreshingLibrary) return;
+    final directories = ref.read(settingsProvider).localMusicDirs;
+    if (directories.isEmpty) {
+      showAppToast(
+        context,
+        '请先在「设置→权限、下载与目录」中选择本地音乐文件夹',
+        type: AppToastType.warning,
+      );
+      return;
+    }
+    setState(() => _refreshingLibrary = true);
+    try {
+      final cache = ref.read(localSongScanCacheProvider);
+      await cache.refresh(
+        directories: directories,
+        forceReloadMetadata: true,
+      );
+      if (!mounted) return;
+      final snapshot = cache.snapshot;
+      final scanError = snapshot?.error?.trim();
+      final count = snapshot?.files.length ?? 0;
+      if (scanError != null && scanError.isNotEmpty) {
+        showAppToast(
+          context,
+          count == 0 ? scanError : '音乐库已刷新（共 $count 首），部分文件夹不可读取',
+          type: count == 0 ? AppToastType.error : AppToastType.warning,
+        );
+      } else {
+        showAppToast(
+          context,
+          '音乐库已刷新（共 $count 首）',
+          type: AppToastType.success,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '刷新失败：$e', type: AppToastType.error);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _refreshingLibrary = false);
+      }
+    }
+  }
+
+  void _syncCoverRotation() {
+    final rotate =
+        ref.read(playerControllerProvider).playing &&
+        !ref.read(settingsProvider).squareAlbumCoverEnabled;
+    if (rotate) {
+      if (!_coverRotation.isAnimating) _coverRotation.repeat();
+    } else {
+      _coverRotation.stop(canceled: false);
+    }
+  }
+
+  void _openPlayer() {
+    if (!_playerLayerMounted) {
+      setState(() => _playerLayerMounted = true);
+    }
+    if (widget.location != '/player') {
+      _playerReturnLocation = widget.routeLocation;
+      unawaited(context.push<void>('/player', extra: _playerReturnLocation));
+    }
+    _playerReveal.animateTo(1, curve: AppMotion.emphasized);
+  }
+
+  void _dismissPlayer([String? target]) {
+    _playerReveal.animateTo(0, curve: AppMotion.emphasized);
+    if (widget.location == '/player') {
+      if (target == null && GoRouter.of(context).canPop()) {
+        context.pop();
+      } else {
+        context.go(target ?? _playerReturnLocation);
+      }
+    }
+  }
+
+  void _navigateTo(String path) {
+    if (widget.location == '/player') {
+      _dismissPlayer(path);
+      return;
+    }
+    navigateShellTo(context, widget.location, path);
+  }
+
+  Future<void> _renamePlaylist(LocalPlaylist playlist) async {
+    final name = await showPlaylistNameDialog(
+      context,
+      title: '重命名歌单',
+      actionLabel: '保存',
+      initialValue: playlist.name,
+    );
+    if (name == null || !mounted) return;
+    try {
+      await ref.read(localPlaylistsProvider.notifier).rename(playlist.id, name);
+      if (mounted) {
+        showAppToast(context, '歌单名称已更新', type: AppToastType.success);
+      }
+    } on PlaylistStoreException catch (error) {
+      if (mounted) {
+        showAppToast(context, error.message, type: AppToastType.warning);
+      }
+    }
+  }
+
+  Future<void> _deletePlaylist(LocalPlaylist playlist) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.delete_outline_rounded),
+        title: const Text('删除这个歌单？'),
+        content: Text('“${playlist.name}”会被删除，本地音乐文件和下载记录不会受到影响。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final deleted = await ref
+        .read(localPlaylistsProvider.notifier)
+        .delete(playlist.id);
+    if (!deleted || !mounted) return;
+    final playlistPath = '/playlists/${playlist.id}';
+    if (_playerReturnLocation == playlistPath ||
+        _playerReturnLocation.startsWith('$playlistPath?')) {
+      _playerReturnLocation = '/playlists';
+    }
+    if (widget.location == playlistPath) {
+      _navigateTo('/playlists');
+    }
+    showAppToast(context, '歌单已删除', type: AppToastType.success);
+  }
+
+  bool _isTextInputFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is EditableText ||
+        focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  void _seekRelative(Duration delta) {
+    final playerState = ref.read(playerControllerProvider);
+    if (!playerState.hasTrack || playerState.duration <= Duration.zero) return;
+    final targetMs = (playerState.position + delta).inMilliseconds.clamp(
+      0,
+      playerState.duration.inMilliseconds,
+    );
+    unawaited(
+      ref
+          .read(playerControllerProvider.notifier)
+          .seek(Duration(milliseconds: targetMs)),
+    );
+  }
+
+  void _syncBackdrop(prism.ColorScheme prismScheme, {required bool enabled}) {
+    if (!DesktopWindowService.isSupported) return;
+    final dark = prismScheme.brightness == Brightness.dark;
+    final tintArgb = prismScheme.surfaceContainer
+        .withValues(alpha: 0.5)
+        .toARGB32();
+    if (_lastBackdropEnabled == enabled &&
+        _lastBackdropDark == dark &&
+        _lastBackdropTint == tintArgb) {
+      return;
+    }
+    _lastBackdropEnabled = enabled;
+    _lastBackdropDark = dark;
+    _lastBackdropTint = tintArgb;
+    final revision = ++_backdropRevision;
+    if (!enabled && _backdropOpacity != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || revision != _backdropRevision) return;
+        if (_backdropOpacity != null) {
+          setState(() => _backdropOpacity = null);
+        }
+      });
+    }
+    unawaited(
+      DesktopWindowService.setBackdrop(
+        enabled: enabled,
+        dark: dark,
+        tintArgb: tintArgb,
+      ).then((opacity) {
+        if (!mounted || revision != _backdropRevision) return;
+        final next = enabled ? opacity : null;
+        if (_backdropOpacity != next) {
+          setState(() => _backdropOpacity = next);
+        }
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(playerArtworkColorsProvider, (_, _) {});
+    ref.listen(
+      playerControllerProvider.select((s) => s.playing),
+      (_, _) => _syncCoverRotation(),
+    );
+    ref.listen(
+      settingsProvider.select((s) => s.squareAlbumCoverEnabled),
+      (_, _) => _syncCoverRotation(),
+    );
+
+    final showPlayerBar = ref.watch(
+      playerControllerProvider.select((s) => s.hasTrack || s.loading),
+    );
+    final sidebarBlur = ref.watch(
+      settingsProvider.select((s) => s.desktopSidebarBlur),
+    );
+    final playlists = ref.watch(localPlaylistsProvider);
+    final isPlayer = widget.location == '/player';
+    final prismScheme = prism.Theme.of(context).colorScheme;
+    _syncBackdrop(prismScheme, enabled: sidebarBlur);
+    final effectiveBackdropOpacity = sidebarBlur ? _backdropOpacity : null;
+    final chromeSurface = prismScheme.chromeSurface;
+    final chromeBg = effectiveBackdropOpacity != null
+        ? chromeSurface.withValues(alpha: effectiveBackdropOpacity)
+        : chromeSurface;
+    final pageBg = prism.SurfaceLevel.page.colorOf(prismScheme);
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (isPlayer) {
+            _dismissPlayer();
+          } else if (_sidebarKey.currentState?.isOverlayOpen == true) {
+            _sidebarKey.currentState?.closeOverlay();
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.space): () {
+          if (_isTextInputFocused()) return;
+          unawaited(ref.read(playerControllerProvider.notifier).toggle());
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
+          if (_isTextInputFocused()) return;
+          _seekRelative(const Duration(seconds: -5));
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () {
+          if (_isTextInputFocused()) return;
+          _seekRelative(const Duration(seconds: 5));
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () {
+          unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
+        },
+        const SingleActivator(
+          LogicalKeyboardKey.arrowRight,
+          control: true,
+        ): () {
+          unawaited(ref.read(playerControllerProvider.notifier).playNext());
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowUp, control: true): () {
+          ref.read(desktopVolumeProvider.notifier).adjustVolume(0.05);
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowDown, control: true): () {
+          ref.read(desktopVolumeProvider.notifier).adjustVolume(-0.05);
+        },
+        const SingleActivator(LogicalKeyboardKey.keyM, control: true): () {
+          ref.read(desktopVolumeProvider.notifier).toggleMute();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+          _navigateTo('/search');
+        },
+        const SingleActivator(LogicalKeyboardKey.keyB, control: true): () {
+          if (_canExpandSidebar) {
+            setState(() {
+              final current = _sidebarUserExpanded ?? true;
+              _sidebarUserExpanded = !current;
+            });
+          } else {
+            _sidebarKey.currentState?.toggle();
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
+          _desktopCapsuleKey.currentState?.toggleQueuePopup();
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: PlayerPullScope(
+          gestures: _pullGestures,
+          child: ShellBottomArea(
+            navigationMode: AppNavigationMode.floatingCapsule,
+            extent: showPlayerBar ? 104 : 20,
+            floatingExtent: showPlayerBar ? 104 : 20,
+            child: Scaffold(
+              backgroundColor: effectiveBackdropOpacity != null
+                  ? Colors.transparent
+                  : pageBg,
+              body: LayoutBuilder(
+                builder: (context, constraints) {
+                  final canExpand =
+                      constraints.maxWidth >= kDesktopSidebarExpandBreakpoint;
+                  _canExpandSidebar = canExpand;
+                  final sidebarExpanded =
+                      canExpand && (_sidebarUserExpanded ?? true);
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Column(
+                        children: [
+                          DesktopTitleBar(
+                            height: _desktopTitleBarHeight,
+                            backgroundColor: chromeBg,
+                            showBottomDivider: true,
+                            leading: IgnorePointer(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(5),
+                                child: Image.asset(
+                                  'logo.png',
+                                  width: 20,
+                                  height: 20,
+                                ),
+                              ),
+                            ),
+                            trailing: Tooltip(
+                              message: '刷新当前音乐库',
+                              waitDuration: const Duration(milliseconds: 500),
+                              child: IconButton(
+                                key: const ValueKey(
+                                  'desktop-refresh-library-button',
+                                ),
+                                icon: _refreshingLibrary
+                                    ? SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface,
+                                        ),
+                                      )
+                                    : GlyphIcon(
+                                        prism_glyphs.AppGlyphs.refresh,
+                                        size: 16,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface
+                                            .withValues(alpha: 0.78),
+                                      ),
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 30,
+                                  height: 30,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed: _refreshingLibrary
+                                    ? null
+                                    : () => unawaited(_refreshLocalLibrary()),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                DesktopSidebar(
+                                  sidebarKey: _sidebarKey,
+                                  expanded: sidebarExpanded,
+                                  location: widget.location,
+                                  playlists: playlists,
+                                  backdropOpacity: effectiveBackdropOpacity,
+                                  bottomPadding: showPlayerBar ? 96 : 0,
+                                  onToggle: canExpand
+                                      ? () => setState(
+                                          () => _sidebarUserExpanded =
+                                              !sidebarExpanded,
+                                        )
+                                      : null,
+                                  onNavigate: _navigateTo,
+                                  onRenamePlaylist: (playlist) =>
+                                      unawaited(_renamePlaylist(playlist)),
+                                  onDeletePlaylist: (playlist) =>
+                                      unawaited(_deletePlaylist(playlist)),
+                                  onReorderPlaylists: (oldIndex, newIndex) =>
+                                      unawaited(
+                                        ref
+                                            .read(
+                                              localPlaylistsProvider.notifier,
+                                            )
+                                            .reorder(oldIndex, newIndex),
+                                      ),
+                                ),
+                                Expanded(
+                                  child: ColoredBox(
+                                    color: pageBg,
+                                    child: RepaintBoundary(
+                                      child: ClipRect(child: widget.child),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      // Immersive Flowing Light Player Overlay
+                      if (_playerLayerMounted)
+                        AnimatedBuilder(
+                          animation: _playerReveal,
+                          builder: (context, child) {
+                            final p = _playerReveal.value;
+                            final visible = p > 0 || isPlayer;
+                            return IgnorePointer(
+                              ignoring: !isPlayer,
+                              child: TickerMode(
+                                enabled: visible,
+                                child: Opacity(
+                                  opacity: p.clamp(0.0, 1.0),
+                                  child: Transform.translate(
+                                    offset: Offset(0, (1 - p) * 48),
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              PlayerPage(
+                                returnLocation: _playerReturnLocation,
+                                progress: _playerReveal,
+                                active: isPlayer,
+                                desktop: true,
+                                showBottomCapsule: false,
+                                onDismissRequested: _dismissPlayer,
+                              ),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: DesktopTitleBar(
+                                  height: _desktopTitleBarHeight,
+                                  foregroundColor: Colors.white.withValues(
+                                    alpha: 0.85,
+                                  ),
+                                  leading: IconButton(
+                                    key: const ValueKey(
+                                      'desktop-player-collapse-button',
+                                    ),
+                                    tooltip: '收起播放页 (Esc)',
+                                    icon: Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 20,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                    ),
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 28,
+                                      height: 28,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: _dismissPlayer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      // Single unified floating bottom player capsule shared by
+                      // both the main shell and the immersive full player.
+                      if (showPlayerBar)
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 20,
+                          child: Center(
+                            child: DesktopFloatingPlayerCapsule(
+                              key: _desktopCapsuleKey,
+                              inFullPlayer: isPlayer,
+                              onOpenPlayer: _openPlayer,
+                              onDismissPlayer: _dismissPlayer,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

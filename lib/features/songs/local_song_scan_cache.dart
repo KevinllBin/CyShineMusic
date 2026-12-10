@@ -86,7 +86,7 @@ class LocalSongScanCache extends ChangeNotifier {
     String? directory,
     List<String>? directories,
   }) async {
-    final selected = _scanRoots(directory, directories);
+    final selected = _resolveScanRoots(directory, directories);
     await ensureLoaded();
     if (_disposed) return;
     final current = _snapshot;
@@ -106,12 +106,18 @@ class LocalSongScanCache extends ChangeNotifier {
     await refresh(directories: selected);
   }
 
-  Future<void> refresh({String? directory, List<String>? directories}) async {
-    final selected = _scanRoots(directory, directories);
+  Future<void> refresh({
+    String? directory,
+    List<String>? directories,
+    bool forceReloadMetadata = false,
+  }) async {
+    final selected = _resolveScanRoots(directory, directories);
     await ensureLoaded();
     if (_disposed) return;
     final running = _scanFuture;
-    if (running != null && listEquals(_scanDirectories, selected)) {
+    if (running != null &&
+        !forceReloadMetadata &&
+        listEquals(_scanDirectories, selected)) {
       return running;
     }
     final generation = ++_scanGeneration;
@@ -121,6 +127,7 @@ class LocalSongScanCache extends ChangeNotifier {
       selected,
       generation,
       startedRevision,
+      forceReloadMetadata: forceReloadMetadata,
     );
     _scanFuture = future;
     await future;
@@ -129,8 +136,9 @@ class LocalSongScanCache extends ChangeNotifier {
   Future<void> _scanDirectoryContents(
     List<String> directories,
     int generation,
-    int startedRevision,
-  ) async {
+    int startedRevision, {
+    bool forceReloadMetadata = false,
+  }) async {
     final watch = Stopwatch()..start();
     final previous = {
       for (final file in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
@@ -139,7 +147,7 @@ class LocalSongScanCache extends ChangeNotifier {
     try {
       final result = await LocalSongScanner.scan(
         directories,
-        previous,
+        forceReloadMetadata ? const {} : previous,
         () => _disposed || generation != _scanGeneration,
       );
       if (_disposed || generation != _scanGeneration) return;
@@ -147,16 +155,18 @@ class LocalSongScanCache extends ChangeNotifier {
       final errors = result.errors;
       // Retain metadata completed during enumeration, then merge file operations
       // newer than this scan. A successful deletion always wins over old rows.
-      final latest = {
-        for (final row in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
-          row.key: row,
-      };
-      for (final entry in files.entries.toList()) {
-        if (entry.value.contentUri == null) {
-          files[entry.key] = entry.value.retainingMetadata(
-            latest[entry.key],
-            retryEmpty: true,
-          );
+      if (!forceReloadMetadata) {
+        final latest = {
+          for (final row in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
+            row.key: row,
+        };
+        for (final entry in files.entries.toList()) {
+          if (entry.value.contentUri == null) {
+            files[entry.key] = entry.value.retainingMetadata(
+              latest[entry.key],
+              retryEmpty: true,
+            );
+          }
         }
       }
       for (final entry in _mutations.entries) {
@@ -188,8 +198,15 @@ class LocalSongScanCache extends ChangeNotifier {
       }
       for (final old in previous.values) {
         final next = files[old.key];
-        if (next == null || next.fingerprint != old.fingerprint) {
+        if (forceReloadMetadata ||
+            next == null ||
+            next.fingerprint != old.fingerprint) {
           EmbeddedArtworkCache.evictPath(old.path);
+        }
+      }
+      if (forceReloadMetadata) {
+        for (final file in files.values) {
+          EmbeddedArtworkCache.evictPath(file.path);
         }
       }
       final enumerationMs = watch.elapsedMilliseconds;
@@ -397,7 +414,7 @@ class LocalSongScanCache extends ChangeNotifier {
   }) async {
     if (_disposed) return;
     _snapshot = LocalSongScanSnapshot(
-      directories: _scanRoots(directory, directories),
+      directories: _resolveScanRoots(directory, directories),
       cachedAt: DateTime.now(),
       files: List.unmodifiable(files),
       error: error,
@@ -406,6 +423,14 @@ class LocalSongScanCache extends ChangeNotifier {
     _registerArtwork();
     notifyListeners();
     await flush();
+  }
+
+  List<String> _resolveScanRoots(String? directory, List<String>? directories) {
+    final explicit =
+        directories ?? (directory == null ? null : <String>[directory]);
+    final candidates =
+        explicit ?? _directories?.call() ?? _snapshot?.directories ?? const [];
+    return _scanRoots(null, candidates);
   }
 
   void _scheduleSave() {

@@ -135,6 +135,21 @@ void main() {
       expect(cache.snapshot!.directories, [extra.path]);
       expect(cache.snapshot!.files.single.fileName, 'three.m4a');
     });
+
+    test(
+      'refresh without explicit directories uses configured directories callback',
+      () async {
+        final configured = LocalSongScanCache(
+          directories: () => [extra.path],
+        );
+        addTearDown(configured.dispose);
+
+        await configured.refresh(forceReloadMetadata: true);
+
+        expect(configured.snapshot!.directories, [extra.path]);
+        expect(configured.snapshot!.files.single.fileName, 'three.m4a');
+      },
+    );
   });
 }
 

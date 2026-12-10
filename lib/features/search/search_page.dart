@@ -28,7 +28,11 @@ import 'widgets/search_field.dart';
 import 'widgets/search_filters.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.showDiscoveryWhenEmpty = true});
+
+  /// When false (desktop standalone Search tab), empty search state shows
+  /// search history / prompt instead of embedding playlists and leaderboards.
+  final bool showDiscoveryWhenEmpty;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -191,7 +195,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             // 首页自绘「发现」标题（AppShell 对发现区路由不占顶栏空间），
             // 打开歌单/榜单详情时导航器高度不变，容器变换才不会跳动。
             ShellSectionHeader(
-              title: state.isSearchActive ? '搜索' : '发现',
+              title: (state.isSearchActive || !widget.showDiscoveryWhenEmpty)
+                  ? '搜索'
+                  : '发现',
               compact: true,
               fontSize: 22,
             ),
@@ -236,8 +242,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   onAddToPlaylist: _selectPlaylistForMusic,
                 ),
               ),
-            ] else
-              const Expanded(child: DiscoveryContent()),
+            ] else if (widget.showDiscoveryWhenEmpty)
+              const Expanded(child: DiscoveryContent())
+            else
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                  children: [
+                    SearchHistorySuggestions(
+                      onSelected: (keyword) => _runSearch(keyword: keyword),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

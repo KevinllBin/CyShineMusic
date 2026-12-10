@@ -1,8 +1,10 @@
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../../core/music_sources/music_source_models.dart';
+import '../../../core/ui/music_action_glyphs.dart';
 
 class MusicSourceCard extends StatelessWidget {
   const MusicSourceCard({
@@ -33,9 +35,29 @@ class MusicSourceCard extends StatelessWidget {
         .map((source) => source.label)
         .join('、');
     final cardColor = scheme.surfaceContainerLow;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Slidable(
+    return prism.ContextMenuArea(
+      enabled: !busy,
+      useRootNavigator: true,
+      itemsBuilder: (_) => [
+        if (onUpdate != null)
+          prism.PopupMenuItem(
+            label: '更新',
+            glyph: prism_glyphs.AppGlyphs.refresh,
+            executeImmediately: true,
+            onPressed: onUpdate,
+          ),
+        prism.PopupMenuItem(
+          label: '删除',
+          glyph: MusicActionGlyphs.trash,
+          section: onUpdate != null ? const prism.PopupMenuSection() : null,
+          executeImmediately: true,
+          onPressed: onDelete,
+          danger: true,
+        ),
+      ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Slidable(
         key: ValueKey('music-source-${record.id}'),
         groupTag: 'music-sources',
         enabled: !busy,
@@ -186,6 +208,7 @@ class MusicSourceCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

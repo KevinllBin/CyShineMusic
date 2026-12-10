@@ -13,10 +13,18 @@ const _audioExtensions = {
   'mp3',
   'flac',
   'm4a',
+  'alac',
+  'mp4',
+  'm4b',
   'aac',
   'ogg',
+  'opus',
   'wav',
+  'aiff',
+  'aif',
   'ape',
+  'wv',
+  'dsf',
   'wma',
 };
 

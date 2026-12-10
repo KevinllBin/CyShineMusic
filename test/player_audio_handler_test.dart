@@ -75,6 +75,7 @@ void main() {
       addTearDown(handler.disposeHandler);
       final empty = await handler.getChildren(VivoMusicMetadata.currentListId);
       expect(empty.single.title, '暂无播放队列');
+      expect(empty.single.artist, '请先在 CyshineMusic 播放歌曲');
       expect(empty.single.extras?[VivoMusicMetadata.hasMoreKey], isFalse);
       await handler.playFromMediaId(empty.single.id);
 

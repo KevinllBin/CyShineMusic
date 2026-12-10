@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -23,6 +24,7 @@ import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../songs/local_song_scan_cache.dart';
 import '../songs/songs_toolbar_state.dart';
+import '../songs/widgets/song_actions_menu.dart';
 import '../songs/widgets/songs_placeholders.dart';
 import '../songs/widgets/songs_sort_sheet.dart';
 import 'playlist_detail_toolbar_state.dart';
@@ -36,6 +38,7 @@ import 'widgets/playlist_detail_actions.dart';
 import 'widgets/playlist_detail_placeholders.dart';
 import 'widgets/immersive_playlist_chrome.dart';
 import 'widgets/expanding_header_search.dart';
+import 'widgets/playlist_submenu_items.dart';
 import 'widgets/playlist_track_tile.dart';
 import 'widgets/playlist_wide_layout.dart';
 
@@ -196,7 +199,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           final scheme = Theme.of(context).colorScheme;
           return Scaffold(
             backgroundColor: scheme.surface,
-            bottomNavigationBar: _batchMode
+            bottomNavigationBar: _batchMode && !Platform.isWindows
                 ? PlaylistBatchDownloadBar(
                     selectedCount: selectedCount,
                     downloadableCount: downloadableSelectedCount,
@@ -323,7 +326,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           queue,
           padding: const EdgeInsets.only(top: 4),
         ),
-        bottomPadding: _batchMode
+        bottomPadding: _batchMode && !Platform.isWindows
             ? 12
             : ShellBottomArea.contentPadding(context, 156),
       ),
@@ -417,7 +420,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
             12,
             0,
             12,
-            _batchMode ? 12 : ShellBottomArea.contentPadding(context, 156),
+            _batchMode && !Platform.isWindows
+                ? 12
+                : ShellBottomArea.contentPadding(context, 156),
           ),
           sliver: SliverList.separated(
             itemCount: filtered.length,
@@ -459,6 +464,36 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                           ),
                     onRemove: () =>
                         _removeTrack(context, ref, playlist, item.track),
+                    batchContextMenuItemsBuilder: (menuContext) {
+                      final selectedItems = [
+                        for (final entry in filtered)
+                          if (_selectedTrackIds.contains(entry.track.id)) entry,
+                      ];
+                      return SongActionsMenu.batchItems(
+                        onPlaySelected: selectedItems.isEmpty
+                            ? null
+                            : () => unawaited(_playSelectedVisible(filtered)),
+                        onDownloadSelected: selectedItems.isEmpty
+                            ? null
+                            : () => unawaited(_downloadSelectedVisible()),
+                        addToPlaylistSubItems:
+                            buildAddMusicsToPlaylistSubmenuItems(
+                              context: menuContext,
+                              ref: ref,
+                              musicsBuilder: () => [
+                                for (final entry in selectedItems)
+                                  if (entry.track.musicInfo != null)
+                                    entry.track.musicInfo!,
+                              ],
+                            ),
+                        onDeleteSelected: selectedItems.isEmpty
+                            ? null
+                            : () => unawaited(
+                                _removeSelectedVisible(playlist, filtered),
+                              ),
+                        deleteLabel: '移出歌单',
+                      );
+                    },
                   ),
                 ),
               );
