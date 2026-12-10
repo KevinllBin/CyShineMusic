@@ -359,6 +359,81 @@ void main() {
     });
 
     test(
+      'updates prefixed and legacy static leaderboards via MusicApi.getLeaderboard',
+      () async {
+        final now = DateTime.utc(2026, 12, 10);
+        final typedBoard = LocalPlaylist(
+          id: 'board-typed',
+          name: '流行指数榜',
+          tracks: [
+            PlaylistTrack.fromMusicInfo(
+              _music('old-1', '旧歌', source: MusicSource.tx),
+            ),
+          ],
+          createdAt: now,
+          updatedAt: now,
+          originPlaylistId: 'leaderboard:4',
+          originSourceCode: MusicSource.tx.code,
+        );
+        final legacyBoard = LocalPlaylist(
+          id: 'board-legacy',
+          name: '酷我飙升榜',
+          tracks: [
+            PlaylistTrack.fromMusicInfo(
+              _music('old-2', '旧榜歌', source: MusicSource.kw),
+            ),
+          ],
+          createdAt: now,
+          updatedAt: now,
+          originPlaylistId: '93',
+          originSourceCode: MusicSource.kw.code,
+        );
+        SharedPreferences.setMockInitialValues({
+          localPlaylistsStorageKey: [
+            jsonEncode(typedBoard.toJson()),
+            jsonEncode(legacyBoard.toJson()),
+          ],
+        });
+        prefs = await SharedPreferences.getInstance();
+        container.dispose();
+        container = _containerWith(prefs);
+        final notifier = container.read(localPlaylistsProvider.notifier);
+        final api = _RecordingLeaderboardMusicApi();
+
+        expect(typedBoard.isOnlineLeaderboard, isTrue);
+        expect(legacyBoard.isOnlineLeaderboard, isTrue);
+
+        final typedResult = await OnlinePlaylistUpdater(
+          api,
+        ).update(playlist: notifier.byId('board-typed')!, store: notifier);
+        final legacyResult = await OnlinePlaylistUpdater(
+          api,
+        ).update(playlist: notifier.byId('board-legacy')!, store: notifier);
+
+        expect(api.boardCalls, [
+          (MusicSource.tx, '4'),
+          (MusicSource.kw, '93'),
+        ]);
+        expect(typedResult.playlist.id, 'board-typed');
+        expect(typedResult.playlist.originPlaylistId, 'leaderboard:4');
+        expect(
+          typedResult.playlist.tracks.map((t) => t.musicId),
+          contains('fresh-tx-4'),
+        );
+        expect(legacyResult.playlist.id, 'board-legacy');
+        expect(legacyResult.playlist.originPlaylistId, '93');
+        expect(
+          legacyResult.playlist.tracks.map((t) => t.musicId),
+          contains('fresh-kw-93'),
+        );
+        expect(
+          onlinePlaylistUpdateMessage(typedResult, isLeaderboard: true),
+          startsWith('榜单已更新'),
+        );
+      },
+    );
+
+    test(
       'imports multiple LX playlists with unique names and dedupes',
       () async {
         final notifier = container.read(localPlaylistsProvider.notifier);
@@ -841,5 +916,24 @@ class _RecordingPlaylistMusicApi extends MusicApi {
     sources.add(source);
     this.maxTracks.add(maxTracks);
     return result;
+  }
+}
+
+class _RecordingLeaderboardMusicApi extends MusicApi {
+  final List<(MusicSource, String)> boardCalls = <(MusicSource, String)>[];
+
+  @override
+  Future<PlaylistInfo> getLeaderboard({
+    required MusicSource source,
+    required String boardId,
+    int? maxTracks,
+  }) async {
+    boardCalls.add((source, boardId));
+    return PlaylistInfo(
+      id: boardId,
+      name: '榜单 $boardId',
+      source: source,
+      tracks: [_music('fresh-${source.code}-$boardId', '新歌', source: source)],
+    );
   }
 }

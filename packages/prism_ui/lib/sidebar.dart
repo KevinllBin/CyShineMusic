@@ -47,6 +47,7 @@ class SidebarDestination {
     required this.label,
     this.dividerBefore = false,
     this.itemWrapper,
+    this.onTap,
   }) : assert(
          glyph != null || leading != null,
          'Either glyph or leading must be provided.',
@@ -58,6 +59,7 @@ class SidebarDestination {
   final String label;
   final bool dividerBefore;
   final SidebarItemWrapper? itemWrapper;
+  final void Function(BuildContext context)? onTap;
 }
 
 /// Where the sidebar cannot widen in place, [onToggle] is null and the toggle
@@ -634,14 +636,16 @@ class _SidebarPaneState extends State<_SidebarPane> {
     required bool useKey,
     required VoidCallback onTap,
   }) {
-    final button = _SidebarButton(
+    Widget buildButton(BuildContext buttonContext) => _SidebarButton(
       key: useKey ? (destination.key ?? ValueKey(destination.label)) : null,
       colors: colors,
       height: itemHeight,
       sideInset: sideInset,
       selected: selected,
       tooltip: tooltip,
-      onTap: onTap,
+      onTap: destination.onTap != null
+          ? () => destination.onTap!(buttonContext)
+          : onTap,
       child: _DestinationRow(
         destination: destination,
         selected: selected,
@@ -651,6 +655,9 @@ class _SidebarPaneState extends State<_SidebarPane> {
         labelOpacity: labelOpacity,
       ),
     );
+    final button = destination.onTap != null
+        ? Builder(builder: buildButton)
+        : buildButton(context);
     return destination.itemWrapper?.call(context, button) ?? button;
   }
 }

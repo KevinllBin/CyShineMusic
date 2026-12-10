@@ -999,7 +999,11 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       await ref.read(localPlaylistsProvider.notifier).delete(playlist.id);
       if (!mounted) return;
       showAppToast(context, '已取消收藏', type: AppToastType.success);
-      context.go('/playlists');
+      final isDesktop =
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.macOS;
+      context.go(isDesktop ? '/songs' : '/playlists');
     } catch (error) {
       if (!mounted) return;
       showAppToast(context, '取消收藏失败：$error', type: AppToastType.error);

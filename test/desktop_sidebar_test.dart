@@ -17,10 +17,15 @@ import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:cy_shine_music/core/api/music_api.dart';
+import 'package:cy_shine_music/core/models/enums.dart';
+import 'package:cy_shine_music/core/models/music_info.dart';
+import 'package:cy_shine_music/core/models/playlist_info.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/core/ui/app_toast.dart';
 import 'package:cy_shine_music/core/ui/music_action_glyphs.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
+import 'package:cy_shine_music/features/playlists/lx_playlist_import.dart';
 import 'package:cy_shine_music/features/playlists/playlist_models.dart';
 import 'package:cy_shine_music/features/playlists/playlist_store.dart';
 import 'package:cy_shine_music/features/playlists/widgets/playlist_artwork.dart';
@@ -29,6 +34,7 @@ import 'package:cy_shine_music/features/shell/desktop_app_shell.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_sidebar.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_title_bar.dart';
 import 'package:cy_shine_music/features/songs/local_song_scan_cache.dart';
+import 'package:cy_shine_music/router.dart';
 import 'package:cy_shine_music/theme/app_theme.dart';
 
 import 'helpers/prism_test_environment.dart';
@@ -215,7 +221,7 @@ void main() {
 
       expect(container.read(localPlaylistsProvider), isEmpty);
       expect(playlistItem, findsNothing);
-      expect(router.routeInformationProvider.value.uri.path, '/playlists');
+      expect(router.routeInformationProvider.value.uri.path, '/songs');
 
       // Drain the 3-second toastification auto-dismiss timer before teardown.
       await tester.pump(const Duration(seconds: 4));
@@ -762,4 +768,371 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'desktop sidebar replaces 歌单管理 with 新建歌单 popup menu (create / online import / LX import) and supports updating playlists and leaderboards via context menu',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.utc(2026, 12, 10);
+      final playlists = [
+        LocalPlaylist(
+          id: 'pl-local',
+          name: '自建歌单',
+          tracks: const [],
+          createdAt: now,
+          updatedAt: now,
+        ),
+        LocalPlaylist(
+          id: 'pl-online',
+          name: '收藏歌单',
+          tracks: [
+            PlaylistTrack.fromMusicInfo(_testMusic('old-1', '旧歌', MusicSource.kw)),
+          ],
+          createdAt: now,
+          updatedAt: now,
+          originPlaylistId: '1082685104',
+          originSourceCode: MusicSource.kw.code,
+          onlineTrackIds: const ['music:kw:old-1'],
+        ),
+        LocalPlaylist(
+          id: 'pl-board',
+          name: '流行指数榜',
+          tracks: [
+            PlaylistTrack.fromMusicInfo(_testMusic('b-old', '旧榜歌', MusicSource.tx)),
+          ],
+          createdAt: now,
+          updatedAt: now,
+          originPlaylistId: 'leaderboard:4',
+          originSourceCode: MusicSource.tx.code,
+          onlineTrackIds: const ['music:tx:b-old'],
+        ),
+      ];
+      SharedPreferences.setMockInitialValues({
+        localPlaylistsStorageKey: [
+          for (final playlist in playlists) jsonEncode(playlist.toJson()),
+        ],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final fakeApi = _FakeDesktopPlaylistApi();
+      final lxPayload = {
+        'type': 'playListPart_v2',
+        'data': {
+          'id': 'lx-test',
+          'name': '洛雪导入歌单',
+          'list': [
+            {
+              'id': 'lx-1',
+              'name': '洛雪曲目',
+              'singer': '测试歌手',
+              'source': 'kw',
+              'interval': '03:10',
+              'meta': {
+                'songId': 'lx-1',
+                'albumName': '测试专辑',
+                'qualitys': [
+                  {'type': '320k', 'size': '4M'},
+                ],
+              },
+            },
+          ],
+        },
+      };
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          musicApiProvider.overrideWithValue(fakeApi),
+          lxPlaylistFilePickerProvider.overrideWithValue(
+            () async => LxPlaylistPickedFile(
+              name: 'test.json',
+              bytes: utf8.encode(jsonEncode(lxPayload)),
+            ),
+          ),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/songs',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/songs',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/songs',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-songs')),
+              ),
+              GoRoute(
+                path: '/playlists/import',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-playlists-import')),
+              ),
+              GoRoute(
+                path: '/playlists/:id',
+                builder: (_, state) =>
+                    Text('playlist:${state.pathParameters['id']}'),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 歌单管理 is removed; 新建歌单 takes its place.
+      expect(find.text('歌单管理'), findsNothing);
+      final createAction = find.byKey(
+        const ValueKey('desktop-sidebar-create-playlist'),
+      );
+      expect(createAction, findsOneWidget);
+      expect(find.text('新建歌单'), findsOneWidget);
+
+      // Clicking 新建歌单 opens the menu without changing the current route.
+      await tester.tap(createAction);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/songs');
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      expect(find.text('新建空歌单'), findsOneWidget);
+      expect(find.text('在线导入'), findsOneWidget);
+      expect(find.text('洛雪导入'), findsOneWidget);
+
+      // Choose 新建空歌单 -> create dialog -> creates and navigates to playlist.
+      await tester.tap(find.text('新建空歌单'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '桌面新建');
+      await tester.tap(find.text('创建'));
+      await tester.pumpAndSettle();
+
+      final created = container
+          .read(localPlaylistsProvider)
+          .firstWhere((p) => p.name == '桌面新建');
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/playlists/${created.id}',
+      );
+
+      // Choose 在线导入 -> navigates to /playlists/import.
+      await tester.tap(createAction);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('在线导入'));
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/playlists/import',
+      );
+
+      // Choose 洛雪导入 -> imports playlist file and navigates to it.
+      await tester.tap(createAction);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('洛雪导入'));
+      await tester.pumpAndSettle();
+      final importedLx = container
+          .read(localPlaylistsProvider)
+          .firstWhere((p) => p.name == '洛雪导入歌单');
+      expect(importedLx.tracks, hasLength(1));
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/playlists/${importedLx.id}',
+      );
+
+      // Right-clicking a local-only playlist hides update action.
+      final localItem = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-local'),
+      );
+      await tester.tapAt(
+        tester.getCenter(localItem),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('更新歌单'), findsNothing);
+      expect(find.text('更新榜单'), findsNothing);
+      expect(find.text('重命名'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      await tester.tapAt(const Offset(1000, 500));
+      await tester.pumpAndSettle();
+
+      // Right-clicking an online playlist shows 更新歌单 and refreshes tracks.
+      final onlineItem = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-online'),
+      );
+      await tester.tapAt(
+        tester.getCenter(onlineItem),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('更新歌单'), findsOneWidget);
+      expect(find.text('更新榜单'), findsNothing);
+      await tester.tap(find.text('更新歌单'));
+      await tester.pumpAndSettle();
+
+      final refreshedOnline = container
+          .read(localPlaylistsProvider)
+          .firstWhere((p) => p.id == 'pl-online');
+      expect(refreshedOnline.tracks.map((t) => t.name), ['新歌 1', '新歌 2']);
+      expect(fakeApi.parsedInputs, contains('1082685104'));
+
+      // Right-clicking a saved leaderboard shows 更新榜单 and refreshes tracks via getLeaderboard.
+      final boardItem = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-board'),
+      );
+      await tester.tapAt(
+        tester.getCenter(boardItem),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('更新榜单'), findsOneWidget);
+      expect(find.text('更新歌单'), findsNothing);
+      await tester.tap(find.text('更新榜单'));
+      await tester.pumpAndSettle();
+
+      final refreshedBoard = container
+          .read(localPlaylistsProvider)
+          .firstWhere((p) => p.id == 'pl-board');
+      expect(refreshedBoard.tracks.map((t) => t.name), ['新榜歌 1', '新榜歌 2']);
+      expect(fakeApi.leaderboardCalls, [(MusicSource.tx, '4')]);
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'desktop router redirects /playlists to /songs',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final router = createAppRouter(initialLocation: '/playlists');
+      addTearDown(() {
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          ],
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: buildPrismTestEnvironment,
+            routerConfig: router,
+          ),
+        ),
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(router.routeInformationProvider.value.uri.path, '/songs');
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+MusicInfo _testMusic(String id, String name, MusicSource source) {
+  return MusicInfo.fromJson({
+    'id': id,
+    'name': name,
+    'singer': '歌手',
+    'source': source.code,
+    'interval': '03:00',
+    'meta': {
+      'songId': id,
+      'albumName': '专辑',
+      'qualitys': [
+        {'type': Quality.k320.code, 'size': '4M'},
+      ],
+    },
+  });
+}
+
+class _FakeDesktopPlaylistApi extends MusicApi {
+  final List<String> parsedInputs = <String>[];
+  final List<(MusicSource, String)> leaderboardCalls = <(MusicSource, String)>[];
+
+  @override
+  Future<PlaylistInfo> parsePlaylist({
+    required String input,
+    MusicSource source = MusicSource.all,
+    int? maxTracks,
+  }) async {
+    if (input.startsWith('leaderboard:')) {
+      return super.parsePlaylist(
+        input: input,
+        source: source,
+        maxTracks: maxTracks,
+      );
+    }
+    parsedInputs.add(input);
+    return PlaylistInfo(
+      id: input,
+      name: '更新后的歌单',
+      source: source,
+      tracks: [
+        _testMusic('new-1', '新歌 1', source),
+        _testMusic('new-2', '新歌 2', source),
+      ],
+    );
+  }
+
+  @override
+  Future<PlaylistInfo> getLeaderboard({
+    required MusicSource source,
+    required String boardId,
+    int? maxTracks,
+  }) async {
+    leaderboardCalls.add((source, boardId));
+    return PlaylistInfo(
+      id: boardId,
+      name: '流行指数榜',
+      source: source,
+      tracks: [
+        _testMusic('b-new-1', '新榜歌 1', source),
+        _testMusic('b-new-2', '新榜歌 2', source),
+      ],
+    );
+  }
 }

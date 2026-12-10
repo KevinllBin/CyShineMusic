@@ -12,6 +12,7 @@ import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../playlists/widgets/add_music_to_playlist.dart';
 import '../../search/widgets/quality_picker_sheet.dart';
 import '../../shell/desktop_volume_provider.dart';
+import '../../shell/widgets/desktop_capsule_controls.dart';
 import '../player_controller.dart';
 import '../sleep_timer_controller.dart';
 import 'player_cover_actions_sheet.dart';
@@ -68,14 +69,23 @@ class DesktopVolumeButton extends ConsumerStatefulWidget {
   const DesktopVolumeButton({
     super.key,
     this.foregroundColor,
+    this.labelColor,
     this.showPercentageBelow = false,
     this.onOpenChanged,
+    this.avoidRectOf,
     this.useRootNavigator = true,
   });
 
   final Color? foregroundColor;
+
+  /// Colour of the percentage caption when [showPercentageBelow] is set.
+  final Color? labelColor;
   final bool showPercentageBelow;
   final ValueChanged<bool>? onOpenChanged;
+
+  /// Optional rect resolver (in the target navigator's coordinates) that the
+  /// popover should stay clear of, such as the enclosing player capsule.
+  final Rect? Function(RenderBox navigatorBox)? avoidRectOf;
   final bool useRootNavigator;
 
   @override
@@ -118,17 +128,15 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
         !anchorBox.hasSize) {
       return;
     }
-    final origin = anchorBox.localToGlobal(
-      Offset.zero,
-      ancestor: navigatorBox,
-    );
+    final origin = anchorBox.localToGlobal(Offset.zero, ancestor: navigatorBox);
     final rect = origin & anchorBox.size;
+    final avoidRect = widget.avoidRectOf?.call(navigatorBox) ?? rect;
     final route = _openRoute = prism.AnchoredPopupRoute<void>(
       barrierLabel: '关闭音量调节',
       placement: prism.PopupPlacement.belowPoint,
       elevated: prism.ElevatedSurfaceTheme.isIn(context),
-      anchorOf: () => Offset(rect.center.dx, rect.top - 8) & Size.zero,
-      avoid: rect,
+      anchorOf: () => Offset(rect.center.dx, avoidRect.top - 8) & Size.zero,
+      avoid: avoidRect,
       builder: (_) => const _DesktopVolumePopoverCard(),
     );
     widget.onOpenChanged?.call(true);
@@ -159,36 +167,25 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
       },
       child: Tooltip(
         message: volState.muted ? '已静音 · 点击调节音量' : '音量 $percent% · 点击调节',
-        child: Material(
-          key: _anchorKey,
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: _togglePopover,
-            child: widget.showPercentageBelow
-                ? SizedBox(
-                    width: 40,
-                    height: 38,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(desktopVolumeIcon(effective), size: 17, color: fg),
-                        const SizedBox(height: 1),
-                        Text(
-                          '$percent',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            height: 1.05,
-                            fontWeight: FontWeight.w500,
-                            color: fg.withValues(alpha: 0.72),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : SizedBox(
+        child: widget.showPercentageBelow
+            ? DesktopCapsuleLabeledInk(
+                key: _anchorKey,
+                color: fg,
+                onPressed: _togglePopover,
+                child: DesktopCapsuleLabeledGlyph(
+                  icon: Icon(desktopVolumeIcon(effective), size: 19, color: fg),
+                  label: '$percent',
+                  labelColor: widget.labelColor ?? fg.withValues(alpha: 0.72),
+                ),
+              )
+            : Material(
+                key: _anchorKey,
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _togglePopover,
+                  child: SizedBox(
                     height: 36,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -216,8 +213,8 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
                       ),
                     ),
                   ),
-          ),
-        ),
+                ),
+              ),
       ),
     );
   }
@@ -312,86 +309,66 @@ class _DesktopVolumePopoverCard extends ConsumerWidget {
   }
 }
 
-/// Shared PrismUI context menu items for the desktop floating capsule and the
-/// immersive desktop player capsule.
+/// Compact PrismUI menu items for the desktop capsule's `...` button.
+///
+/// Transport, mode, queue, quality, and volume already sit directly on the
+/// capsule bar, so this menu only exposes the sleep timer and song options &
+/// appearance sheet.
+List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
+  required BuildContext context,
+  required WidgetRef ref,
+}) {
+  final track = ref.read(playerControllerProvider).track;
+  final sleepRemaining = ref.read(sleepTimerProvider);
+
+  return [
+    prism.PopupMenuItem(
+      label: '定时关闭',
+      subtitle: sleepRemaining == null
+          ? null
+          : '剩余 ${formatSleepTimerRemaining(sleepRemaining)}',
+      glyph: prism_glyphs.AppGlyphs.clock,
+      executeImmediately: true,
+      onPressed: () => unawaited(showPlayerSleepTimerSheet(context, ref)),
+    ),
+    if (track != null)
+      prism.PopupMenuItem(
+        label: '歌曲选项与外观',
+        glyph: prism_glyphs.AppGlyphs.sliders,
+        executeImmediately: true,
+        onPressed: () => unawaited(
+          showPlayerCoverActionsSheet(context, ref, track: track, wide: true),
+        ),
+      ),
+  ];
+}
+
+/// Shared PrismUI right-click menu items for the desktop floating capsule and
+/// the immersive desktop player stage.
 List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
   required BuildContext context,
   required WidgetRef ref,
-  required bool inFullPlayer,
-  required VoidCallback onToggleQueue,
-  VoidCallback? onOpenPlayer,
-  VoidCallback? onDismissPlayer,
-  bool? showTranslation,
-  VoidCallback? onToggleTranslation,
 }) {
   final state = ref.read(playerControllerProvider);
   final controller = ref.read(playerControllerProvider.notifier);
   final track = state.track;
   final music = controller.currentMusic;
-  final canControl = track != null && !state.loading;
-  final queueCount = state.queue.isEmpty
-      ? (track == null ? 0 : 1)
-      : state.queue.length;
   final qualityOptions = track == null
       ? const []
       : availablePlaybackQualityOptions(track);
   final currentQuality = track == null
       ? null
       : Quality.tryFromCode(track.qualityLabel);
+  final hasOnlineActions = track != null && !track.isLocal && music != null;
   final sleepRemaining = ref.read(sleepTimerProvider);
 
   return [
-    prism.PopupMenuItem(
-      label: state.playing ? '暂停播放' : '继续播放',
-      leading: Icon(
-        state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-        size: 18,
-      ),
-      executeImmediately: true,
-      onPressed: canControl ? () => unawaited(controller.toggle()) : null,
-    ),
-    prism.PopupMenuItem(
-      label: '上一首',
-      leading: const Icon(Icons.skip_previous_rounded, size: 18),
-      executeImmediately: true,
-      onPressed: canControl ? () => unawaited(controller.playPrevious()) : null,
-    ),
-    prism.PopupMenuItem(
-      label: '下一首',
-      leading: const Icon(Icons.skip_next_rounded, size: 18),
-      executeImmediately: true,
-      onPressed: canControl ? () => unawaited(controller.playNext()) : null,
-    ),
-    prism.PopupMenuItem(
-      label: '播放模式',
-      subtitle: state.playbackMode.label,
-      leading: Icon(desktopPlaybackModeIcon(state.playbackMode), size: 18),
-      section: const prism.PopupMenuSection(),
-      subItems: [
-        for (final mode in PlayerPlaybackMode.values)
-          prism.PopupMenuItem(
-            label: mode.label,
-            leading: Icon(desktopPlaybackModeIcon(mode), size: 18),
-            checked: state.playbackMode == mode,
-            executeImmediately: true,
-            onPressed: () => controller.setPlaybackMode(mode),
-          ),
-      ],
-    ),
-    prism.PopupMenuItem(
-      label: '播放队列',
-      subtitle: '$queueCount 首',
-      leading: const Icon(Icons.queue_music_rounded, size: 18),
-      executeImmediately: true,
-      onPressed: onToggleQueue,
-    ),
-    if (track != null && !track.isLocal && music != null) ...[
+    if (hasOnlineActions) ...[
       if (qualityOptions.length > 1)
         prism.PopupMenuItem(
           label: '切换音质',
           subtitle: playerQualityLabel(track),
           leading: const Icon(Icons.high_quality_rounded, size: 18),
-          section: const prism.PopupMenuSection(),
           subItems: [
             for (final option in qualityOptions)
               prism.PopupMenuItem(
@@ -413,12 +390,8 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
       prism.PopupMenuItem(
         label: '添加到歌单',
         glyph: MusicActionGlyphs.playlistAdd,
-        section: qualityOptions.length <= 1
-            ? const prism.PopupMenuSection()
-            : null,
         executeImmediately: true,
-        onPressed: () =>
-            unawaited(showAddMusicToPlaylist(context, ref, music)),
+        onPressed: () => unawaited(showAddMusicToPlaylist(context, ref, music)),
       ),
       prism.PopupMenuItem(
         label: '下载歌曲',
@@ -428,21 +401,13 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
             unawaited(showQualityPickerSheet(context, music, asSheet: true)),
       ),
     ],
-    if (showTranslation != null && onToggleTranslation != null)
-      prism.PopupMenuItem(
-        label: showTranslation ? '隐藏歌词翻译' : '显示歌词翻译',
-        leading: const Icon(Icons.translate_rounded, size: 18),
-        section: const prism.PopupMenuSection(),
-        executeImmediately: true,
-        onPressed: onToggleTranslation,
-      ),
     prism.PopupMenuItem(
       label: '定时关闭',
       subtitle: sleepRemaining == null
           ? null
           : '剩余 ${formatSleepTimerRemaining(sleepRemaining)}',
       glyph: prism_glyphs.AppGlyphs.clock,
-      section: showTranslation == null ? const prism.PopupMenuSection() : null,
+      section: hasOnlineActions ? const prism.PopupMenuSection() : null,
       executeImmediately: true,
       onPressed: () => unawaited(showPlayerSleepTimerSheet(context, ref)),
     ),
@@ -454,22 +419,6 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
         onPressed: () => unawaited(
           showPlayerCoverActionsSheet(context, ref, track: track, wide: true),
         ),
-      ),
-    if (!inFullPlayer && onOpenPlayer != null)
-      prism.PopupMenuItem(
-        label: '展开全屏播放页',
-        leading: const Icon(Icons.open_in_full_rounded, size: 18),
-        section: const prism.PopupMenuSection(),
-        executeImmediately: true,
-        onPressed: onOpenPlayer,
-      ),
-    if (inFullPlayer && onDismissPlayer != null)
-      prism.PopupMenuItem(
-        label: '收起播放页',
-        leading: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-        section: const prism.PopupMenuSection(),
-        executeImmediately: true,
-        onPressed: onDismissPlayer,
       ),
   ];
 }

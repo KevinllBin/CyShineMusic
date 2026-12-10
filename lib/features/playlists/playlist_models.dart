@@ -6,6 +6,7 @@ import '../../core/services/local_audio_source.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
+import '../../core/sdk/leaderboard_catalog.dart';
 import '../downloads/download_history_store.dart';
 
 @immutable
@@ -264,6 +265,16 @@ class LocalPlaylist {
   }
 
   bool get isOnlineImport => onlinePlaylistId != null && onlineSource != null;
+
+  bool get isOnlineLeaderboard {
+    final id = onlinePlaylistId;
+    final source = onlineSource;
+    if (id == null || source == null) return false;
+    if (id.startsWith('leaderboard:') || id.startsWith('chart:')) return true;
+    return leaderboardCatalogFor(
+      source,
+    ).any((board) => board.boardId == id || board.id == id);
+  }
 
   LocalPlaylist copyWith({
     String? name,
