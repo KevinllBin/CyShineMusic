@@ -15,6 +15,9 @@ import '../../theme/app_motion.dart';
 import '../player/player_controller.dart';
 import '../player/player_page.dart';
 import '../player/widgets/player_control_color.dart';
+import '../playlists/lx_playlist_import.dart';
+import '../playlists/online_playlist_updater.dart';
+import '../playlists/playlist_cover_resolver.dart';
 import '../playlists/playlist_models.dart';
 import '../playlists/playlist_name_dialog.dart';
 import '../playlists/playlist_store.dart';
@@ -63,6 +66,9 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   bool _canExpandSidebar = true;
   bool _playerLayerMounted = false;
   bool _refreshingLibrary = false;
+  bool _importingLx = false;
+  String? _lxImportProgress;
+  final Set<String> _updatingPlaylistIds = <String>{};
   double? _backdropOpacity;
   int _backdropRevision = 0;
   bool? _lastBackdropEnabled;
@@ -229,6 +235,117 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     navigateShellTo(context, widget.location, path);
   }
 
+  Future<void> _createPlaylist() async {
+    final name = await showPlaylistNameDialog(
+      context,
+      title: '新建歌单',
+      actionLabel: '创建',
+    );
+    if (name == null || !mounted) return;
+    try {
+      final playlist = await ref
+          .read(localPlaylistsProvider.notifier)
+          .create(name);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        '歌单“${playlist.name}”已创建',
+        type: AppToastType.success,
+      );
+      _navigateTo('/playlists/${playlist.id}');
+    } on PlaylistStoreException catch (error) {
+      if (mounted) {
+        showAppToast(context, error.message, type: AppToastType.warning);
+      }
+    }
+  }
+
+  Future<void> _importLxPlaylist() async {
+    if (_importingLx) return;
+    setState(() => _importingLx = true);
+    try {
+      final picked = await ref.read(lxPlaylistFilePickerProvider)();
+      if (picked == null || !mounted) return;
+
+      final document = parseLxPlaylistFile(picked.bytes, fileName: picked.name);
+      final coverResolution = await resolveLxPlaylistCovers(
+        document.playlists,
+        ref.read(playlistCoverResolverProvider),
+        onProgress: (completed, total) {
+          if (!mounted) return;
+          setState(() => _lxImportProgress = '封面 $completed/$total');
+        },
+      );
+      if (!mounted) return;
+      final imported = await ref
+          .read(localPlaylistsProvider.notifier)
+          .importLxPlaylists(coverResolution.playlists);
+      if (!mounted) return;
+
+      final trackCount = imported.fold<int>(
+        0,
+        (total, playlist) => total + playlist.tracks.length,
+      );
+      showAppToast(
+        context,
+        formatLxPlaylistImportMessage(
+          importedNames: [for (final playlist in imported) playlist.name],
+          trackCount: trackCount,
+          resolvedCoverCount: coverResolution.resolvedCount,
+          skippedPlaylistCount: document.skippedPlaylistCount,
+          skippedTrackCount: document.skippedTrackCount,
+        ),
+        type: AppToastType.success,
+      );
+      if (imported.length == 1) {
+        _navigateTo('/playlists/${imported.single.id}');
+      }
+    } on LxPlaylistImportException catch (error) {
+      if (mounted) {
+        showAppToast(context, error.message, type: AppToastType.warning);
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppToast(context, '读取洛雪歌单文件失败', type: AppToastType.error);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _importingLx = false;
+          _lxImportProgress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _updatePlaylist(LocalPlaylist playlist) async {
+    if (_updatingPlaylistIds.contains(playlist.id)) return;
+    final isLeaderboard = playlist.isOnlineLeaderboard;
+    setState(() => _updatingPlaylistIds.add(playlist.id));
+    try {
+      final result = await ref
+          .read(onlinePlaylistUpdaterProvider)
+          .update(
+            playlist: playlist,
+            store: ref.read(localPlaylistsProvider.notifier),
+          );
+      if (!mounted) return;
+      showAppToast(
+        context,
+        onlinePlaylistUpdateMessage(result, isLeaderboard: isLeaderboard),
+        type: AppToastType.success,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final label = isLeaderboard ? '榜单' : '歌单';
+      showAppToast(context, '更新$label失败：$error', type: AppToastType.error);
+    } finally {
+      if (mounted) {
+        setState(() => _updatingPlaylistIds.remove(playlist.id));
+      }
+    }
+  }
+
   Future<void> _renamePlaylist(LocalPlaylist playlist) async {
     final name = await showPlaylistNameDialog(
       context,
@@ -276,10 +393,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final playlistPath = '/playlists/${playlist.id}';
     if (_playerReturnLocation == playlistPath ||
         _playerReturnLocation.startsWith('$playlistPath?')) {
-      _playerReturnLocation = '/playlists';
+      _playerReturnLocation = '/songs';
     }
     if (widget.location == playlistPath) {
-      _navigateTo('/playlists');
+      _navigateTo('/songs');
     }
     showAppToast(context, '歌单已删除', type: AppToastType.success);
   }
@@ -520,6 +637,19 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                         )
                                       : null,
                                   onNavigate: _navigateTo,
+                                  onCreatePlaylist: () =>
+                                      unawaited(_createPlaylist()),
+                                  onImportOnlinePlaylist: () =>
+                                      _navigateTo('/playlists/import'),
+                                  onImportLxPlaylist: _importingLx
+                                      ? null
+                                      : () => unawaited(_importLxPlaylist()),
+                                  lxImportLabel: _importingLx
+                                      ? _lxImportProgress ?? '正在导入'
+                                      : '洛雪导入',
+                                  onUpdatePlaylist: (playlist) =>
+                                      unawaited(_updatePlaylist(playlist)),
+                                  updatingPlaylistIds: _updatingPlaylistIds,
                                   onRenamePlaylist: (playlist) =>
                                       unawaited(_renamePlaylist(playlist)),
                                   onDeletePlaylist: (playlist) =>
@@ -617,7 +747,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                         Positioned(
                           left: 24,
                           right: 24,
-                          bottom: 20,
+                          bottom: 24,
                           child: Center(
                             child: DesktopFloatingPlayerCapsule(
                               key: _desktopCapsuleKey,

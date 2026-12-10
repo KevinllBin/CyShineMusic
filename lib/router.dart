@@ -267,6 +267,7 @@ GoRouter createAppRouter({
                   ),
                   GoRoute(
                     path: '/playlists',
+                    redirect: (_, _) => _isDesktopTarget ? '/songs' : null,
                     pageBuilder: (context, state) => NoTransitionPage(
                       child: _shellPageContent(
                         state,
@@ -562,6 +563,7 @@ String _playerReturnLocationFromExtra(Object? extra) {
 }
 
 String _playlistBackLocationFromUri(Uri uri) {
+  if (_isDesktopTarget) return '/songs';
   if (uri.path == '/playlists/import') return '/playlists';
   if (uri.path.startsWith('/playlists/') &&
       uri.queryParameters['from'] == 'manage') {

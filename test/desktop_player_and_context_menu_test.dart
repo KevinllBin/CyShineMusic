@@ -256,17 +256,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('desktop-volume-popover')), findsNothing);
 
-      // Right-clicking capsule opens PrismUI context menu.
+      // Right-clicking capsule opens streamlined PrismUI context menu.
       await tester.tapAt(
         tester.getCenter(find.text('Numb')),
         buttons: kSecondaryMouseButton,
       );
       await tester.pumpAndSettle();
       expect(find.byType(prism.PopupMenu), findsOneWidget);
-      expect(find.text('播放队列'), findsOneWidget);
-      await tester.tap(find.text('播放队列'));
+      expect(find.text('切换音质'), findsOneWidget);
+      expect(find.text('添加到歌单'), findsOneWidget);
+      expect(find.text('下载歌曲'), findsOneWidget);
+      expect(find.text('定时关闭'), findsOneWidget);
+      expect(find.text('歌曲选项与外观'), findsOneWidget);
+      expect(find.text('继续播放'), findsNothing);
+      expect(find.text('上一首'), findsNothing);
+      expect(find.text('下一首'), findsNothing);
+      expect(find.text('播放模式'), findsNothing);
+      expect(find.text('播放队列'), findsNothing);
+      expect(find.text('展开全屏播放页'), findsNothing);
+      await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
-      expect(queueToggled, 1);
+      expect(queueToggled, 0);
       expect(tester.takeException(), isNull);
     },
   );
@@ -381,14 +391,168 @@ void main() {
       await tester.pumpAndSettle();
       expect(queueToggled, 1);
 
-      // Right-click the player capsule -> opens PrismUI context menu.
+      // Right-click the player capsule -> opens streamlined PrismUI context menu.
       await tester.tapAt(
         capsuleRect.center,
         buttons: kSecondaryMouseButton,
       );
       await tester.pumpAndSettle();
       expect(find.byType(prism.PopupMenu), findsOneWidget);
-      expect(find.text('收起播放页'), findsOneWidget);
+      expect(find.text('切换音质'), findsOneWidget);
+      expect(find.text('添加到歌单'), findsOneWidget);
+      expect(find.text('下载歌曲'), findsOneWidget);
+      expect(find.text('定时关闭'), findsOneWidget);
+      expect(find.text('歌曲选项与外观'), findsOneWidget);
+      expect(find.text('收起播放页'), findsNothing);
+      expect(find.text('隐藏歌词翻译'), findsNothing);
+      expect(find.text('播放队列'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'DesktopFloatingPlayerCapsule positions volume, queue, and compact more menu consistently above the capsule',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final queue = [
+        for (var i = 0; i < 40; i++)
+          DownloadHistoryEntry(
+            id: 'queue-$i',
+            musicId: 'queue-$i',
+            name: 'Track $i',
+            singer: 'Artist $i',
+            albumName: 'Album $i',
+            sourceCode: 'tx',
+            qualityCode: 'flac',
+            status: DownloadHistoryStatus.completed,
+            createdAt: DateTime.utc(2026, 12, 9),
+          ),
+      ];
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          playerControllerProvider.overrideWith(
+            (ref) => _FakePlayerController(
+              ref,
+              _sampleState().copyWith(queue: queue, queueIndex: 1),
+            ),
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: DesktopFloatingPlayerCapsule(
+                    onOpenPlayer: () {},
+                    onDismissPlayer: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final capsuleRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-floating-player-capsule')),
+      );
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+      await gesture.moveTo(capsuleRect.center);
+      await tester.pumpAndSettle();
+
+      // 1. Volume popover sits cleanly above the capsule.
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-volume')));
+      await tester.pumpAndSettle();
+      final volumeRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-volume-popover')),
+      );
+      expect(volumeRect.bottom, lessThanOrEqualTo(capsuleRect.top - 7.5));
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // 2. Playback queue popup sits above the capsule aligned with volume.
+      await gesture.moveTo(capsuleRect.center);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-queue')));
+      await tester.pumpAndSettle();
+      final queueRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-queue-popup')),
+      );
+      expect(queueRect.bottom, lessThanOrEqualTo(capsuleRect.top - 7.5));
+      expect(queueRect.bottom, closeTo(volumeRect.bottom, 0.5));
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // 3. More (`...`) menu sits above the capsule aligned with volume and
+      //    only exposes sleep timer + song options & appearance.
+      await gesture.moveTo(capsuleRect.center);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-more')));
+      await tester.pumpAndSettle();
+      final moreMenuFinder = find.byType(prism.PopupMenu);
+      expect(moreMenuFinder, findsOneWidget);
+      final moreMenuRect = tester.getRect(moreMenuFinder);
+      expect(moreMenuRect.bottom, lessThanOrEqualTo(capsuleRect.top - 7.5));
+      expect(moreMenuRect.bottom, closeTo(volumeRect.bottom, 0.5));
+      expect(find.text('定时关闭'), findsOneWidget);
+      expect(find.text('歌曲选项与外观'), findsOneWidget);
+      expect(find.text('继续播放'), findsNothing);
+      expect(find.text('暂停播放'), findsNothing);
+      expect(find.text('上一首'), findsNothing);
+      expect(find.text('下一首'), findsNothing);
+      expect(find.text('播放模式'), findsNothing);
+      expect(find.text('播放队列'), findsNothing);
+      expect(find.text('切换音质'), findsNothing);
+      expect(find.text('添加到歌单'), findsNothing);
+      expect(find.text('下载歌曲'), findsNothing);
+      expect(find.text('展开全屏播放页'), findsNothing);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // 4. On a shorter desktop window, the tall queue popup shrinks to fit
+      //    above the capsule instead of falling back on top of it.
+      tester.view.physicalSize = const Size(1000, 560);
+      await tester.pumpAndSettle();
+      final shortCapsuleRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-floating-player-capsule')),
+      );
+      await gesture.moveTo(shortCapsuleRect.center);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-queue')));
+      await tester.pumpAndSettle();
+      final shortQueueRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-queue-popup')),
+      );
+      expect(shortQueueRect.top, greaterThanOrEqualTo(15.5));
+      expect(
+        shortQueueRect.bottom,
+        lessThanOrEqualTo(shortCapsuleRect.top - 7.5),
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -419,7 +583,28 @@ PlayerState _sampleState() => const PlayerState(
 );
 
 class _FakePlayerController extends PlayerController {
-  _FakePlayerController(super.ref, PlayerState initial) {
+  _FakePlayerController(super.ref, PlayerState initial, {MusicInfo? music})
+    : _music = music ?? _sampleMusic() {
     state = initial;
   }
+
+  final MusicInfo? _music;
+
+  @override
+  MusicInfo? get currentMusic => _music;
 }
+
+MusicInfo _sampleMusic() => MusicInfo.fromJson({
+  'id': 'tx_numb',
+  'name': 'Numb',
+  'singer': 'Linkin Park',
+  'source': 'tx',
+  'meta': {
+    'songId': 1,
+    'albumName': 'Meteora',
+    'qualitys': [
+      {'type': 'flac', 'size': '24.8 MB'},
+      {'type': '320k', 'size': '7.5 MB'},
+    ],
+  },
+});

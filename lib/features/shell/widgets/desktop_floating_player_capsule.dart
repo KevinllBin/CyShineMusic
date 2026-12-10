@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,25 +10,37 @@ import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/desktop_player_controls.dart';
 import '../../player/widgets/player_quality_sheet.dart';
-import '../../player/widgets/spinning_cover_art.dart';
+import 'desktop_capsule_controls.dart';
+import 'desktop_capsule_disc.dart';
+import 'desktop_capsule_progress_arc.dart';
 import 'desktop_playback_queue_popup.dart';
 
 const double _kCapsuleHeight = 64;
-const double _kCapsuleBorder = 1;
+const double _kCapsuleMaxWidth = 800;
 const double _kDiscInset = 8;
 const double _kCapsuleCoverSize = _kCapsuleHeight - _kDiscInset * 2; // 48
+// Every control owns one 48dp slot. Play sits on the capsule's centre line,
+// and the last right-hand slot is concentric with the right end cap the same
+// way the cover is with the left one.
+const double _kSlot = 48;
+const double _kInfoLeft = _kDiscInset + _kCapsuleCoverSize + 8;
+const double _kInfoLeftInPlayer = 24;
+const double _kInfoGap = 12;
 
 /// Single unified floating pill player capsule shared across BOTH the main
 /// desktop shell and the immersive full-screen desktop player.
 ///
-/// - Full stadium pill (`R = 32`) with a direct left album cover (`D = 48`),
-///   smoothly collapsing when entering the full player where the large vinyl
-///   disc is already on stage.
-/// - Minimalist at rest; smoothly reveals unified playback, queue, more menu,
-///   quality badge, and click-to-open PrismUI volume popover controls on hover.
+/// - Flat stadium card (`800 x 64`, hairline outline, no drop shadow) with a
+///   small vinyl record concentric with the left end cap and a faded mirror
+///   reflection running below it. The record steps aside in the full player,
+///   where the large vinyl disc is already on stage.
+/// - Controls sit on a strict 48dp grid: transport centred on the capsule,
+///   more / quality / volume closing on the right end cap.
+/// - Minimalist at rest; controls fade in on hover.
+/// - Clicking the capsule opens the full player, and clicking it again there
+///   returns. Right-clicking anywhere opens a PrismUI [prism.ContextMenuArea].
 /// - Top-edge progress scrubber with a glowing pointer dot and floating time
 ///   tooltip (`00:25`) on hover or drag.
-/// - Right-clicking anywhere opens a PrismUI [prism.ContextMenuArea].
 class DesktopFloatingPlayerCapsule extends ConsumerStatefulWidget {
   const DesktopFloatingPlayerCapsule({
     super.key,
@@ -52,6 +65,7 @@ class DesktopFloatingPlayerCapsule extends ConsumerStatefulWidget {
 
 class DesktopFloatingPlayerCapsuleState
     extends ConsumerState<DesktopFloatingPlayerCapsule> {
+  final _capsuleKey = GlobalKey();
   final _moreKey = GlobalKey();
   final _queueKey = GlobalKey();
   bool _hovered = false;
@@ -67,6 +81,24 @@ class DesktopFloatingPlayerCapsuleState
     setState(() {
       _activePopupCount = math.max(0, _activePopupCount + (open ? 1 : -1));
     });
+  }
+
+  void _togglePlayer() {
+    if (widget.inFullPlayer) {
+      widget.onDismissPlayer();
+    } else {
+      widget.onOpenPlayer();
+    }
+  }
+
+  Rect? _capsuleRectIn(RenderBox navigatorBox) {
+    final capsuleBox = _capsuleKey.currentContext?.findRenderObject();
+    if (capsuleBox is! RenderBox || !capsuleBox.hasSize) return null;
+    final origin = capsuleBox.localToGlobal(
+      Offset.zero,
+      ancestor: navigatorBox,
+    );
+    return origin & capsuleBox.size;
   }
 
   void _openQueuePopup() {
@@ -90,14 +122,23 @@ class DesktopFloatingPlayerCapsuleState
         !navigatorBox.hasSize) {
       return;
     }
-    final globalPoint = box.localToGlobal(Offset(box.size.width, 0));
-    final point = navigatorBox.globalToLocal(globalPoint);
+    final buttonOrigin = box.localToGlobal(Offset.zero, ancestor: navigatorBox);
+    final buttonRect = buttonOrigin & box.size;
+    final avoidRect = _capsuleRectIn(navigatorBox) ?? buttonRect;
+    final safeTop = MediaQuery.paddingOf(context).top + 16;
+    final maxHeight = math.min(
+      DesktopPlaybackQueuePopup.defaultMaxHeight,
+      math.max(160.0, avoidRect.top - 8 - safeTop),
+    );
+    final anchorX =
+        buttonRect.center.dx - DesktopPlaybackQueuePopup.preferredWidth / 2;
     final route = prism.AnchoredPopupRoute<void>(
       barrierLabel: '关闭播放队列',
-      placement: prism.PopupPlacement.overAnchorEnd,
+      placement: prism.PopupPlacement.belowPoint,
       elevated: prism.ElevatedSurfaceTheme.isIn(context),
-      anchorOf: () => point & Size.zero,
-      builder: (_) => const DesktopPlaybackQueuePopup(),
+      anchorOf: () => Offset(anchorX, avoidRect.top - 8) & Size.zero,
+      avoid: avoidRect,
+      builder: (_) => DesktopPlaybackQueuePopup(maxHeight: maxHeight),
     );
     _queueRoute = route;
     _setPopupOpen(true);
@@ -126,38 +167,35 @@ class DesktopFloatingPlayerCapsuleState
   }
 
   List<prism.PopupMenuItem> _buildMenuItems(BuildContext menuContext) {
-    final showTranslation = ref.read(desktopPlayerShowTranslationProvider);
-    return buildDesktopPlayerMenuItems(
-      context: menuContext,
-      ref: ref,
-      inFullPlayer: widget.inFullPlayer,
-      onToggleQueue: _openQueuePopup,
-      onOpenPlayer: widget.onOpenPlayer,
-      onDismissPlayer: widget.onDismissPlayer,
-      showTranslation: widget.inFullPlayer ? showTranslation : null,
-      onToggleTranslation: widget.inFullPlayer
-          ? () {
-              final notifier = ref.read(
-                desktopPlayerShowTranslationProvider.notifier,
-              );
-              notifier.state = !notifier.state;
-            }
-          : null,
-    );
+    return buildDesktopPlayerMenuItems(context: menuContext, ref: ref);
   }
 
   void _openMoreMenu() {
     final box = _moreKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return;
-    final globalPos = box.localToGlobal(Offset(box.size.width / 2, 0));
+    final navigator = Navigator.maybeOf(context, rootNavigator: true);
+    final navigatorBox = navigator?.context.findRenderObject();
+    if (box is! RenderBox ||
+        !box.hasSize ||
+        navigator == null ||
+        navigatorBox is! RenderBox ||
+        !navigatorBox.hasSize) {
+      return;
+    }
+    final buttonOrigin = box.localToGlobal(Offset.zero, ancestor: navigatorBox);
+    final buttonRect = buttonOrigin & box.size;
+    final avoidRect = _capsuleRectIn(navigatorBox) ?? buttonRect;
+    final anchorGlobal = navigatorBox.localToGlobal(
+      Offset(buttonRect.center.dx, avoidRect.top - 8),
+    );
     _setPopupOpen(true);
     unawaited(
       prism
           .showContextMenu(
             context: context,
-            globalPosition: globalPos,
+            globalPosition: anchorGlobal,
+            avoid: avoidRect,
             useRootNavigator: true,
-            items: _buildMenuItems(context),
+            items: buildDesktopCapsuleMoreMenuItems(context: context, ref: ref),
           )
           .whenComplete(() => _setPopupOpen(false)),
     );
@@ -183,8 +221,11 @@ class DesktopFloatingPlayerCapsuleState
     }
 
     final scheme = Theme.of(context).colorScheme;
-    final darkChrome =
-        widget.inFullPlayer || scheme.brightness == Brightness.dark;
+    final shellPalette = _CapsulePalette.shell(
+      prism.Theme.of(context).colorScheme,
+    );
+    final inFullPlayer = widget.inFullPlayer;
+    final darkChrome = inFullPlayer || scheme.brightness == Brightness.dark;
     final revealed = _controlsRevealed;
     final controller = ref.read(playerControllerProvider.notifier);
     final track = vm.track;
@@ -196,47 +237,10 @@ class DesktopFloatingPlayerCapsuleState
         !vm.loading &&
         availablePlaybackQualityOptions(track).length > 1;
 
-    final Color fillColor;
-    final Color borderColor;
-    final Color fgColor;
-    final Color mutedColor;
-    final List<BoxShadow> shadows;
-    if (widget.inFullPlayer) {
-      fillColor = Colors.white.withValues(alpha: revealed ? 0.10 : 0.04);
-      borderColor = Colors.white.withValues(alpha: revealed ? 0.26 : 0.16);
-      fgColor = Colors.white;
-      mutedColor = Colors.white.withValues(alpha: 0.62);
-      shadows = const [];
-    } else if (darkChrome) {
-      fillColor = const Color(0xFF1F1F24).withValues(alpha: 0.86);
-      borderColor = Colors.white.withValues(alpha: revealed ? 0.15 : 0.09);
-      fgColor = Colors.white;
-      mutedColor = Colors.white.withValues(alpha: 0.62);
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.44),
-          blurRadius: 30,
-          offset: const Offset(0, 12),
-        ),
-      ];
-    } else {
-      fillColor = Colors.white.withValues(alpha: 0.90);
-      borderColor = Colors.black.withValues(alpha: revealed ? 0.11 : 0.07);
-      fgColor = scheme.onSurface;
-      mutedColor = scheme.onSurfaceVariant;
-      shadows = [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.10),
-          blurRadius: 28,
-          offset: const Offset(0, 10),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.04),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
-        ),
-      ];
-    }
+    Widget slot(Widget child) => SizedBox(
+      width: _kSlot,
+      child: Center(child: child),
+    );
 
     return prism.ContextMenuArea(
       key: const ValueKey('desktop-floating-capsule-context-menu'),
@@ -247,241 +251,270 @@ class DesktopFloatingPlayerCapsuleState
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final targetWidth = constraints.maxWidth.isFinite
-                ? math.min(700.0, constraints.maxWidth)
-                : 700.0;
-            return SizedBox(
-              width: targetWidth,
-              height: _kCapsuleHeight,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // A single glass surface keeps the capsule and cover visually
-                  // quiet at rest. The fallback remains available when the
-                  // app-wide glass setting is disabled.
-                  Positioned.fill(
-                    child: _DesktopCapsuleSurface(
-                      key: const ValueKey('desktop-floating-player-capsule'),
-                      transparent: widget.inFullPlayer,
-                      fillColor: fillColor,
-                      borderColor: borderColor,
-                      shadows: shadows,
-                      child: Row(
-                        children: [
-                          // Left: album cover + title/subtitle
-                          Expanded(
-                            flex: 34,
-                            child: InkWell(
-                              onTap: widget.inFullPlayer
-                                  ? null
-                                  : widget.onOpenPlayer,
-                              borderRadius: BorderRadius.circular(999),
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  left: widget.inFullPlayer
-                                      ? 24
-                                      : _kDiscInset - _kCapsuleBorder,
-                                  right: 8,
-                                ),
-                                child: Row(
-                                  children: [
-                                    AnimatedSize(
-                                      duration: AppMotion.medium,
-                                      curve: AppMotion.emphasized,
-                                      child: widget.inFullPlayer
-                                          ? const SizedBox.shrink()
-                                          : Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: 12,
-                                              ),
-                                              child: _CapsuleCover(
-                                                track: track,
-                                              ),
-                                            ),
-                                    ),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            track?.title ?? '正在加载...',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.2,
-                                              color: fgColor,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          _CapsuleSubtitle(
-                                            inFullPlayer: widget.inFullPlayer,
-                                            artist: track?.artist ?? '',
-                                            dragFraction: _dragFraction,
-                                            color: mutedColor,
-                                          ),
-                                        ],
+        // 0 in the shell, 1 over the immersive player: colours, the record and
+        // the info inset all travel with the player overlay's fade.
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: inFullPlayer ? 1 : 0),
+          duration: AppMotion.medium,
+          curve: AppMotion.emphasized,
+          builder: (context, immersion, _) {
+            final palette = _CapsulePalette.lerp(
+              shellPalette,
+              _CapsulePalette.player(revealed: revealed),
+              immersion,
+            );
+            final fg = palette.foreground;
+            final muted = palette.muted;
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth.isFinite
+                    ? math.min(_kCapsuleMaxWidth, constraints.maxWidth)
+                    : _kCapsuleMaxWidth;
+                final transportLeft = width / 2 - _kSlot * 2.5;
+                final infoLeft = lerpDouble(
+                  _kInfoLeft,
+                  _kInfoLeftInPlayer,
+                  immersion,
+                )!;
+                final infoWidth = math.max(
+                  0.0,
+                  transportLeft - _kInfoGap - infoLeft,
+                );
+                return SizedBox(
+                  key: _capsuleKey,
+                  width: width,
+                  height: _kCapsuleHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: _DesktopCapsuleSurface(
+                          key: const ValueKey(
+                            'desktop-floating-player-capsule',
+                          ),
+                          palette: palette,
+                          immersion: immersion,
+                        ),
+                      ),
+                      // Anything that is not a control toggles the player.
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _togglePlayer,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              if (immersion < 1)
+                                Positioned(
+                                  left: _kDiscInset,
+                                  top: _kDiscInset,
+                                  child: Opacity(
+                                    opacity: 1 - immersion,
+                                    child: Transform.scale(
+                                      scale: 1 - 0.2 * immersion,
+                                      child: DesktopCapsuleDisc(
+                                        key: const ValueKey(
+                                          'desktop-capsule-concentric-disc',
+                                        ),
+                                        track: track,
+                                        size: _kCapsuleCoverSize,
                                       ),
+                                    ),
+                                  ),
+                                ),
+                              Positioned(
+                                left: infoLeft,
+                                top: 0,
+                                bottom: 0,
+                                width: infoWidth,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      track?.title ?? '正在加载...',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        height: 1.2,
+                                        color: fg,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    _CapsuleSubtitle(
+                                      inFullPlayer: inFullPlayer,
+                                      artist: track?.artist ?? '',
+                                      dragFraction: _dragFraction,
+                                      color: muted,
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                          // Center & Right: Unified hover-reveal controls
-                          Expanded(
-                            flex: 66,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 16),
-                              child: AnimatedOpacity(
-                                opacity: revealed ? 1 : 0,
-                                duration: AppMotion.short,
-                                curve: AppMotion.emphasized,
-                                child: IgnorePointer(
-                                  ignoring: !revealed,
+                              Positioned(
+                                left: transportLeft,
+                                top: 0,
+                                bottom: 0,
+                                width: _kSlot * 5,
+                                child: _CapsuleReveal(
+                                  revealed: revealed,
                                   child: Row(
                                     children: [
-                                      Expanded(
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            _UnifiedIconButton(
-                                              tooltip: vm.playbackMode.label,
-                                              icon: desktopPlaybackModeIcon(
-                                                vm.playbackMode,
-                                              ),
-                                              color: fgColor,
-                                              size: 17,
-                                              onPressed: track == null
-                                                  ? null
-                                                  : controller
-                                                        .cyclePlaybackMode,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            _UnifiedIconButton(
-                                              tooltip: '上一首 (Ctrl+←)',
-                                              icon: Icons.skip_previous_rounded,
-                                              color: fgColor,
-                                              size: 20,
-                                              onPressed: canControl
-                                                  ? () => unawaited(
-                                                      controller.playPrevious(),
-                                                    )
-                                                  : null,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            _UnifiedPlayButton(
-                                              playing: vm.playing,
-                                              loading:
-                                                  vm.loading || vm.buffering,
-                                              ended: vm.ended,
-                                              color: fgColor,
-                                              onPressed: canControl
-                                                  ? () => unawaited(
-                                                      vm.ended
-                                                          ? controller.replay()
-                                                          : controller.toggle(),
-                                                    )
-                                                  : null,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            _UnifiedIconButton(
-                                              tooltip: '下一首 (Ctrl+→)',
-                                              icon: Icons.skip_next_rounded,
-                                              color: fgColor,
-                                              size: 20,
-                                              onPressed: canControl
-                                                  ? () => unawaited(
-                                                      controller.playNext(),
-                                                    )
-                                                  : null,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            KeyedSubtree(
-                                              key: _queueKey,
-                                              child: _UnifiedIconButton(
-                                                key: const ValueKey(
-                                                  'desktop-capsule-queue',
-                                                ),
-                                                tooltip: '播放队列 (Ctrl+L)',
-                                                icon: Icons.queue_music_rounded,
-                                                color: fgColor,
-                                                size: 18,
-                                                onPressed: _openQueuePopup,
-                                              ),
-                                            ),
-                                          ],
+                                      slot(
+                                        DesktopCapsuleIconButton(
+                                          tooltip: vm.playbackMode.label,
+                                          icon: desktopPlaybackModeIcon(
+                                            vm.playbackMode,
+                                          ),
+                                          color: fg,
+                                          onPressed: track == null
+                                              ? null
+                                              : controller.cyclePlaybackMode,
                                         ),
                                       ),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          _UnifiedIconButton(
-                                            key: _moreKey,
-                                            tooltip: '更多操作（或右键胶囊）',
-                                            icon: Icons.more_horiz_rounded,
-                                            color: fgColor,
-                                            size: 19,
-                                            onPressed: _openMoreMenu,
-                                          ),
-                                          if (qualityBadge.isNotEmpty) ...[
-                                            const SizedBox(width: 4),
-                                            _UnifiedQualityButton(
-                                              label: qualityBadge,
-                                              color: fgColor,
-                                              enabled: canSwitchQuality,
-                                              onPressed: canSwitchQuality
-                                                  ? () => unawaited(
-                                                      showPlaybackQualitySheet(
-                                                        context,
-                                                        ref,
-                                                        track: track,
-                                                      ),
-                                                    )
-                                                  : null,
-                                            ),
-                                          ],
-                                          const SizedBox(width: 4),
-                                          DesktopVolumeButton(
+                                      slot(
+                                        DesktopCapsuleIconButton(
+                                          tooltip: '上一首 (Ctrl+←)',
+                                          glyph: DesktopTransportGlyph.previous,
+                                          color: fg,
+                                          onPressed: canControl
+                                              ? () => unawaited(
+                                                  controller.playPrevious(),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                      slot(
+                                        DesktopCapsulePlayButton(
+                                          playing: vm.playing,
+                                          loading: vm.loading || vm.buffering,
+                                          ended: vm.ended,
+                                          color: fg,
+                                          onPressed: canControl
+                                              ? () => unawaited(
+                                                  vm.ended
+                                                      ? controller.replay()
+                                                      : controller.toggle(),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                      slot(
+                                        DesktopCapsuleIconButton(
+                                          tooltip: '下一首 (Ctrl+→)',
+                                          glyph: DesktopTransportGlyph.next,
+                                          color: fg,
+                                          onPressed: canControl
+                                              ? () => unawaited(
+                                                  controller.playNext(),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                      slot(
+                                        KeyedSubtree(
+                                          key: _queueKey,
+                                          child: DesktopCapsuleIconButton(
                                             key: const ValueKey(
-                                              'desktop-capsule-volume',
+                                              'desktop-capsule-queue',
                                             ),
-                                            foregroundColor: fgColor,
-                                            showPercentageBelow: true,
-                                            onOpenChanged: _setPopupOpen,
+                                            tooltip: '播放队列 (Ctrl+L)',
+                                            icon: Icons
+                                                .format_list_bulleted_rounded,
+                                            color: fg,
+                                            size: 22,
+                                            onPressed: _openQueuePopup,
                                           ),
-                                        ],
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                               ),
-                            ),
+                              Positioned(
+                                right: _kDiscInset,
+                                top: 0,
+                                bottom: 0,
+                                width: _kSlot * 3,
+                                child: _CapsuleReveal(
+                                  revealed: revealed,
+                                  child: Row(
+                                    children: [
+                                      slot(
+                                        KeyedSubtree(
+                                          key: _moreKey,
+                                          child: DesktopCapsuleIconButton(
+                                            key: const ValueKey(
+                                              'desktop-capsule-more',
+                                            ),
+                                            tooltip: '更多操作',
+                                            icon: Icons.more_horiz_rounded,
+                                            color: fg,
+                                            size: 24,
+                                            onPressed: _openMoreMenu,
+                                          ),
+                                        ),
+                                      ),
+                                      slot(
+                                        qualityBadge.isEmpty
+                                            ? const SizedBox.shrink()
+                                            : DesktopCapsuleLabeledButton(
+                                                tooltip: canSwitchQuality
+                                                    ? '音质：$qualityBadge · 点击切换'
+                                                    : '当前音质：$qualityBadge',
+                                                icon: Icons.graphic_eq_rounded,
+                                                label: qualityBadge,
+                                                color: fg,
+                                                labelColor: muted,
+                                                enabled: canSwitchQuality,
+                                                onPressed: canSwitchQuality
+                                                    ? () => unawaited(
+                                                        showPlaybackQualitySheet(
+                                                          context,
+                                                          ref,
+                                                          track: track,
+                                                        ),
+                                                      )
+                                                    : null,
+                                              ),
+                                      ),
+                                      slot(
+                                        DesktopVolumeButton(
+                                          key: const ValueKey(
+                                            'desktop-capsule-volume',
+                                          ),
+                                          foregroundColor: fg,
+                                          labelColor: muted,
+                                          showPercentageBelow: true,
+                                          onOpenChanged: _setPopupOpen,
+                                          avoidRectOf: _capsuleRectIn,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                      // Progress follows the capsule's upper outline from the
+                      // left arc centre to the right arc centre.
+                      Positioned.fill(
+                        child: DesktopCapsuleArcScrubber(
+                          darkChrome: darkChrome,
+                          capsuleHovered: revealed,
+                          dragFraction: _dragFraction,
+                          onDragChanged: (v) =>
+                              setState(() => _dragFraction = v),
+                          onSeek: _seekToFraction,
+                        ),
+                      ),
+                    ],
                   ),
-                  // Progress follows the capsule's upper outline from the
-                  // left arc centre to the right arc centre.
-                  Positioned.fill(
-                    child: _CapsuleArcScrubber(
-                      darkChrome: darkChrome,
-                      capsuleHovered: revealed,
-                      dragFraction: _dragFraction,
-                      onDragChanged: (v) => setState(() => _dragFraction = v),
-                      onSeek: _seekToFraction,
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             );
           },
         ),
@@ -490,44 +523,89 @@ class DesktopFloatingPlayerCapsuleState
   }
 }
 
+@immutable
+class _CapsulePalette {
+  const _CapsulePalette({
+    required this.fill,
+    required this.border,
+    required this.foreground,
+    required this.muted,
+  });
+
+  /// A raised card on the page canvas, outlined by a hairline instead of a
+  /// shadow so it stays crisp over the window backdrop.
+  factory _CapsulePalette.shell(prism.ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    return _CapsulePalette(
+      fill: prism.SurfaceLevel.floatingOf(scheme).colorOf(scheme),
+      border: dark
+          ? Colors.white.withValues(alpha: 0.10)
+          : Colors.black.withValues(alpha: 0.12),
+      foreground: scheme.onSurface,
+      muted: scheme.onSurface.withValues(alpha: dark ? 0.56 : 0.5),
+    );
+  }
+
+  factory _CapsulePalette.player({required bool revealed}) => _CapsulePalette(
+    fill: Colors.white.withValues(alpha: revealed ? 0.10 : 0.04),
+    border: Colors.white.withValues(alpha: revealed ? 0.26 : 0.16),
+    foreground: Colors.white,
+    muted: Colors.white.withValues(alpha: 0.62),
+  );
+
+  final Color fill;
+  final Color border;
+  final Color foreground;
+  final Color muted;
+
+  static _CapsulePalette lerp(_CapsulePalette a, _CapsulePalette b, double t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    return _CapsulePalette(
+      fill: Color.lerp(a.fill, b.fill, t)!,
+      border: Color.lerp(a.border, b.border, t)!,
+      foreground: Color.lerp(a.foreground, b.foreground, t)!,
+      muted: Color.lerp(a.muted, b.muted, t)!,
+    );
+  }
+}
+
 class _DesktopCapsuleSurface extends StatelessWidget {
   const _DesktopCapsuleSurface({
     super.key,
-    required this.transparent,
-    required this.fillColor,
-    required this.borderColor,
-    required this.shadows,
-    required this.child,
+    required this.palette,
+    required this.immersion,
   });
 
-  final Color fillColor;
-  final Color borderColor;
-  final bool transparent;
-  final List<BoxShadow> shadows;
-  final Widget child;
+  final _CapsulePalette palette;
+  final double immersion;
 
   @override
   Widget build(BuildContext context) {
-    final glassEnabled = prism.LiquidGlassScope.of(context);
-    if (glassEnabled) {
-      return prism.LiquidGlass(
-        style: transparent
-            ? _transparentGlassStyle
-            : prism.LiquidGlassStyle.pill(prism.Theme.of(context).colorScheme),
-        shadows: shadows,
-        child: child,
-      );
-    }
-    return AnimatedContainer(
-      duration: AppMotion.medium,
-      curve: AppMotion.emphasized,
+    final card = DecoratedBox(
       decoration: BoxDecoration(
-        color: fillColor,
+        color: palette.fill,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: borderColor),
-        boxShadow: shadows,
+        border: Border.all(color: palette.border),
       ),
-      child: child,
+    );
+    if (immersion <= 0 || !prism.LiquidGlassScope.of(context)) return card;
+    // Over the immersive player the lens takes over from the flat card as the
+    // artwork wash rises behind it.
+    final lens = prism.LiquidGlass(
+      style: prism.LiquidGlassStyle.lerp(
+        _clearGlassStyle,
+        _transparentGlassStyle,
+        immersion,
+      ),
+    );
+    if (immersion >= 1) return lens;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(opacity: 1 - immersion, child: card),
+        lens,
+      ],
     );
   }
 }
@@ -557,52 +635,38 @@ const _transparentGlassStyle = prism.LiquidGlassStyle(
   hairlineSide: 0.58,
 );
 
-/// The cover sits directly in the capsule so it reads as artwork without a
-/// second dark shell around it.
-class _CapsuleCover extends StatelessWidget {
-  const _CapsuleCover({required this.track});
+// Starting point of the lens while the player fades in: no tint, no edge.
+const _clearGlassStyle = prism.LiquidGlassStyle(
+  tint: Colors.transparent,
+  contrast: 0,
+  blur: 0,
+  refraction: 0,
+  bevel: 0,
+  saturation: 1,
+  rim: 0,
+  rimWidth: 1.1,
+  hairline: 0,
+  hairlineSide: 0,
+);
 
-  final PlayerTrack? track;
+class _CapsuleReveal extends StatelessWidget {
+  const _CapsuleReveal({required this.revealed, required this.child});
+
+  final bool revealed;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final current = track;
-    return Container(
-      key: const ValueKey('desktop-capsule-concentric-disc'),
-      width: _kCapsuleCoverSize,
-      height: _kCapsuleCoverSize,
-      alignment: Alignment.center,
-      child: current == null
-          ? Container(
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.music_note_rounded,
-                size: 18,
-                color: Colors.white70,
-              ),
-            )
-          : SpinningCoverArt(
-              track: current,
-              size: _kCapsuleCoverSize,
-              placeholder: Container(
-                color: Colors.white.withValues(alpha: 0.10),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.music_note_rounded,
-                  size: 18,
-                  color: Colors.white70,
-                ),
-              ),
-            ),
+    return AnimatedOpacity(
+      opacity: revealed ? 1 : 0,
+      duration: AppMotion.short,
+      curve: AppMotion.emphasized,
+      child: IgnorePointer(ignoring: !revealed, child: child),
     );
   }
 }
 
-class _CapsuleSubtitle extends ConsumerWidget {
+class _CapsuleSubtitle extends StatelessWidget {
   const _CapsuleSubtitle({
     required this.inFullPlayer,
     required this.artist,
@@ -616,15 +680,46 @@ class _CapsuleSubtitle extends ConsumerWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final Widget child;
     if (!inFullPlayer && artist.trim().isNotEmpty && dragFraction == null) {
-      return Text(
+      child = Text(
         artist,
+        key: const ValueKey('artist'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, height: 1.15, color: color),
+        style: TextStyle(fontSize: 12, height: 1.2, color: color),
+      );
+    } else {
+      child = _CapsuleTime(
+        key: const ValueKey('time'),
+        dragFraction: dragFraction,
+        color: color,
       );
     }
+    return AnimatedSwitcher(
+      duration: AppMotion.short,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.centerLeft,
+        children: [...previous, ?current],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _CapsuleTime extends ConsumerWidget {
+  const _CapsuleTime({
+    super.key,
+    required this.dragFraction,
+    required this.color,
+  });
+
+  final double? dragFraction;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final position = ref.watch(
       playerControllerProvider.select((s) => s.position),
     );
@@ -640,407 +735,10 @@ class _CapsuleSubtitle extends ConsumerWidget {
       '${formatDesktopPlayerTime(shown)} / ${formatDesktopPlayerTime(duration)}',
       maxLines: 1,
       style: TextStyle(
-        fontSize: 11.5,
-        height: 1.15,
+        fontSize: 12,
+        height: 1.2,
         color: color,
         fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-  }
-}
-
-class _CapsuleArcScrubber extends ConsumerStatefulWidget {
-  const _CapsuleArcScrubber({
-    required this.darkChrome,
-    required this.capsuleHovered,
-    required this.dragFraction,
-    required this.onDragChanged,
-    required this.onSeek,
-  });
-
-  final bool darkChrome;
-  final bool capsuleHovered;
-  final double? dragFraction;
-  final ValueChanged<double?> onDragChanged;
-  final void Function(double fraction, Duration duration) onSeek;
-
-  @override
-  ConsumerState<_CapsuleArcScrubber> createState() =>
-      _CapsuleArcScrubberState();
-}
-
-class _CapsuleArcScrubberState extends ConsumerState<_CapsuleArcScrubber> {
-  double? _hoverFraction;
-
-  @override
-  Widget build(BuildContext context) {
-    final position = ref.watch(
-      playerControllerProvider.select((s) => s.position),
-    );
-    final duration = ref.watch(
-      playerControllerProvider.select((s) => s.duration),
-    );
-    final scheme = Theme.of(context).colorScheme;
-    final liveFraction = duration.inMilliseconds > 0
-        ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-        : 0.0;
-    final progressFraction = widget.dragFraction ?? liveFraction;
-    final pointerFraction = widget.dragFraction ?? _hoverFraction;
-    final showPointer = pointerFraction != null && duration > Duration.zero;
-    final fillColor = widget.darkChrome
-        ? Colors.white.withValues(alpha: showPointer ? 0.86 : 0.45)
-        : scheme.primary.withValues(alpha: showPointer ? 0.92 : 0.65);
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = constraints.maxHeight;
-        double fractionForDx(double dx) =>
-            width > 0 ? (dx / width).clamp(0.0, 1.0) : 0.0;
-        final pointerPoint = showPointer
-            ? _capsuleArcPoint(pointerFraction, width, height)
-            : Offset.zero;
-        final tooltipTime = showPointer
-            ? formatDesktopPlayerTime(
-                Duration(
-                  milliseconds: (duration.inMilliseconds * pointerFraction)
-                      .round(),
-                ),
-              )
-            : '';
-
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IgnorePointer(
-              child: CustomPaint(
-                size: Size(width, height),
-                painter: _CapsuleArcPainter(
-                  progress: progressFraction,
-                  darkChrome: widget.darkChrome,
-                  hovered: widget.capsuleHovered || showPointer,
-                  fillColor: fillColor,
-                  trackColor: widget.darkChrome
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : scheme.outlineVariant.withValues(alpha: 0.32),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: -8,
-              height: 22,
-              child: MouseRegion(
-                cursor: duration > Duration.zero
-                    ? SystemMouseCursors.click
-                    : SystemMouseCursors.basic,
-                onHover: (e) => setState(
-                  () => _hoverFraction = fractionForDx(e.localPosition.dx),
-                ),
-                onExit: (_) => setState(() => _hoverFraction = null),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTapDown: (d) => widget.onSeek(
-                    fractionForDx(d.localPosition.dx),
-                    duration,
-                  ),
-                  onHorizontalDragStart: (d) =>
-                      widget.onDragChanged(fractionForDx(d.localPosition.dx)),
-                  onHorizontalDragUpdate: (d) =>
-                      widget.onDragChanged(fractionForDx(d.localPosition.dx)),
-                  onHorizontalDragEnd: (_) {
-                    final target = widget.dragFraction;
-                    widget.onDragChanged(null);
-                    if (target != null) widget.onSeek(target, duration);
-                  },
-                  onHorizontalDragCancel: () => widget.onDragChanged(null),
-                ),
-              ),
-            ),
-            if (showPointer) ...[
-              Positioned(
-                left: pointerPoint.dx - 3.5,
-                top: pointerPoint.dy - 3.5,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: widget.darkChrome ? Colors.white : scheme.primary,
-                      boxShadow: [
-                        BoxShadow(
-                          color:
-                              (widget.darkChrome
-                                      ? Colors.white
-                                      : scheme.primary)
-                                  .withValues(alpha: 0.65),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: (pointerPoint.dx - 24).clamp(
-                  0.0,
-                  math.max(0.0, width - 48),
-                ),
-                top: pointerPoint.dy - 30,
-                child: IgnorePointer(
-                  child: Container(
-                    key: const ValueKey('desktop-capsule-seek-tooltip'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12),
-                      ),
-                    ),
-                    child: Text(
-                      tooltipTime,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        height: 1.15,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
-Path _capsuleArcPath(Size size) {
-  const inset = 0.75;
-  final radius = (size.height / 2) - inset;
-  final rightCenterX = math.max(radius + inset, size.width - radius - inset);
-  return Path()
-    ..addArc(
-      Rect.fromCircle(
-        center: Offset(radius + inset, size.height / 2),
-        radius: radius,
-      ),
-      math.pi,
-      math.pi / 2,
-    )
-    ..lineTo(rightCenterX, inset)
-    ..arcTo(
-      Rect.fromCircle(
-        center: Offset(rightCenterX, size.height / 2),
-        radius: radius,
-      ),
-      -math.pi / 2,
-      math.pi / 2,
-      false,
-    );
-}
-
-Offset _capsuleArcPoint(double fraction, double width, double height) {
-  final path = _capsuleArcPath(Size(width, height));
-  final metric = path.computeMetrics().first;
-  return metric
-          .getTangentForOffset(metric.length * fraction.clamp(0.0, 1.0))
-          ?.position ??
-      Offset.zero;
-}
-
-class _CapsuleArcPainter extends CustomPainter {
-  const _CapsuleArcPainter({
-    required this.progress,
-    required this.darkChrome,
-    required this.hovered,
-    required this.fillColor,
-    required this.trackColor,
-  });
-
-  final double progress;
-  final bool darkChrome;
-  final bool hovered;
-  final Color fillColor;
-  final Color trackColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= size.height) return;
-    if (progress <= 0) return;
-    final path = _capsuleArcPath(size);
-    final metric = path.computeMetrics().first;
-    final active = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = hovered ? 1.8 : 1.2
-      ..color = fillColor;
-    canvas.drawPath(
-      metric.extractPath(0, metric.length * progress.clamp(0.0, 1.0)),
-      active,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CapsuleArcPainter oldDelegate) =>
-      progress != oldDelegate.progress ||
-      darkChrome != oldDelegate.darkChrome ||
-      hovered != oldDelegate.hovered ||
-      fillColor != oldDelegate.fillColor ||
-      trackColor != oldDelegate.trackColor;
-}
-
-class _UnifiedIconButton extends StatelessWidget {
-  const _UnifiedIconButton({
-    super.key,
-    required this.tooltip,
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-    this.size = 18,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final Color color;
-  final VoidCallback? onPressed;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 34,
-            child: Icon(
-              icon,
-              size: size,
-              color: onPressed == null
-                  ? color.withValues(alpha: 0.28)
-                  : color.withValues(alpha: 0.88),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UnifiedPlayButton extends StatelessWidget {
-  const _UnifiedPlayButton({
-    required this.playing,
-    required this.loading,
-    required this.ended,
-    required this.color,
-    required this.onPressed,
-  });
-
-  final bool playing;
-  final bool loading;
-  final bool ended;
-  final Color color;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: playing ? '暂停 (Space)' : '播放 (Space)',
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: 38,
-            child: Center(
-              child: loading
-                  ? SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: color,
-                      ),
-                    )
-                  : Icon(
-                      ended
-                          ? Icons.replay_rounded
-                          : playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 26,
-                      color: onPressed == null
-                          ? color.withValues(alpha: 0.28)
-                          : color,
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UnifiedQualityButton extends StatelessWidget {
-  const _UnifiedQualityButton({
-    required this.label,
-    required this.color,
-    required this.enabled,
-    required this.onPressed,
-  });
-
-  final String label;
-  final Color color;
-  final bool enabled;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = color.withValues(alpha: enabled ? 0.88 : 0.56);
-    return Tooltip(
-      message: enabled ? '音质：$label · 点击切换' : '当前音质：$label',
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.graphic_eq_rounded, size: 15, color: fg),
-                const SizedBox(height: 1),
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    height: 1.05,
-                    fontWeight: FontWeight.w500,
-                    color: fg.withValues(alpha: 0.82),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

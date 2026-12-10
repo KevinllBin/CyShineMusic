@@ -919,10 +919,11 @@ class _OnlinePlaylistDetailPageState
           kind: widget.kind,
         );
         final fullPlaylist = _withDiscoveryArtwork(loaded);
+        final typedOriginId = _typedOriginId(fullPlaylist.id, widget.kind);
         await notifier.importOnline(
-          widget.kind.isCatalog
+          typedOriginId != fullPlaylist.id
               ? PlaylistInfo(
-                  id: '${widget.kind.name}:${fullPlaylist.id}',
+                  id: typedOriginId,
                   name: fullPlaylist.name,
                   source: fullPlaylist.source,
                   tracks: fullPlaylist.tracks,
@@ -1487,15 +1488,27 @@ Future<void> _expandOnlinePlaylistQueue({
   }
 }
 
+String _typedOriginId(String id, OnlineCollectionKind kind) {
+  if (kind.isCatalog) return '${kind.name}:$id';
+  if (kind == OnlineCollectionKind.leaderboard &&
+      !id.startsWith('chart:') &&
+      !id.startsWith('leaderboard:')) {
+    return 'leaderboard:$id';
+  }
+  return id;
+}
+
 LocalPlaylist? _findSavedPlaylist(
   List<LocalPlaylist> playlists,
   PlaylistInfo online, {
   OnlineCollectionKind kind = OnlineCollectionKind.playlist,
 }) {
+  final typedId = _typedOriginId(online.id, kind);
   for (final playlist in playlists) {
-    if (playlist.originSourceCode == online.source.code &&
-        playlist.originPlaylistId ==
-            (kind.isCatalog ? '${kind.name}:${online.id}' : online.id)) {
+    if (playlist.originSourceCode != online.source.code) continue;
+    if (playlist.originPlaylistId == typedId ||
+        (kind == OnlineCollectionKind.leaderboard &&
+            playlist.originPlaylistId == online.id)) {
       return playlist;
     }
   }

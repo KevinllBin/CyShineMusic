@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -223,11 +225,17 @@ class _OnlinePlaylistImportPageState
       showAppToast(context, '歌单已保存到本地', type: AppToastType.success);
       ref.read(_onlinePlaylistDraftProvider.notifier).state =
           const _OnlinePlaylistDraft();
+      final isDesktop =
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.macOS;
       context.go(
-        Uri(
-          path: '/playlists/${local.id}',
-          queryParameters: const {'from': 'manage'},
-        ).toString(),
+        isDesktop
+            ? '/playlists/${local.id}'
+            : Uri(
+                path: '/playlists/${local.id}',
+                queryParameters: const {'from': 'manage'},
+              ).toString(),
       );
     } catch (error) {
       if (!mounted) return;

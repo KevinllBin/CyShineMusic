@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -18,8 +20,8 @@ const kDesktopSidebarExpandBreakpoint = 960.0;
 /// backdrop is active) with a hairline inner border, animated
 /// `Glyphs.sidebar` collapse/expand toggle, `AnimatedGlyph` destinations,
 /// elastic worm-stretching selection indicator, compact-window overlay pane,
-/// playlist cover thumbnails, drag-to-reorder playlists, and right-click
-/// context menus.
+/// playlist create/import popup menu, playlist cover thumbnails,
+/// drag-to-reorder playlists, and right-click context menus.
 class DesktopSidebar extends StatelessWidget {
   const DesktopSidebar({
     super.key,
@@ -31,6 +33,12 @@ class DesktopSidebar extends StatelessWidget {
     this.bottomPadding = 0,
     required this.onToggle,
     required this.onNavigate,
+    required this.onCreatePlaylist,
+    required this.onImportOnlinePlaylist,
+    this.onImportLxPlaylist,
+    this.lxImportLabel = '洛雪导入',
+    required this.onUpdatePlaylist,
+    this.updatingPlaylistIds = const <String>{},
     required this.onRenamePlaylist,
     required this.onDeletePlaylist,
     this.onReorderPlaylists,
@@ -48,11 +56,18 @@ class DesktopSidebar extends StatelessWidget {
   /// overlay pane instead.
   final VoidCallback? onToggle;
   final ValueChanged<String> onNavigate;
+  final VoidCallback onCreatePlaylist;
+  final VoidCallback onImportOnlinePlaylist;
+  final VoidCallback? onImportLxPlaylist;
+  final String lxImportLabel;
+  final ValueChanged<LocalPlaylist> onUpdatePlaylist;
+  final Set<String> updatingPlaylistIds;
   final ValueChanged<LocalPlaylist> onRenamePlaylist;
   final ValueChanged<LocalPlaylist> onDeletePlaylist;
   final void Function(int oldIndex, int newIndex)? onReorderPlaylists;
 
-  void _handleSelected(BuildContext context, String path) {
+  void _handleSelected(BuildContext context, String? path) {
+    if (path == null) return;
     final focusNode = FocusManager.instance.primaryFocus;
     final focusContext = focusNode?.context;
     final preserveNavigationFocus =
@@ -67,6 +82,50 @@ class DesktopSidebar extends StatelessWidget {
         focusNode.requestFocus();
       }
     });
+  }
+
+  void _openCreatePlaylistMenu(BuildContext itemContext) {
+    final box = itemContext.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final globalPosition = box.localToGlobal(Offset(box.size.width + 4, 0));
+    unawaited(
+      prism.showContextMenu(
+        context: itemContext,
+        globalPosition: globalPosition,
+        useRootNavigator: true,
+        items: [
+          prism.PopupMenuItem(
+            label: '新建空歌单',
+            glyph: prism_glyphs.AppGlyphs.add,
+            executeImmediately: true,
+            onPressed: () {
+              sidebarKey?.currentState?.closeOverlay();
+              onCreatePlaylist();
+            },
+          ),
+          prism.PopupMenuItem(
+            label: '在线导入',
+            glyph: prism_glyphs.AppGlyphs.cloudDownload,
+            executeImmediately: true,
+            onPressed: () {
+              sidebarKey?.currentState?.closeOverlay();
+              onImportOnlinePlaylist();
+            },
+          ),
+          prism.PopupMenuItem(
+            label: lxImportLabel,
+            glyph: prism_glyphs.AppGlyphs.upload,
+            executeImmediately: true,
+            onPressed: onImportLxPlaylist == null
+                ? null
+                : () {
+                    sidebarKey?.currentState?.closeOverlay();
+                    onImportLxPlaylist!();
+                  },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -138,11 +197,13 @@ class DesktopSidebar extends StatelessWidget {
         ),
       ),
       _SidebarEntry(
-        path: '/playlists',
-        selected: location == '/playlists',
-        destination: const prism.SidebarDestination(
-          glyph: MusicActionGlyphs.sidebarPlaylists,
-          label: '歌单管理',
+        path: null,
+        selected: false,
+        destination: prism.SidebarDestination(
+          key: const ValueKey('desktop-sidebar-create-playlist'),
+          glyph: MusicActionGlyphs.playlistAdd,
+          label: '新建歌单',
+          onTap: _openCreatePlaylistMenu,
         ),
       ),
       _SidebarEntry(
@@ -161,19 +222,36 @@ class DesktopSidebar extends StatelessWidget {
     for (var i = 0; i < playlists.length; i++) {
       final playlist = playlists[i];
       final path = '/playlists/${playlist.id}';
+      final updating = updatingPlaylistIds.contains(playlist.id);
       entries.add(
         _SidebarEntry(
           path: path,
           selected: location == path,
           destination: prism.SidebarDestination(
             key: ValueKey('desktop-sidebar-dest-playlist-${playlist.id}'),
-            leading: _SidebarPlaylistThumbnail(playlist: playlist),
+            leading: _SidebarPlaylistThumbnail(
+              playlist: playlist,
+              updating: updating,
+            ),
             label: playlist.name,
             dividerBefore: i == 0,
             itemWrapper: (_, child) => prism.ContextMenuArea(
               key: ValueKey('desktop-sidebar-playlist-${playlist.id}'),
               useRootNavigator: true,
               itemsBuilder: (_) => [
+                if (playlist.isOnlineImport)
+                  prism.PopupMenuItem(
+                    label: updating
+                        ? '正在更新'
+                        : playlist.isOnlineLeaderboard
+                        ? '更新榜单'
+                        : '更新歌单',
+                    glyph: prism_glyphs.AppGlyphs.refresh,
+                    executeImmediately: true,
+                    onPressed: updating
+                        ? null
+                        : () => onUpdatePlaylist(playlist),
+                  ),
                 prism.PopupMenuItem(
                   label: '重命名',
                   glyph: prism_glyphs.AppGlyphs.edit,
@@ -200,9 +278,13 @@ class DesktopSidebar extends StatelessWidget {
 }
 
 class _SidebarPlaylistThumbnail extends StatelessWidget {
-  const _SidebarPlaylistThumbnail({required this.playlist});
+  const _SidebarPlaylistThumbnail({
+    required this.playlist,
+    this.updating = false,
+  });
 
   final LocalPlaylist playlist;
+  final bool updating;
 
   @override
   Widget build(BuildContext context) {
@@ -220,7 +302,7 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
         color: scheme.onSecondaryContainer,
       ),
     );
-    return DecoratedBox(
+    final cover = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
@@ -236,6 +318,30 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
         placeholder: placeholder,
       ),
     );
+    if (!updating) return cover;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        cover,
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: scheme.surface.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          alignment: Alignment.center,
+          child: SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.8,
+              color: scheme.primary,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -246,7 +352,7 @@ class _SidebarEntry {
     required this.destination,
   });
 
-  final String path;
+  final String? path;
   final bool selected;
   final prism.SidebarDestination destination;
 }

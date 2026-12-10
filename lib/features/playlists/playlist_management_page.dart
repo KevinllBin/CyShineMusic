@@ -179,23 +179,15 @@ class _PlaylistManagementPageState
         0,
         (total, playlist) => total + playlist.tracks.length,
       );
-      final skipped = document.skippedTrackCount;
-      final message = imported.length == 1
-          ? '已导入“${imported.single.name}”，共 $trackCount 首'
-          : '已导入 ${imported.length} 个洛雪歌单，共 $trackCount 首';
-      final coverMessage = coverResolution.resolvedCount > 0
-          ? '，补全 ${coverResolution.resolvedCount} 张封面'
-          : '';
-      final skippedParts = <String>[
-        if (document.skippedPlaylistCount > 0)
-          '${document.skippedPlaylistCount} 个无效歌单',
-        if (skipped > 0) '$skipped 首无效或不支持的歌曲',
-      ];
       showAppToast(
         context,
-        skippedParts.isEmpty
-            ? '$message$coverMessage'
-            : '$message$coverMessage，跳过 ${skippedParts.join('、')}',
+        formatLxPlaylistImportMessage(
+          importedNames: [for (final playlist in imported) playlist.name],
+          trackCount: trackCount,
+          resolvedCoverCount: coverResolution.resolvedCount,
+          skippedPlaylistCount: document.skippedPlaylistCount,
+          skippedTrackCount: document.skippedTrackCount,
+        ),
         type: AppToastType.success,
       );
     } on LxPlaylistImportException catch (error) {

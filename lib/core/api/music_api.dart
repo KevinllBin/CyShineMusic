@@ -17,6 +17,7 @@ import '../sdk/catalog/qs_catalog.dart';
 import '../sdk/catalog/apple_music_catalog.dart';
 import '../sdk/catalog/ceru_apple_music_client.dart';
 import '../sdk/internal/builders.dart';
+import '../sdk/leaderboard_catalog.dart';
 import '../sdk/leaderboard_sdk.dart';
 import '../sdk/music_sdk.dart' as sdk;
 import '../sdk/playlist_catalog_sdk.dart';
@@ -271,8 +272,9 @@ class MusicApi {
     MusicSource source = MusicSource.all,
     int? maxTracks,
   }) async {
-    // Saved artist/album collections retain a typed origin, so refresh never
-    // treats an album ID as a playlist ID from the same platform.
+    // Saved artist/album/leaderboard collections retain a typed origin, so
+    // refresh routes to the right endpoint instead of treating a board or
+    // album ID as a regular playlist ID on the same platform.
     if (input.startsWith('artist:') || input.startsWith('album:')) {
       final result = await _catalogDetail(
         source,
@@ -288,6 +290,47 @@ class MusicApi {
         coverUrl: result.coverUrl,
         creator: result.creator,
         description: result.description,
+        trackCount: result.trackCount,
+      );
+    }
+    if (input.startsWith('leaderboard:')) {
+      final boardId = input.substring('leaderboard:'.length);
+      final result = await getLeaderboard(
+        source: source,
+        boardId: boardId,
+        maxTracks: maxTracks,
+      );
+      return PlaylistInfo(
+        id: input,
+        name: result.name,
+        source: result.source,
+        tracks: result.tracks,
+        coverUrl: result.coverUrl,
+        creator: result.creator,
+        description: result.description,
+        playCount: result.playCount,
+        trackCount: result.trackCount,
+      );
+    }
+    if (source != MusicSource.all &&
+        source != MusicSource.wy &&
+        leaderboardCatalogFor(
+          source,
+        ).any((board) => board.boardId == input || board.id == input)) {
+      final result = await getLeaderboard(
+        source: source,
+        boardId: input,
+        maxTracks: maxTracks,
+      );
+      return PlaylistInfo(
+        id: input,
+        name: result.name,
+        source: result.source,
+        tracks: result.tracks,
+        coverUrl: result.coverUrl,
+        creator: result.creator,
+        description: result.description,
+        playCount: result.playCount,
         trackCount: result.trackCount,
       );
     }

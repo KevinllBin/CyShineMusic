@@ -59,7 +59,10 @@ final onlinePlaylistUpdaterProvider = Provider<OnlinePlaylistUpdater>((ref) {
   return OnlinePlaylistUpdater(ref.watch(musicApiProvider));
 });
 
-String onlinePlaylistUpdateMessage(OnlinePlaylistUpdateResult result) {
+String onlinePlaylistUpdateMessage(
+  OnlinePlaylistUpdateResult result, {
+  bool isLeaderboard = false,
+}) {
   final added = result.addedTrackCount;
   final removed = result.removedTrackCount;
   final changes = <String>[
@@ -67,5 +70,6 @@ String onlinePlaylistUpdateMessage(OnlinePlaylistUpdateResult result) {
     if (removed > 0) '移除 $removed 首',
   ];
   final detail = changes.isEmpty ? '' : '${changes.join('，')}，';
-  return '歌单已更新，$detail共 ${result.playlist.tracks.length} 首';
+  final kindLabel = isLeaderboard ? '榜单' : '歌单';
+  return '$kindLabel已更新，$detail共 ${result.playlist.tracks.length} 首';
 }

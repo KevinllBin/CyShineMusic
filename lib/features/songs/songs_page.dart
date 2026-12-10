@@ -1156,17 +1156,15 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
     final playlists = ref.watch(localPlaylistsProvider);
     final selectedPlaylistId = ref.watch(songsLibraryPlaylistIdProvider);
     LocalPlaylist? selectedPlaylist;
     if (selectedPlaylistId != null) {
-      for (final playlist in playlists) {
-        if (playlist.id == selectedPlaylistId) {
-          selectedPlaylist = playlist;
-          break;
-        }
-      }
-      if (selectedPlaylist == null) {
+      if (isDesktop) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted ||
               ref.read(songsLibraryPlaylistIdProvider) != selectedPlaylistId) {
@@ -1174,6 +1172,23 @@ class _SongsPageState extends ConsumerState<SongsPage> {
           }
           ref.read(songsLibraryPlaylistIdProvider.notifier).select(null);
         });
+      } else {
+        for (final playlist in playlists) {
+          if (playlist.id == selectedPlaylistId) {
+            selectedPlaylist = playlist;
+            break;
+          }
+        }
+        if (selectedPlaylist == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                ref.read(songsLibraryPlaylistIdProvider) !=
+                    selectedPlaylistId) {
+              return;
+            }
+            ref.read(songsLibraryPlaylistIdProvider.notifier).select(null);
+          });
+        }
       }
     }
     final playlistMode = selectedPlaylist != null;

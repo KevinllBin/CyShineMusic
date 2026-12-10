@@ -11,7 +11,15 @@ import '../../player/player_controller.dart';
 /// capsule actions. It stays close to the queue button and does not displace
 /// the page underneath it.
 class DesktopPlaybackQueuePopup extends ConsumerWidget {
-  const DesktopPlaybackQueuePopup({super.key});
+  const DesktopPlaybackQueuePopup({
+    super.key,
+    this.maxHeight = defaultMaxHeight,
+  });
+
+  static const double preferredWidth = 392;
+  static const double defaultMaxHeight = 520;
+
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,10 +44,11 @@ class DesktopPlaybackQueuePopup extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(
+      key: const ValueKey('desktop-queue-popup'),
+      constraints: BoxConstraints(
         minWidth: 336,
-        maxWidth: 392,
-        maxHeight: 520,
+        maxWidth: preferredWidth,
+        maxHeight: maxHeight,
       ),
       child: Material(
         color: Colors.transparent,

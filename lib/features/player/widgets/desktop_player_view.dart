@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -11,7 +10,6 @@ import '../../shell/widgets/desktop_floating_player_capsule.dart';
 import '../player_controller.dart';
 import 'desktop_player_controls.dart';
 import 'lyrics_panel.dart';
-import 'playback_queue_sheet.dart';
 import 'spinning_cover_art.dart';
 
 /// Immersive desktop player stage:
@@ -45,14 +43,6 @@ class DesktopPlayerView extends ConsumerWidget {
     );
     final showTranslation = ref.watch(desktopPlayerShowTranslationProvider);
 
-    void toggleQueue() {
-      if (onToggleQueue != null) {
-        onToggleQueue!();
-      } else {
-        unawaited(showPlaybackQueueSheet(context));
-      }
-    }
-
     return Stack(
       key: const ValueKey('desktop-player-view'),
       fit: StackFit.expand,
@@ -69,16 +59,6 @@ class DesktopPlayerView extends ConsumerWidget {
                     itemsBuilder: (menuContext) => buildDesktopPlayerMenuItems(
                       context: menuContext,
                       ref: ref,
-                      inFullPlayer: true,
-                      onToggleQueue: toggleQueue,
-                      onDismissPlayer: () => onDismissRequested(),
-                      showTranslation: showTranslation,
-                      onToggleTranslation: () {
-                        final notifier = ref.read(
-                          desktopPlayerShowTranslationProvider.notifier,
-                        );
-                        notifier.state = !notifier.state;
-                      },
                     ),
                     child: _DesktopVinylStage(
                       track: track,
@@ -110,7 +90,7 @@ class DesktopPlayerView extends ConsumerWidget {
           Positioned(
             left: 24,
             right: 24,
-            bottom: 20,
+            bottom: 24,
             child: Center(
               child: DesktopFloatingPlayerCapsule(
                 inFullPlayer: true,
