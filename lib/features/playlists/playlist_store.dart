@@ -78,6 +78,22 @@ class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
     return true;
   }
 
+  Future<bool> reorder(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 ||
+        oldIndex >= state.length ||
+        newIndex < 0 ||
+        newIndex >= state.length ||
+        oldIndex == newIndex) {
+      return false;
+    }
+    final next = [...state];
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    state = List<LocalPlaylist>.unmodifiable(next);
+    await _persist();
+    return true;
+  }
+
   Future<int> addTrack(String playlistId, DownloadHistoryEntry entry) {
     return addTracks(playlistId, [entry]);
   }

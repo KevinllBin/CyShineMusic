@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -35,9 +36,11 @@ import '../playlists/playlist_store.dart';
 import '../playlists/widgets/immersive_playlist_chrome.dart';
 import '../playlists/widgets/add_music_to_playlist.dart';
 import '../playlists/widgets/playlist_detail_actions.dart';
+import '../playlists/widgets/playlist_submenu_items.dart';
 import '../playlists/widgets/playlist_wide_layout.dart';
 import '../search/widgets/quality_picker_sheet.dart';
 import '../search/widgets/search_result_tile.dart';
+import '../songs/widgets/song_actions_menu.dart';
 import 'discovery_controller.dart';
 import 'widgets/online_collection_batch_bar.dart';
 
@@ -634,7 +637,7 @@ class _OnlinePlaylistDetailPageState
                         12,
                         hasTrackFooter
                             ? 0
-                            : _batchMode
+                            : _batchMode && !Platform.isWindows
                             ? 12
                             : 156,
                       ),
@@ -678,6 +681,23 @@ class _OnlinePlaylistDetailPageState
                                                   .replaceQueueOnSearchPlay
                                             : true,
                                       ),
+                                batchContextMenuItemsBuilder: (menuContext) =>
+                                    SongActionsMenu.batchItems(
+                                      onPlaySelected: selectedTracks.isEmpty
+                                          ? null
+                                          : () => unawaited(
+                                              _playSelected(
+                                                playlist,
+                                                selectedTracks,
+                                              ),
+                                            ),
+                                      addToPlaylistSubItems:
+                                          buildAddMusicsToPlaylistSubmenuItems(
+                                            context: menuContext,
+                                            ref: ref,
+                                            musicsBuilder: () => selectedTracks,
+                                          ),
+                                    ),
                               ),
                             ),
                           );
@@ -707,7 +727,7 @@ class _OnlinePlaylistDetailPageState
 
           return Scaffold(
             backgroundColor: scheme.surface,
-            bottomNavigationBar: _batchMode
+            bottomNavigationBar: _batchMode && !Platform.isWindows
                 ? OnlineCollectionBatchBar(
                     title: playlist.name,
                     selected: selectedTracks,
@@ -969,6 +989,7 @@ class _OnlinePlaylistTrackTile extends ConsumerStatefulWidget {
     required this.batchMode,
     required this.selected,
     required this.onToggleSelected,
+    this.batchContextMenuItemsBuilder,
   });
 
   final MusicInfo music;
@@ -976,6 +997,8 @@ class _OnlinePlaylistTrackTile extends ConsumerStatefulWidget {
   final bool batchMode;
   final bool selected;
   final VoidCallback? onToggleSelected;
+  final List<prism.PopupMenuItem> Function(BuildContext context)?
+  batchContextMenuItemsBuilder;
 
   @override
   ConsumerState<_OnlinePlaylistTrackTile> createState() =>
@@ -1025,6 +1048,7 @@ class _OnlinePlaylistTrackTileState
       onDownload: () => showQualityPickerSheet(context, widget.music),
       onAddToPlaylist: () => showAddMusicToPlaylist(context, ref, widget.music),
       onPlay: widget.onPlay ?? () {},
+      batchContextMenuItemsBuilder: widget.batchContextMenuItemsBuilder,
     );
   }
 }

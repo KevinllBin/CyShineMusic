@@ -15,7 +15,6 @@ import '../../core/services/permission_service.dart';
 import '../../core/services/storage_browser_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
-import '../../core/ui/car_display_layout.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
 import '../shell/shell_toolbar_visibility.dart';
@@ -52,40 +51,32 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
             ShellBottomArea.contentPadding(context, 126),
           ),
           sliver: SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: CarDisplayLayout.contentConstraints(
-                  context,
-                  maxWidth: 640,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ImportToolbar(
+                  busy:
+                      _importing ||
+                      _checkingId != null ||
+                      sourceState.valueOrNull?.activatingId != null,
+                  onFile: _importFile,
+                  onUrl: _importUrl,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ImportToolbar(
-                      busy:
-                          _importing ||
-                          _checkingId != null ||
-                          sourceState.valueOrNull?.activatingId != null,
-                      onFile: _importFile,
-                      onUrl: _importUrl,
+                const SizedBox(height: 22),
+                sourceState.when(
+                  loading: () => const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(40),
+                      child: CircularProgressIndicator(),
                     ),
-                    const SizedBox(height: 22),
-                    sourceState.when(
-                      loading: () => const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(40),
-                          child: CircularProgressIndicator(),
-                        ),
-                      ),
-                      error: (error, _) => _MessagePanel(
-                        icon: Icons.error_outline_rounded,
-                        message: '读取音源失败：$error',
-                      ),
-                      data: (value) => _buildSources(value),
-                    ),
-                  ],
+                  ),
+                  error: (error, _) => _MessagePanel(
+                    icon: Icons.error_outline_rounded,
+                    message: '读取音源失败：$error',
+                  ),
+                  data: (value) => _buildSources(value),
                 ),
-              ),
+              ],
             ),
           ),
         ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import '../playlists/playlist_models.dart';
 import '../playlists/online_playlist_updater.dart';
 import '../playlists/resolved_playlist_track.dart';
 import '../playlists/playlist_store.dart';
+import '../playlists/widgets/playlist_submenu_items.dart';
 import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
@@ -33,6 +35,7 @@ import 'scanned_song_file.dart';
 import 'song_search.dart';
 import 'songs_toolbar_state.dart';
 import 'songs_playback_location.dart';
+import 'widgets/song_actions_menu.dart';
 import 'widgets/song_row.dart';
 import 'widgets/songs_batch_action_bar.dart';
 import 'widgets/songs_placeholders.dart';
@@ -609,6 +612,110 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
   Future<void> _deleteSong(DownloadHistoryEntry entry) => _deleteSongs([entry]);
 
+  Future<({bool confirmed, bool moveToTrash})> _confirmDesktopDelete(
+    List<DownloadHistoryEntry> entries,
+  ) async {
+    final useRecycleBin = Platform.isWindows;
+    var permanentlyDelete = !useRecycleBin;
+    final previewNames = [
+      for (final entry in entries.take(5))
+        entry.name.trim().isNotEmpty
+            ? entry.name.trim()
+            : entry.savedPath ?? '',
+    ];
+    final summary = entries.length == 1
+        ? '“${previewNames.first}”'
+        : '${previewNames.join('\n')}'
+              '${entries.length > 5 ? '\n等共 ${entries.length} 首歌曲' : ''}';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final isPermanent = permanentlyDelete;
+          final scheme = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            icon: const Icon(Icons.delete_outline_rounded),
+            title: Text(
+              entries.length == 1 ? '删除这首歌曲？' : '删除选中的 ${entries.length} 首歌曲？',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isPermanent
+                        ? '将永久删除所选本地音乐文件，并清理对应的下载记录和歌单引用。此操作无法撤销。'
+                        : '将把所选本地音乐文件移至系统回收站，并清理对应的下载记录和歌单引用。',
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    summary,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (useRecycleBin) ...[
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setDialogState(
+                        () => permanentlyDelete = !permanentlyDelete,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: Checkbox(
+                                key: const ValueKey(
+                                  'songs-delete-permanent-checkbox',
+                                ),
+                                value: permanentlyDelete,
+                                onChanged: (value) => setDialogState(
+                                  () => permanentlyDelete = value ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text('永久删除（跳过回收站）'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const ValueKey('songs-delete-confirm-button'),
+                style: isPermanent
+                    ? FilledButton.styleFrom(
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                      )
+                    : null,
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(isPermanent ? '永久删除' : '移至回收站'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    return (confirmed: confirmed == true, moveToTrash: !permanentlyDelete);
+  }
+
   Future<void> _deleteSongs(List<DownloadHistoryEntry> entries) async {
     if (_deletingFiles) return;
     final paths = entries
@@ -621,12 +728,32 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     final history = ref.read(downloadHistoryProvider);
     final historyNotifier = ref.read(downloadHistoryProvider.notifier);
     final playlists = ref.read(localPlaylistsProvider.notifier);
+    final player = ref.read(playerControllerProvider.notifier);
     final scanCache = _scanCache;
     final wasBatch = _batchMode;
     try {
-      final result = await SafStorage.deleteFiles(paths);
+      var moveToTrash = true;
+      var wasPlaying = false;
+      if (!Platform.isAndroid) {
+        final decision = await _confirmDesktopDelete(entries);
+        if (!decision.confirmed || !mounted) return;
+        moveToTrash = decision.moveToTrash;
+        wasPlaying = await player.releaseLocalPathsBeforeDelete(
+          paths.map(_pathKey).toSet(),
+          pathKey: scanCache.pathKey,
+        );
+      }
+      final result = await SafStorage.deleteFiles(
+        paths,
+        moveToTrash: moveToTrash,
+      );
       final deletedKeys = result.deletedPaths.map(_pathKey).toSet();
       if (deletedKeys.isNotEmpty) {
+        await player.removeDeletedLocalPaths(
+          deletedKeys,
+          pathKey: scanCache.pathKey,
+          resumeIfCurrentRemoved: wasPlaying,
+        );
         for (final path in result.deletedPaths) {
           await playlists.removeLocalPathFromAll(
             path,
@@ -659,6 +786,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         }
       }
       if (!mounted) return;
+      final movedToWindowsTrash = Platform.isWindows && moveToTrash;
       if (result.failed.isNotEmpty) {
         showAppToast(
           context,
@@ -673,7 +801,9 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       } else {
         showAppToast(
           context,
-          '已删除 ${deletedKeys.length} 个文件',
+          movedToWindowsTrash
+              ? '已移至回收站（${deletedKeys.length} 个文件）'
+              : '已删除 ${deletedKeys.length} 个文件',
           type: AppToastType.success,
         );
       }
@@ -1138,7 +1268,9 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 12,
                 0,
                 12,
-                _batchMode ? 12 : ShellBottomArea.contentPadding(context, 104),
+                _batchMode && !Platform.isWindows
+                    ? 12
+                    : ShellBottomArea.contentPadding(context, 104),
               ),
               sliver: SliverList.separated(
                 key: _songsListKey,
@@ -1190,6 +1322,41 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                           }
                         : () => _deleteSong(entry),
                     playlistMode: playlistMode,
+                    batchContextMenuItemsBuilder: (menuContext) {
+                      final selectedEntries = [
+                        for (final item in songs)
+                          if (_selectedIds.contains(item.id)) item,
+                      ];
+                      return SongActionsMenu.batchItems(
+                        onPlaySelected: selectedEntries.isEmpty
+                            ? null
+                            : () => unawaited(
+                                _play(
+                                  selectedEntries.first,
+                                  selectedEntries,
+                                  replaceQueue: true,
+                                ),
+                              ),
+                        addToPlaylistSubItems: playlistMode
+                            ? const []
+                            : buildAddEntriesToPlaylistSubmenuItems(
+                                context: menuContext,
+                                ref: ref,
+                                entriesBuilder: () => selectedEntries,
+                              ),
+                        onDeleteSelected: selectedEntries.isEmpty
+                            ? null
+                            : playlistMode
+                            ? () => unawaited(
+                                _removeSelectedFromPlaylist(
+                                  selectedPlaylist!,
+                                  songs,
+                                ),
+                              )
+                            : () => unawaited(_confirmDeleteSelected(songs)),
+                        deleteLabel: playlistMode ? '移出歌单' : '删除选中歌曲',
+                      );
+                    },
                   );
                 },
               ),
@@ -1200,7 +1367,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      bottomNavigationBar: _batchMode
+      bottomNavigationBar: _batchMode && !Platform.isWindows
           ? SongsBatchActionBar(
               selectedCount: selectedCount,
               onDelete: selectedCount == 0

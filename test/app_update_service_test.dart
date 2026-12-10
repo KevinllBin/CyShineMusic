@@ -54,7 +54,7 @@ void main() {
         'tag_name': 'v1.10.0',
         'html_url':
             'https://github.com/KevinllBin/CyShineMusic/releases/tag/v1.10.0',
-        'name': 'CyShineMusic 1.10.0',
+        'name': 'CyshineMusic 1.10.0',
         'draft': false,
         'prerelease': false,
       });
@@ -65,7 +65,7 @@ void main() {
       expect(release, isNotNull);
       expect(release!.version, Version(1, 10, 0));
       expect(release.tagName, 'v1.10.0');
-      expect(release.title, 'CyShineMusic 1.10.0');
+      expect(release.title, 'CyshineMusic 1.10.0');
       expect(
         release.pageUri,
         Uri.parse(

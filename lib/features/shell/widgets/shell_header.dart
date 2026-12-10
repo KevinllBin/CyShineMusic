@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/app_info.dart';
 import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../../../core/ui/widgets/batch_selection_button.dart';
 import '../../../core/ui/widgets/header_control_style.dart';
@@ -154,6 +155,8 @@ class ShellHeader extends ConsumerWidget {
     if (location == '/settings/webdav') return 'WebDAV 同步';
     if (location == '/settings/equalizer') return '均衡器';
     switch (location) {
+      case '/search':
+        return '搜索';
       case '/history':
       case '/downloads':
         return '下载';
@@ -166,7 +169,7 @@ class ShellHeader extends ConsumerWidget {
       case '/debug':
         return '调试日志';
       default:
-        return '栖弦';
+        return appDisplayName;
     }
   }
 }

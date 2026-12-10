@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_audio_tagger/flutter_audio_tagger.dart';
 import 'package:flutter_audio_tagger/tag.dart';
+import 'package:taglib_tagger/taglib_tagger.dart';
 
 import 'app_logger.dart';
 import 'embedded_audio_tags.dart';
@@ -23,6 +24,29 @@ class TaggerPlatformBackend {
     required bool includeLyrics,
     required bool includeArtwork,
   }) async {
+    final isContentUri = Uri.tryParse(path)?.scheme == 'content';
+    if (!isContentUri && TaglibTagger.isAvailable) {
+      try {
+        final data = await TaglibTagger.read(
+          path,
+          includeLyrics: includeLyrics,
+          includeArtwork: includeArtwork,
+        );
+        if (data != null) {
+          final embedded = EmbeddedAudioTags(
+            title: _emptyToNull(data.title),
+            artist: _emptyToNull(data.artist),
+            album: _emptyToNull(data.album),
+            lyrics: includeLyrics ? _emptyToNull(data.lyrics) : null,
+            artworkBytes: includeArtwork ? data.artworkBytes : null,
+          );
+          return embedded.isEmpty ? null : embedded;
+        }
+      } catch (e) {
+        await AppLogger.write('tagger', 'taglib read FAIL: $e');
+      }
+    }
+
     if (Platform.isAndroid) {
       try {
         final result = await _nativeTagger
@@ -80,6 +104,35 @@ class TaggerPlatformBackend {
           'artwork=${payload.coverBytes?.length ?? 0} '
           'hasArtwork=$hasArtwork',
     );
+
+    if (Uri.tryParse(path)?.scheme != 'content' && TaglibTagger.isAvailable) {
+      try {
+        final result = await TaglibTagger.write(
+          path,
+          title: payload.title.isEmpty ? null : payload.title,
+          artist: payload.artist.isEmpty ? null : payload.artist,
+          album: payload.album.isEmpty ? null : payload.album,
+          lyrics: hasLyrics ? payload.lyrics : null,
+          artworkBytes: hasArtwork ? payload.coverBytes : null,
+          artworkMimeType: hasArtwork ? artworkMimeType : null,
+        );
+        await AppLogger.write(
+          'tagger',
+          'taglib write OK lyricsLen=${result.lyricsLength} '
+              'artworkLen=${result.artworkLength}',
+        );
+        return TaggingVerifyResult(
+          lyricsLength: result.lyricsLength,
+          artworkLength: result.artworkLength,
+        );
+      } catch (e, s) {
+        await AppLogger.write('tagger', 'taglib write FAIL: $e');
+        await AppLogger.write('tagger', 'taglib write stack: $s');
+        if (!Platform.isAndroid) {
+          throw StateError('taglib tagger failed: $e');
+        }
+      }
+    }
 
     if (Platform.isAndroid) {
       try {

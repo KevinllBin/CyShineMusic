@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/app_info.dart';
 import '../../core/storage/settings_store.dart';
 
 const equalizerMinFrequencyHz = 20.0;
@@ -280,7 +281,7 @@ class EqualizerSettings {
               .where((candidate) => candidate.id == presetId)
               .firstOrNull
               ?.label ??
-          'CyShineMusic',
+          appDisplayName,
       inputGainDb: inputGainDb,
       outputGainDb: outputGainDb,
       bands: bands,

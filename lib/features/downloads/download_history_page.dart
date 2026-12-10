@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
@@ -9,6 +14,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/animated_empty_state.dart';
 import '../../core/ui/configurable_m3e_progress.dart';
 import '../../core/ui/cover_image_source.dart';
+import '../../core/ui/music_action_glyphs.dart';
 import '../../theme/app_motion.dart';
 import '../player/player_controller.dart';
 import '../playlists/playlist_store.dart';
@@ -186,7 +192,11 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
         icon: const Icon(Icons.delete_outline_rounded),
         title: const Text('删除下载记录？'),
         content: Text(
-          canDeleteFile ? '可以只删除应用内记录，也可以同时删除已保存的音乐文件。' : '只会删除应用内记录，不会影响本地文件。',
+          canDeleteFile
+              ? (Platform.isWindows
+                    ? '可以只删除应用内记录，也可以同时将已保存的音乐文件移至回收站。'
+                    : '可以只删除应用内记录，也可以同时删除已保存的音乐文件。')
+              : '只会删除应用内记录，不会影响本地文件。',
         ),
         actions: [
           TextButton(
@@ -214,12 +224,20 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
     if (!mounted) return;
     final history = ref.read(downloadHistoryProvider.notifier);
     final playlists = ref.read(localPlaylistsProvider.notifier);
+    final player = ref.read(playerControllerProvider.notifier);
     final index = ref.read(localSongScanCacheProvider);
     var fileDeleted = false;
     if (choice == _RemoveChoice.recordAndFile &&
         path != null &&
         path.isNotEmpty) {
       try {
+        final pathKey = index.pathKey(path);
+        final wasPlaying = Platform.isAndroid
+            ? false
+            : await player.releaseLocalPathsBeforeDelete(
+                {pathKey},
+                pathKey: index.pathKey,
+              );
         final result = await SafStorage.deleteFiles([path]);
         if (!result.deletedPaths.contains(path)) {
           if (!mounted) return;
@@ -233,6 +251,11 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
           return;
         }
         fileDeleted = true;
+        await player.removeDeletedLocalPaths(
+          {pathKey},
+          pathKey: index.pathKey,
+          resumeIfCurrentRemoved: wasPlaying,
+        );
         await playlists.removeLocalPathFromAll(path, pathKey: index.pathKey);
       } catch (e) {
         if (!mounted) return;
@@ -490,35 +513,70 @@ class _HistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: Slidable(
-        key: ValueKey('history-${entry.id}'),
-        groupTag: 'download-history',
-        endActionPane: ActionPane(
-          motion: const BehindMotion(),
-          extentRatio: 0.28,
-          children: [
-            SlidableAction(
-              onPressed: (_) => onRemove(),
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-              icon: Icons.delete_outline_rounded,
-              label: '删除',
-            ),
-          ],
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    return prism.ContextMenuArea(
+      useRootNavigator: true,
+      itemsBuilder: (_) => [
+        if (entry.isCompleted && onPlay != null)
+          prism.PopupMenuItem(
+            label: '立即播放',
+            leading: const Icon(Icons.play_arrow_rounded, size: 18),
+            executeImmediately: true,
+            onPressed: onPlay,
+          ),
+        prism.PopupMenuItem(
+          label: '删除',
+          glyph: MusicActionGlyphs.trash,
+          section: entry.isCompleted && onPlay != null
+              ? const prism.PopupMenuSection()
+              : null,
+          executeImmediately: true,
+          onPressed: onRemove,
+          danger: true,
         ),
-        child: _HistoryTileContent(entry: entry, onPlay: onPlay),
+      ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Slidable(
+          key: ValueKey('history-${entry.id}'),
+          groupTag: 'download-history',
+          endActionPane: ActionPane(
+            motion: const BehindMotion(),
+            extentRatio: 0.28,
+            children: [
+              SlidableAction(
+                onPressed: (_) => onRemove(),
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+                icon: Icons.delete_outline_rounded,
+                label: '删除',
+              ),
+            ],
+          ),
+          child: _HistoryTileContent(
+            entry: entry,
+            onPlay: onPlay,
+            onRemove: isDesktop ? onRemove : null,
+          ),
+        ),
       ),
     );
   }
 }
 
 class _HistoryTileContent extends StatelessWidget {
-  const _HistoryTileContent({required this.entry, required this.onPlay});
+  const _HistoryTileContent({
+    required this.entry,
+    required this.onPlay,
+    this.onRemove,
+  });
 
   final DownloadHistoryEntry entry;
   final VoidCallback? onPlay;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -572,6 +630,18 @@ class _HistoryTileContent extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onRemove != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: '删除',
+                  onPressed: onRemove,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: scheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                ),
+              ],
               const SizedBox(width: 6),
               FilledButton(
                 onPressed: entry.isCompleted ? onPlay : null,

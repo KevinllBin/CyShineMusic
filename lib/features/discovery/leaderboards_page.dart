@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -123,6 +125,11 @@ class _LeaderboardsPageState extends ConsumerState<LeaderboardsPage> {
         final items = allItems
             .where((board) => terms.every(board.name.toLowerCase().contains))
             .toList();
+        final isDesktop =
+            defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.linux ||
+            defaultTargetPlatform == TargetPlatform.macOS;
+        final horizontalPad = isDesktop ? 28.0 : 12.0;
         return AppRefreshIndicator(
           onRefresh: () async {
             ref.invalidate(leaderboardBoardsProvider(source));
@@ -130,20 +137,29 @@ class _LeaderboardsPageState extends ConsumerState<LeaderboardsPage> {
           },
           child: CustomScrollView(
             key: PageStorageKey('leaderboards-${source.code}-scroll'),
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+            physics: AlwaysScrollableScrollPhysics(
+              parent: isDesktop
+                  ? const ClampingScrollPhysics()
+                  : const BouncingScrollPhysics(),
             ),
             slivers: [
               const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
               SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: CarDisplayLayout.contentConstraints(
-                      context,
-                      maxWidth: 1040,
-                    ),
+                    constraints: isDesktop
+                        ? const BoxConstraints()
+                        : CarDisplayLayout.contentConstraints(
+                            context,
+                            maxWidth: 1040,
+                          ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
+                      padding: EdgeInsets.fromLTRB(
+                        isDesktop ? horizontalPad : 14,
+                        6,
+                        isDesktop ? horizontalPad : 14,
+                        16,
+                      ),
                       child: Row(
                         children: [
                           Container(
@@ -200,14 +216,17 @@ class _LeaderboardsPageState extends ConsumerState<LeaderboardsPage> {
                 ),
               SliverLayoutBuilder(
                 builder: (context, constraints) {
-                  final width = constraints.crossAxisExtent;
-                  final columns = carPadModeEnabled
+                  final width =
+                      constraints.crossAxisExtent - horizontalPad * 2;
+                  final columns = isDesktop
+                      ? (width / 196).floor().clamp(2, 9)
+                      : carPadModeEnabled
                       ? (width >= 1000
                             ? 5
                             : width >= 720
                             ? 4
                             : 3)
-                      : switch (width) {
+                      : switch (constraints.crossAxisExtent) {
                           >= 1000 => 5,
                           >= 720 => 4,
                           >= 500 => 3,
@@ -215,17 +234,17 @@ class _LeaderboardsPageState extends ConsumerState<LeaderboardsPage> {
                         };
                   return SliverPadding(
                     padding: EdgeInsets.fromLTRB(
-                      12,
+                      horizontalPad,
                       0,
-                      12,
+                      horizontalPad,
                       ShellBottomArea.contentPadding(context, 156),
                     ),
                     sliver: SliverGrid.builder(
                       itemCount: items.length,
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
+                        mainAxisSpacing: isDesktop ? 16 : 12,
+                        crossAxisSpacing: isDesktop ? 16 : 12,
                         childAspectRatio: 0.82,
                       ),
                       itemBuilder: (context, index) => _LeaderboardGridCard(

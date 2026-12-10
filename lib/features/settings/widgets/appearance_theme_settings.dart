@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/desktop_window_service.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../theme/liquid_glass_mode.dart';
 import 'settings_action.dart';
@@ -70,6 +71,19 @@ class AppearanceThemeSettings extends ConsumerWidget {
             ),
           ],
         ),
+        if (DesktopWindowService.isSupported)
+          SettingsCard(
+            title: '侧边栏',
+            children: [
+              SettingsSwitchAction(
+                key: const ValueKey('desktop-sidebar-blur-switch'),
+                icon: Icons.blur_on_rounded,
+                title: '背景模糊',
+                value: settings.desktopSidebarBlur,
+                onChanged: notifier.setDesktopSidebarBlur,
+              ),
+            ],
+          ),
       ],
     );
   }

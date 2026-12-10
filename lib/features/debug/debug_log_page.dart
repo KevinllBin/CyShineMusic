@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +7,6 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/app_logger.dart';
 import '../../core/ui/app_toast.dart';
-import '../../core/ui/car_display_layout.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
 import '../settings/widgets/settings_sheet.dart';
@@ -356,68 +354,53 @@ class _DebugLogPageState extends ConsumerState<DebugLogPage> {
         _filteredEntries.isNotEmpty &&
         (!_followTail && (_awayFromBottom || _unreadCount > 0));
 
+    const contentPadding = EdgeInsets.symmetric(horizontal: 16);
     return Scaffold(
       backgroundColor: scheme.appSettingsSurface,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxWidth = CarDisplayLayout.contentConstraints(
-            context,
-            maxWidth: 720,
-          ).maxWidth;
-          final horizontalPadding = math.max(
-            16.0,
-            (constraints.maxWidth - maxWidth) / 2,
-          );
-          final contentPadding = EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-          );
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const ScrollHeaderSpacer(),
-              Padding(
-                padding: contentPadding.copyWith(top: 4, bottom: 8),
-                child: DebugLogControls(
-                  searchController: _searchController,
-                  searchFocusNode: _searchFocusNode,
-                  onSearchChanged: _onSearchChanged,
-                  selectedFilter: _selectedFilter,
-                  onFilterSelected: _onFilterSelected,
-                  errorCount: _errorCount,
-                  totalCount: _entries.length,
-                  visibleCount: _filteredEntries.length,
-                  followTail: _followTail,
-                  hasActiveFilters: _hasActiveFilters,
-                  onResetFilters: _resetFilters,
-                ),
-              ),
-              Expanded(
-                child: DebugLogStreamView(
-                  scrollController: _scrollController,
-                  contentPadding: contentPadding,
-                  floatingOverlap: floatingOverlap,
-                  listBottomPadding: listBottomPadding,
-                  loading: _loading,
-                  hasAnyEntries: _entries.isNotEmpty,
-                  entries: _filteredEntries,
-                  queryTokens: _queryTokens,
-                  followTail: _followTail,
-                  showJumpPill: showJumpPill,
-                  unreadCount: _unreadCount,
-                  scrollbarHintBuilder: _scrollbarHint,
-                  onPauseFollowTail: _pauseFollowTail,
-                  onResumeFollowTail: _resumeFollowTail,
-                  onJumpToLatest: () => _jumpToLatest(animated: true),
-                  onResetFilters: _resetFilters,
-                  onInspectEntry: (entry) =>
-                      unawaited(showDebugLogDetailSheet(context, entry)),
-                  onCopyEntry: (entry) => unawaited(_copySingleLine(entry)),
-                ),
-              ),
-            ],
-          );
-        },
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ScrollHeaderSpacer(),
+          Padding(
+            padding: contentPadding.copyWith(top: 4, bottom: 8),
+            child: DebugLogControls(
+              searchController: _searchController,
+              searchFocusNode: _searchFocusNode,
+              onSearchChanged: _onSearchChanged,
+              selectedFilter: _selectedFilter,
+              onFilterSelected: _onFilterSelected,
+              errorCount: _errorCount,
+              totalCount: _entries.length,
+              visibleCount: _filteredEntries.length,
+              followTail: _followTail,
+              hasActiveFilters: _hasActiveFilters,
+              onResetFilters: _resetFilters,
+            ),
+          ),
+          Expanded(
+            child: DebugLogStreamView(
+              scrollController: _scrollController,
+              contentPadding: contentPadding,
+              floatingOverlap: floatingOverlap,
+              listBottomPadding: listBottomPadding,
+              loading: _loading,
+              hasAnyEntries: _entries.isNotEmpty,
+              entries: _filteredEntries,
+              queryTokens: _queryTokens,
+              followTail: _followTail,
+              showJumpPill: showJumpPill,
+              unreadCount: _unreadCount,
+              scrollbarHintBuilder: _scrollbarHint,
+              onPauseFollowTail: _pauseFollowTail,
+              onResumeFollowTail: _resumeFollowTail,
+              onJumpToLatest: () => _jumpToLatest(animated: true),
+              onResetFilters: _resetFilters,
+              onInspectEntry: (entry) =>
+                  unawaited(showDebugLogDetailSheet(context, entry)),
+              onCopyEntry: (entry) => unawaited(_copySingleLine(entry)),
+            ),
+          ),
+        ],
       ),
     );
   }

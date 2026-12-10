@@ -114,5 +114,7 @@ bool _isGithubReleaseUri(Uri? uri) {
   if (uri == null || uri.scheme != 'https' || uri.host != 'github.com') {
     return false;
   }
-  return uri.path.startsWith('/KevinllBin/CyShineMusic/releases/');
+  return uri.path.toLowerCase().startsWith(
+    '/kevinllbin/cyshinemusic/releases/',
+  );
 }

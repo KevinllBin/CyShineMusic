@@ -22,7 +22,6 @@ import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
 import '../../core/ui/app_toast.dart';
-import '../../core/ui/car_display_layout.dart';
 import '../debug/widgets/log_recording_menu.dart';
 import '../equalizer/equalizer_store.dart';
 import '../player/sleep_timer_controller.dart';
@@ -95,15 +94,9 @@ class SettingsPage extends ConsumerWidget {
                 ShellBottomArea.contentPadding(context, 118),
               ),
               sliver: SliverToBoxAdapter(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: CarDisplayLayout.contentConstraints(
-                      context,
-                      maxWidth: 640,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                         if (section == null)
                           SettingsCard(
                             title: null,
@@ -761,8 +754,7 @@ class SettingsPage extends ConsumerWidget {
                               ],
                             ],
                           ),
-                        if (section == null) ...[
-                          const SizedBox(height: 16),
+                        if (section == null)
                           SettingsCard(
                             title: '配置',
                             children: [
@@ -786,7 +778,6 @@ class SettingsPage extends ConsumerWidget {
                               ),
                             ],
                           ),
-                        ],
                         if (section == null) ...[
                           const SizedBox(height: 32),
                           Text(
@@ -804,12 +795,10 @@ class SettingsPage extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
   }
 
   Future<void> _setBluetoothLyricEnabled(
@@ -837,7 +826,7 @@ class SettingsPage extends ConsumerWidget {
           '${two(now.hour)}${two(now.minute)}';
       var path = await FilePicker.platform.saveFile(
         dialogTitle: '导出应用配置',
-        fileName: 'CyShineMusic-settings_$timestamp.json',
+        fileName: '$appDisplayName-settings_$timestamp.json',
         type: FileType.custom,
         allowedExtensions: const ['json'],
         bytes: Platform.isAndroid || Platform.isIOS ? bytes : null,

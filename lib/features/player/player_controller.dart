@@ -1341,6 +1341,126 @@ class PlayerController extends StateNotifier<PlayerState>
     return _stopRemovedTrack();
   }
 
+  /// Stops playback and frees native file handles before deleting local files
+  /// on desktop platforms (especially Windows, which locks open files).
+  ///
+  /// Returns whether a matching track was actively playing before stopping.
+  Future<bool> releaseLocalPathsBeforeDelete(
+    Set<String> targetKeys, {
+    required String Function(String) pathKey,
+  }) async {
+    if (targetKeys.isEmpty) return false;
+    bool matchesPath(String? path) =>
+        path != null && path.isNotEmpty && targetKeys.contains(pathKey(path));
+
+    if (matchesPath(_grooveShiftEntry?.savedPath)) {
+      await _audioHandler.cancelGrooveShift();
+      if (!mounted) return false;
+    }
+
+    if (!matchesPath(state.track?.localPath)) return false;
+
+    final wasPlaying = state.playing || _audioHandler.playing;
+    final token = Object();
+    _requestToken = token;
+    _transportSuppressionToken = token;
+    _cancelNetworkResume();
+    _resetStallRecovery();
+    _positionCheckpointTimer?.cancel();
+    _positionCheckpointTimer = null;
+    try {
+      await _audioHandler.stop();
+    } catch (error) {
+      unawaited(AppLogger.write('player', 'stop before local delete: $error'));
+    }
+    if (!mounted || !identical(_requestToken, token)) return false;
+    _endTransportSuppression(token);
+    state = state.copyWith(playing: false);
+    return wasPlaying;
+  }
+
+  /// Removes deleted local files from the playback queue and advances or stops
+  /// playback if the currently loaded track was deleted.
+  Future<void> removeDeletedLocalPaths(
+    Set<String> deletedKeys, {
+    required String Function(String) pathKey,
+    bool resumeIfCurrentRemoved = false,
+  }) async {
+    if (deletedKeys.isEmpty) return;
+    bool matchesPath(String? path) =>
+        path != null && path.isNotEmpty && deletedKeys.contains(pathKey(path));
+
+    final currentDeleted = matchesPath(state.track?.localPath);
+    if (_queue.isEmpty) {
+      if (currentDeleted) {
+        await _stopRemovedTrack();
+      }
+      return;
+    }
+
+    final removedIndices = <int>{};
+    for (var i = 0; i < _queue.length; i++) {
+      if (matchesPath(_queue[i].savedPath)) {
+        removedIndices.add(i);
+      }
+    }
+    if (removedIndices.isEmpty && !currentDeleted) return;
+
+    final removingCurrent =
+        currentDeleted ||
+        (_queueIndex >= 0 && removedIndices.contains(_queueIndex));
+
+    int? replacementOldIndex;
+    if (removingCurrent && _playOrder.isNotEmpty) {
+      final start = _playOrderCursor >= 0 ? _playOrderCursor + 1 : 0;
+      for (var offset = 0; offset < _playOrder.length; offset++) {
+        final candidate = _playOrder[(start + offset) % _playOrder.length];
+        if (!removedIndices.contains(candidate) &&
+            _isPlayableEntry(_queue[candidate])) {
+          replacementOldIndex = candidate;
+          break;
+        }
+      }
+    }
+
+    final oldToNew = <int, int>{};
+    final nextQueue = <DownloadHistoryEntry>[];
+    for (var i = 0; i < _queue.length; i++) {
+      if (removedIndices.contains(i)) continue;
+      oldToNew[i] = nextQueue.length;
+      nextQueue.add(_queue[i]);
+    }
+    _queue = nextQueue;
+    _playOrder = [
+      for (final oldIndex in _playOrder) ?oldToNew[oldIndex],
+    ];
+    if (_queue.isEmpty) _queuePlaylistId = null;
+
+    if (!removingCurrent) {
+      _queueIndex = oldToNew[_queueIndex] ?? -1;
+      if (_hasCurrentQueueTrack) _alignPlayOrderCursor(_queueIndex);
+      _syncQueueAvailability();
+      _persistFullSession();
+      return;
+    }
+
+    final mappedReplacement = replacementOldIndex == null
+        ? null
+        : oldToNew[replacementOldIndex];
+    if (mappedReplacement == null) {
+      return _stopRemovedTrack();
+    }
+
+    _resetFailureBudget();
+    final playback = _playQueueIndex(
+      mappedReplacement,
+      autoPlay: resumeIfCurrentRemoved || _audioHandler.playing,
+    );
+    _syncQueueAvailability();
+    _persistFullSession();
+    return playback;
+  }
+
   Future<void> _stopRemovedTrack() async {
     final token = Object();
     _requestToken = token;
@@ -1620,6 +1740,9 @@ class PlayerController extends StateNotifier<PlayerState>
     _resetStallRecovery(position: state.position);
     _persistPositionCheckpoint();
   }
+
+  Future<void> setVolume(double volume) =>
+      _audioHandler.setVolume(volume.clamp(0.0, 1.0));
 
   void cyclePlaybackMode() {
     final next = switch (state.playbackMode) {

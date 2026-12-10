@@ -28,7 +28,7 @@ require(appChannel == "main" || appChannel == "dev") {
 
 val isDevChannel = appChannel == "dev"
 val appId = if (isDevChannel) "com.cyshine.music.dev" else "com.cyshine.music"
-val appLabel = if (isDevChannel) "栖弦dev" else "栖弦"
+val appLabel = if (isDevChannel) "CyshineMusic dev" else "CyshineMusic"
 
 val targetPlatformToAbi = mapOf(
     "android-arm" to "armeabi-v7a",

@@ -27,6 +27,7 @@ const String _kThemePaletteKey = 'theme_palette';
 const String _kColorStyleKey = 'theme_color_style';
 const String _kUseDynamicColorKey = 'use_dynamic_color';
 const String _kLiquidGlassModeKey = 'liquid_glass_mode';
+const String _kDesktopSidebarBlurKey = 'desktop_sidebar_blur';
 const String _kPlaylistArtworkColorsEnabledKey =
     'playlist_artwork_colors_enabled';
 const String _kFlowingLightEnabledKey = 'flowing_light_enabled';
@@ -119,6 +120,7 @@ class AppSettings {
     required this.colorStyle,
     required this.useDynamicColor,
     this.liquidGlassMode = LiquidGlassMode.standard,
+    this.desktopSidebarBlur = false,
     this.playlistArtworkColorsEnabled = true,
     required this.flowingLightEnabled,
     this.lyricViewBlurDisabled = false,
@@ -161,6 +163,7 @@ class AppSettings {
   final AppColorStyle colorStyle;
   final bool useDynamicColor;
   final LiquidGlassMode liquidGlassMode;
+  final bool desktopSidebarBlur;
   final bool playlistArtworkColorsEnabled;
 
   /// Whether the regular player backdrop animates its extracted colors.
@@ -236,6 +239,7 @@ class AppSettings {
     AppColorStyle? colorStyle,
     bool? useDynamicColor,
     LiquidGlassMode? liquidGlassMode,
+    bool? desktopSidebarBlur,
     bool? playlistArtworkColorsEnabled,
     bool? flowingLightEnabled,
     bool? lyricViewBlurDisabled,
@@ -281,6 +285,7 @@ class AppSettings {
     colorStyle: colorStyle ?? this.colorStyle,
     useDynamicColor: useDynamicColor ?? this.useDynamicColor,
     liquidGlassMode: liquidGlassMode ?? this.liquidGlassMode,
+    desktopSidebarBlur: desktopSidebarBlur ?? this.desktopSidebarBlur,
     playlistArtworkColorsEnabled:
         playlistArtworkColorsEnabled ?? this.playlistArtworkColorsEnabled,
     flowingLightEnabled: flowingLightEnabled ?? this.flowingLightEnabled,
@@ -434,6 +439,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       liquidGlassMode: LiquidGlassMode.fromCode(
         _prefs.getString(_kLiquidGlassModeKey),
       ),
+      desktopSidebarBlur: _prefs.getBool(_kDesktopSidebarBlurKey) ?? false,
       playlistArtworkColorsEnabled:
           _prefs.getBool(_kPlaylistArtworkColorsEnabledKey) ?? true,
       flowingLightEnabled: playerEffects.flowingLight,
@@ -649,6 +655,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(liquidGlassMode: mode);
   }
 
+  Future<void> setDesktopSidebarBlur(bool value) async {
+    await _prefs.setBool(_kDesktopSidebarBlurKey, value);
+    state = state.copyWith(desktopSidebarBlur: value);
+  }
+
   Future<void> setPlaylistArtworkColorsEnabled(bool value) async {
     await _prefs.setBool(_kPlaylistArtworkColorsEnabledKey, value);
     state = state.copyWith(playlistArtworkColorsEnabled: value);
@@ -790,6 +801,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       'colorStyle': state.colorStyle.code,
       'useDynamicColor': state.useDynamicColor,
       'liquidGlassMode': state.liquidGlassMode.code,
+      'desktopSidebarBlur': state.desktopSidebarBlur,
       'playlistArtworkColorsEnabled': state.playlistArtworkColorsEnabled,
       'flowingLightEnabled': state.flowingLightEnabled,
       'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
@@ -908,6 +920,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
         current.useDynamicColor,
       ),
       liquidGlassMode: _backupLiquidGlassMode(json, current.liquidGlassMode),
+      desktopSidebarBlur: _backupBool(
+        json,
+        'desktopSidebarBlur',
+        current.desktopSidebarBlur,
+      ),
       playlistArtworkColorsEnabled: _backupBool(
         json,
         'playlistArtworkColorsEnabled',
@@ -1038,6 +1055,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.setString(_kColorStyleKey, next.colorStyle.code),
       _prefs.setBool(_kUseDynamicColorKey, next.useDynamicColor),
       _prefs.setString(_kLiquidGlassModeKey, next.liquidGlassMode.code),
+      _prefs.setBool(_kDesktopSidebarBlurKey, next.desktopSidebarBlur),
       _prefs.setBool(
         _kPlaylistArtworkColorsEnabledKey,
         next.playlistArtworkColorsEnabled,
@@ -1343,6 +1361,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     'colorStyle': state.colorStyle.code,
     'useDynamicColor': state.useDynamicColor,
     'liquidGlassMode': state.liquidGlassMode.code,
+    'desktopSidebarBlur': state.desktopSidebarBlur,
     'playlistArtworkColorsEnabled': state.playlistArtworkColorsEnabled,
     'flowingLightEnabled': state.flowingLightEnabled,
     'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
@@ -1422,6 +1441,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final syncedGlass = rawGlass == null
         ? state.liquidGlassMode
         : LiquidGlassMode.fromCode(rawGlass as String);
+    final rawDesktopSidebarBlur = json['desktopSidebarBlur'];
+    if (json.containsKey('desktopSidebarBlur') &&
+        rawDesktopSidebarBlur is! bool) {
+      throw const FormatException('云端侧边栏背景模糊设置无效');
+    }
+    final syncedDesktopSidebarBlur =
+        rawDesktopSidebarBlur as bool? ?? state.desktopSidebarBlur;
     final rawPalette = json['themePalette'];
     if (rawPalette != null &&
         (rawPalette is! List ||
@@ -1469,6 +1495,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       colorStyle: syncedStyle,
       useDynamicColor: rawDynamic,
       liquidGlassMode: syncedGlass,
+      desktopSidebarBlur: syncedDesktopSidebarBlur,
       playlistArtworkColorsEnabled: syncedPlaylistColors,
       flowingLightEnabled: playerEffects.flowingLight,
       lyricViewBlurDisabled: rawLyricBlurDisabled as bool?,
@@ -1511,6 +1538,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
     }
     await _prefs.setBool(_kUseDynamicColorKey, rawDynamic);
     await _prefs.setString(_kLiquidGlassModeKey, syncedGlass.code);
+    if (rawDesktopSidebarBlur != null) {
+      await _prefs.setBool(_kDesktopSidebarBlurKey, syncedDesktopSidebarBlur);
+    }
     await _prefs.setBool(
       _kPlaylistArtworkColorsEnabledKey,
       syncedPlaylistColors,

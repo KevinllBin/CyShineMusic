@@ -1,5 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
@@ -10,12 +13,18 @@ import '../../../core/ui/cover_placeholder.dart';
 import '../../../theme/app_motion.dart';
 import '../../../theme/app_theme.dart';
 import '../../downloads/download_progress.dart';
+import '../../playlists/widgets/playlist_submenu_items.dart';
 import '../../songs/widgets/song_actions_menu.dart';
+
+bool get _isDesktopResultTile =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
 
 const double _resultCoverSize = 44;
 const double _resultRowMinHeight = 62;
 
-class SearchResultTile extends StatelessWidget {
+class SearchResultTile extends ConsumerWidget {
   const SearchResultTile({
     super.key,
     required this.music,
@@ -29,6 +38,7 @@ class SearchResultTile extends StatelessWidget {
     this.batchMode = false,
     this.selected = false,
     this.onToggleSelected,
+    this.batchContextMenuItemsBuilder,
   });
 
   final MusicInfo music;
@@ -42,9 +52,11 @@ class SearchResultTile extends StatelessWidget {
   final bool batchMode;
   final bool selected;
   final VoidCallback? onToggleSelected;
+  final List<prism.PopupMenuItem> Function(BuildContext context)?
+  batchContextMenuItemsBuilder;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final task = downloadTask;
     final done = task?.stage == DownloadStage.done;
@@ -62,121 +74,121 @@ class SearchResultTile extends StatelessWidget {
         ? scheme.errorContainer.withValues(alpha: 0.18)
         : Colors.transparent;
 
-    return AnimatedContainer(
-      duration: AppMotion.short,
-      curve: AppMotion.emphasized,
-      constraints: const BoxConstraints(minHeight: _resultRowMinHeight),
-      color: backgroundColor,
-      child: Material(
-        color: Colors.transparent,
-        child: Semantics(
-          button: true,
-          selected: batchMode && selected,
-          hint: batchMode ? '轻触选择歌曲' : '轻触播放',
-          child: InkWell(
-            onTap: batchMode ? onToggleSelected : onPlay,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _Cover(
-                    picUrl: coverUrl ?? music.meta.picUrl,
-                    loading: coverLoading,
-                    onError: onCoverError,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          music.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: batchMode && selected
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurface,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            height: 1.1,
-                            letterSpacing: 0,
+    final isDesktop = _isDesktopResultTile;
+    final batchItemsBuilder = batchContextMenuItemsBuilder;
+    final contextMenuEnabled =
+        !batchMode || (batchMode && batchItemsBuilder != null);
+
+    return prism.ContextMenuArea(
+      enabled: contextMenuEnabled,
+      useRootNavigator: true,
+      itemsBuilder: (menuContext) {
+        if (batchMode && batchItemsBuilder != null) {
+          return batchItemsBuilder(menuContext);
+        }
+        final submenuItems = isDesktop
+            ? buildAddMusicsToPlaylistSubmenuItems(
+                context: menuContext,
+                ref: ref,
+                musicsBuilder: () => [music],
+              )
+            : const <prism.PopupMenuItem>[];
+        return SongActionsMenu.onlineItems(
+          onPlay: onPlay,
+          onDownload: onDownload,
+          onAddToPlaylist: onAddToPlaylist,
+          addToPlaylistSubItems: submenuItems,
+          downloadTask: task,
+        );
+      },
+      child: AnimatedContainer(
+        duration: AppMotion.short,
+        curve: AppMotion.emphasized,
+        constraints: const BoxConstraints(minHeight: _resultRowMinHeight),
+        color: backgroundColor,
+        child: Material(
+          color: Colors.transparent,
+          child: Semantics(
+            button: true,
+            selected: batchMode && selected,
+            hint: batchMode ? '轻触选择歌曲' : '轻触播放',
+            child: InkWell(
+              onTap: batchMode ? onToggleSelected : onPlay,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _Cover(
+                      picUrl: coverUrl ?? music.meta.picUrl,
+                      loading: coverLoading,
+                      onError: onCoverError,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            music.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: batchMode && selected
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurface,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              height: 1.1,
+                              letterSpacing: 0,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            _SourceBadge(source: music.source),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                metadata,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: batchMode && selected
-                                      ? scheme.onPrimaryContainer.withValues(
-                                          alpha: 0.8,
-                                        )
-                                      : scheme.onSurfaceVariant,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.08,
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              _SourceBadge(source: music.source),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  metadata,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: batchMode && selected
+                                        ? scheme.onPrimaryContainer.withValues(
+                                            alpha: 0.8,
+                                          )
+                                        : scheme.onSurfaceVariant,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.08,
+                                  ),
                                 ),
                               ),
-                            ),
-                            // 暂时隐藏歌曲时长，恢复时取消下方整段注释即可。
-                            // if (music.interval?.trim().isNotEmpty ?? false) ...[
-                            //   const SizedBox(width: 5),
-                            //   Container(
-                            //     width: 2,
-                            //     height: 2,
-                            //     decoration: BoxDecoration(
-                            //       color: scheme.onSurfaceVariant.withValues(
-                            //         alpha: 0.46,
-                            //       ),
-                            //       shape: BoxShape.circle,
-                            //     ),
-                            //   ),
-                            //   const SizedBox(width: 5),
-                            //   Text(
-                            //     music.interval!,
-                            //     style: TextStyle(
-                            //       color: scheme.onSurfaceVariant.withValues(
-                            //         alpha: 0.78,
-                            //       ),
-                            //       fontSize: 10.5,
-                            //       fontWeight: FontWeight.w500,
-                            //       fontFeatures: const [
-                            //         FontFeature.tabularFigures(),
-                            //       ],
-                            //     ),
-                            //   ),
-                            // ],
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  if (batchMode)
-                    prism.Checkbox(
-                      value: selected,
-                      isCircle: true,
-                      onChanged: onToggleSelected == null
-                          ? null
-                          : (_) => onToggleSelected!(),
-                    )
-                  else
-                    SongActionsMenu.online(
-                      key: ValueKey('search-result-menu-${music.id}'),
-                      onDownload: onDownload,
-                      onAddToPlaylist: onAddToPlaylist,
-                      downloadTask: task,
-                    ),
-                ],
+                    const SizedBox(width: 4),
+                    if (batchMode)
+                      prism.Checkbox(
+                        value: selected,
+                        isCircle: true,
+                        onChanged: onToggleSelected == null
+                            ? null
+                            : (_) => onToggleSelected!(),
+                      )
+                    else if (!isDesktop)
+                      SongActionsMenu.online(
+                        key: ValueKey('search-result-menu-${music.id}'),
+                        onDownload: onDownload,
+                        onAddToPlaylist: onAddToPlaylist,
+                        downloadTask: task,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

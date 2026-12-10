@@ -667,6 +667,41 @@ void main() {
         hasLength(1),
       );
     });
+
+    test('reorders playlists and persists new order across reloads', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var container = _containerWith(prefs);
+      addTearDown(() => container.dispose());
+      final notifier = container.read(localPlaylistsProvider.notifier);
+
+      final first = await notifier.create('歌单 A');
+      final second = await notifier.create('歌单 B');
+      final third = await notifier.create('歌单 C');
+
+      expect(await notifier.reorder(0, 0), isFalse);
+      expect(await notifier.reorder(-1, 1), isFalse);
+      expect(await notifier.reorder(0, 3), isFalse);
+
+      expect(await notifier.reorder(0, 2), isTrue);
+      expect(
+        container.read(localPlaylistsProvider).map((p) => p.id).toList(),
+        [second.id, third.id, first.id],
+      );
+
+      expect(await notifier.reorder(2, 1), isTrue);
+      expect(
+        container.read(localPlaylistsProvider).map((p) => p.id).toList(),
+        [second.id, first.id, third.id],
+      );
+
+      container.dispose();
+      container = _containerWith(prefs);
+      expect(
+        container.read(localPlaylistsProvider).map((p) => p.id).toList(),
+        [second.id, first.id, third.id],
+      );
+    });
   });
 
   test(

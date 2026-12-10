@@ -1,5 +1,5 @@
 <resources>
-    <string name="music_widget_name">栖弦 · 音乐卡片</string>
+    <string name="music_widget_name">CyshineMusic · 音乐卡片</string>
     <string name="music_widget_description">封面取色的音乐卡片，可直接播放、暂停和切换歌曲</string>
     <string name="music_widget_previous">上一首</string>
     <string name="music_widget_play">播放</string>

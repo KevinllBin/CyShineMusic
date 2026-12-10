@@ -55,7 +55,7 @@ void main() {
     expect(find.byKey(const ValueKey('app-update-dialog')), findsOneWidget);
     expect(find.text('发现新版本'), findsOneWidget);
     expect(find.textContaining('1.0.1  →  1.1.0'), findsOneWidget);
-    expect(find.textContaining('栖弦 1.1.0'), findsOneWidget);
+    expect(find.textContaining('CyshineMusic 1.1.0'), findsOneWidget);
     expect(outcome, isNull);
 
     await tester.tap(find.byKey(const ValueKey('app-update-later')));
@@ -191,7 +191,7 @@ AppRelease _release({required String version, required String pageUri}) {
     version: Version.parse(version),
     tagName: 'v$version',
     pageUri: Uri.parse(pageUri),
-    title: '栖弦 $version',
+    title: 'CyshineMusic $version',
   );
 }
 

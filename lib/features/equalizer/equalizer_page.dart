@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../core/app_info.dart';
 import '../../core/ui/app_toast.dart';
-import '../../core/ui/car_display_layout.dart';
 import '../../theme/app_theme.dart';
 import '../settings/widgets/settings_action.dart';
 import '../settings/widgets/settings_menu.dart';
@@ -55,15 +55,9 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> {
               ShellBottomArea.contentPadding(context, 118),
             ),
             sliver: SliverToBoxAdapter(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: CarDisplayLayout.contentConstraints(
-                    context,
-                    maxWidth: 640,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                       SettingsCard(
                         children: [
                           SettingsSwitchAction(
@@ -168,11 +162,9 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> {
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
-    );
+        );
   }
 
   Future<T> _withHiddenToolbar<T>(Future<T> Function() action) async {
@@ -239,7 +231,7 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> {
       final bytes = Uint8List.fromList(utf8.encode(settings.toSpeq()));
       var path = await FilePicker.platform.saveFile(
         dialogTitle: '导出均衡器配置',
-        fileName: 'CyShineMusic.speq',
+        fileName: '$appDisplayName.speq',
         type: FileType.custom,
         allowedExtensions: const ['speq'],
         bytes: Platform.isAndroid || Platform.isIOS ? bytes : null,

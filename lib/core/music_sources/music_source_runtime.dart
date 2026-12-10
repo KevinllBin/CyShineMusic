@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +14,7 @@ import '../sdk/internal/builders.dart';
 import '../services/app_logger.dart';
 import 'music_source_models.dart';
 import 'music_source_updates.dart';
+import 'windows_music_source_runtime.dart';
 
 const _musicSourceResolveTimeout = Duration(seconds: 2);
 
@@ -32,12 +34,21 @@ class MusicSourceRuntime {
     void Function(MusicSourceUpdateNotice)? onUpdate,
   }) : _channel = channel ?? const MethodChannel(_channelName),
        _onUpdate = onUpdate {
-    _channel.setMethodCallHandler(_handleNativeEvent);
+    if (channel == null && Platform.isWindows) {
+      _windowsRuntime = WindowsMusicSourceRuntime(
+        onEvent: (method, args) => _handleNativeEvent(
+          MethodCall('event', <String, dynamic>{'type': method, ...args}),
+        ),
+      );
+    } else {
+      _channel.setMethodCallHandler(_handleNativeEvent);
+    }
   }
 
   static const String _channelName = 'cy_shine_music/music_source_runtime';
   final Dio _dio;
   final MethodChannel _channel;
+  WindowsMusicSourceRuntime? _windowsRuntime;
   final void Function(MusicSourceUpdateNotice)? _onUpdate;
   final Map<String, CancelToken> _httpRequests = {};
   Future<void> _operationTail = Future<void>.value();
@@ -105,17 +116,19 @@ class MusicSourceRuntime {
     _cancelHttpRequests('music source switched');
     _loadedSourceKey = null;
     try {
-      final result = await _channel
-          .invokeMapMethod<String, dynamic>('load', {
-            'id': record.id,
-            'name': record.name,
-            'description': record.description,
-            'author': record.author,
-            'homepage': record.homepage,
-            'version': record.version,
-            'sourceKey': record.runtimeKey,
-            'script': script,
-          })
+      final loadPayload = {
+        'id': record.id,
+        'name': record.name,
+        'description': record.description,
+        'author': record.author,
+        'homepage': record.homepage,
+        'version': record.version,
+        'sourceKey': record.runtimeKey,
+        'script': script,
+      };
+      final result = await (_windowsRuntime != null
+              ? _windowsRuntime!.load(loadPayload)
+              : _channel.invokeMapMethod<String, dynamic>('load', loadPayload))
           .timeout(const Duration(seconds: 12));
       if (result == null) {
         throw const MusicSourceRuntimeException('音源没有返回初始化信息');
@@ -147,12 +160,17 @@ class MusicSourceRuntime {
     required Quality quality,
   }) async {
     try {
-      final result = await _channel
-          .invokeMapMethod<String, dynamic>('resolve', {
-            'source': music.source.code,
-            'quality': quality.code,
-            'musicInfo': toOldMusicInfoJson(music, quality: quality),
-          })
+      final resolvePayload = {
+        'source': music.source.code,
+        'quality': quality.code,
+        'musicInfo': toOldMusicInfoJson(music, quality: quality),
+      };
+      final result = await (_windowsRuntime != null
+              ? _windowsRuntime!.resolve(resolvePayload)
+              : _channel.invokeMapMethod<String, dynamic>(
+                  'resolve',
+                  resolvePayload,
+                ))
           .timeout(_musicSourceResolveTimeout);
       if (result == null || (result['url'] as String? ?? '').trim().isEmpty) {
         throw const MusicSourceRuntimeException('音源没有返回播放地址');
@@ -181,7 +199,11 @@ class MusicSourceRuntime {
     _cancelHttpRequests('music source runtime disposed');
     _loadedSourceKey = null;
     try {
-      await _channel.invokeMethod<void>('dispose');
+      if (_windowsRuntime != null) {
+        await _windowsRuntime!.dispose();
+      } else {
+        await _channel.invokeMethod<void>('dispose');
+      }
     } on MissingPluginException {
       // Flutter tests and non-Android hosts do not install the native bridge.
     }
@@ -300,12 +322,17 @@ class MusicSourceRuntime {
     Map<String, dynamic>? response,
     String? error,
   }) async {
+    final payload = {
+      'requestId': requestId,
+      'response': response,
+      'error': error,
+    };
     try {
-      await _channel.invokeMethod<void>('httpResponse', {
-        'requestId': requestId,
-        'response': response,
-        'error': error,
-      });
+      if (_windowsRuntime != null) {
+        await _windowsRuntime!.httpResponse(payload);
+      } else {
+        await _channel.invokeMethod<void>('httpResponse', payload);
+      }
     } on MissingPluginException {
       // Runtime was disposed while the request was in flight.
     }
