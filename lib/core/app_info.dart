@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-const appDisplayName = 'CyshineMusic';
+const appDisplayName = 'CyShineMusic';
 const fallbackAppVersion = '1.0.0';
 
 final packageInfoProvider = FutureProvider<PackageInfo>((ref) {

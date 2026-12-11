@@ -8,10 +8,12 @@ import 'package:prism_ui/icons/glyph_icon.dart';
 import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../core/app_info.dart';
 import '../../core/services/desktop_window_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../../theme/app_motion.dart';
+import '../../theme/app_theme.dart';
 import '../player/player_controller.dart';
 import '../player/player_page.dart';
 import '../player/widgets/player_control_color.dart';
@@ -32,16 +34,18 @@ import 'widgets/desktop_sidebar.dart';
 import 'widgets/desktop_title_bar.dart';
 
 const _desktopTitleBarHeight = 36.0;
+const _taskbarProgressSteps = 400;
 
 /// Minimalist FlClash-inspired Prism UI desktop shell for Windows / macOS /
 /// Linux.
 ///
-/// Features a full-width chrome title bar with Windows 11 caption glyphs, a
-/// Prism [prism.NavigationSidebar] on `chromeSurface` (with native Windows
-/// Mica/Blur backdrop when available, elastic selection indicator, animated
-/// vector glyphs, and compact-window overlay mode), a clean `SurfaceLevel.page`
-/// content canvas, a centered floating bottom player capsule, and an immersive
-/// flowing light player overlay.
+/// Features a full-height Prism [prism.NavigationSidebar] on `chromeSurface`
+/// (with native Windows Mica/Blur backdrop when available, draggable top logo
+/// strip, elastic selection indicator, animated vector glyphs, and
+/// compact-window overlay mode) paired side-by-side with a full-height
+/// `SurfaceLevel.page` content canvas whose seamless top bar hosts the Windows
+/// 11 caption glyphs, a centered floating bottom player capsule, and an
+/// immersive flowing light player overlay.
 class DesktopAppShell extends ConsumerStatefulWidget {
   const DesktopAppShell({
     super.key,
@@ -74,6 +78,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   bool? _lastBackdropEnabled;
   bool? _lastBackdropDark;
   int? _lastBackdropTint;
+  bool? _lastMinimizeOnExit;
+  (bool, bool, bool, bool, String, String)? _lastTraySignature;
+  String? _lastWindowTitle;
+  (bool, bool, bool, bool, int, int)? _lastTaskbarSignature;
   String _playerReturnLocation = '/songs';
   final _desktopCapsuleKey = GlobalKey<DesktopFloatingPlayerCapsuleState>();
   final _sidebarKey = GlobalKey<prism.NavigationSidebarState>();
@@ -86,6 +94,8 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   void initState() {
     super.initState();
     unawaited(DesktopWindowService.enableFrameless());
+    DesktopWindowService.addTrayActionListener(_handleTrayAction);
+    DesktopWindowService.addTaskbarActionListener(_handleTrayAction);
     final startsOnPlayer = widget.location == '/player';
     _playerLayerMounted = startsOnPlayer;
     _playerReturnLocation = normalizedPlayerReturnLocation(
@@ -143,6 +153,8 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
 
   @override
   void dispose() {
+    DesktopWindowService.removeTrayActionListener(_handleTrayAction);
+    DesktopWindowService.removeTaskbarActionListener(_handleTrayAction);
     _playerReveal.dispose();
     _coverRotation.dispose();
     super.dispose();
@@ -154,7 +166,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     if (directories.isEmpty) {
       showAppToast(
         context,
-        '请先在「设置→权限、下载与目录」中选择本地音乐文件夹',
+        '请先在「设置→下载与目录」中选择本地音乐文件夹',
         type: AppToastType.warning,
       );
       return;
@@ -422,6 +434,148 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
   }
 
+  void _handleTrayAction(String action) {
+    if (!mounted) return;
+    switch (action) {
+      case 'show':
+        unawaited(DesktopWindowService.showWindow());
+      case 'toggle_play':
+        unawaited(ref.read(playerControllerProvider.notifier).toggle());
+      case 'previous':
+        unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
+      case 'next':
+        unawaited(ref.read(playerControllerProvider.notifier).playNext());
+      case 'exit':
+        unawaited(DesktopWindowService.exitApp());
+    }
+  }
+
+  void _syncMinimizeOnExit(bool enabled) {
+    if (!DesktopWindowService.isSupported || _lastMinimizeOnExit == enabled) {
+      return;
+    }
+    _lastMinimizeOnExit = enabled;
+    unawaited(DesktopWindowService.setMinimizeOnExit(enabled));
+  }
+
+  void _syncTray({
+    required bool playing,
+    required bool hasTrack,
+    required bool canPlayPrevious,
+    required bool canPlayNext,
+    required String title,
+    required String artist,
+  }) {
+    if (!DesktopWindowService.isSupported) return;
+    final cleanTitle = title.trim();
+    final cleanArtist = artist.trim();
+    final signature = (
+      playing,
+      hasTrack,
+      canPlayPrevious,
+      canPlayNext,
+      cleanTitle,
+      cleanArtist,
+    );
+    if (_lastTraySignature == signature) return;
+    _lastTraySignature = signature;
+
+    final summary = !hasTrack || cleanTitle.isEmpty
+        ? ''
+        : (cleanArtist.isNotEmpty ? '$cleanTitle - $cleanArtist' : cleanTitle);
+    final windowTitle = summary.isNotEmpty ? summary : appDisplayName;
+    if (_lastWindowTitle != windowTitle) {
+      _lastWindowTitle = windowTitle;
+      unawaited(DesktopWindowService.setWindowTitle(windowTitle));
+    }
+    final tooltip = summary.isNotEmpty
+        ? '$summary - $appDisplayName'
+        : appDisplayName;
+    final items = <DesktopTrayMenuItem>[
+      const DesktopTrayMenuItem(id: 'show', label: '显示主窗口'),
+      const DesktopTrayMenuItem.separator(),
+      if (summary.isNotEmpty)
+        DesktopTrayMenuItem(
+          id: 'now_playing',
+          label: _truncateTrayLabel(summary, maxLength: 34),
+          enabled: false,
+        ),
+      DesktopTrayMenuItem(
+        id: 'toggle_play',
+        label: playing ? '暂停' : '播放',
+        enabled: hasTrack,
+      ),
+      DesktopTrayMenuItem(
+        id: 'previous',
+        label: '上一首',
+        enabled: canPlayPrevious,
+      ),
+      DesktopTrayMenuItem(id: 'next', label: '下一首', enabled: canPlayNext),
+      const DesktopTrayMenuItem.separator(),
+      const DesktopTrayMenuItem(id: 'exit', label: '退出'),
+    ];
+    unawaited(DesktopWindowService.updateTray(tooltip: tooltip, items: items));
+  }
+
+  static ({
+    bool hasTrack,
+    bool playing,
+    bool canPlayPrevious,
+    bool canPlayNext,
+    int durationMs,
+    int bucket,
+  })
+  _selectTaskbarPlayback(PlayerState s) {
+    final durationMs = s.duration.inMilliseconds;
+    final positionMs = s.position.inMilliseconds;
+    final bucket = s.hasTrack && durationMs > 0
+        ? ((positionMs.clamp(0, durationMs) * _taskbarProgressSteps) ~/
+              durationMs)
+        : -1;
+    return (
+      hasTrack: s.hasTrack,
+      playing: s.playing,
+      canPlayPrevious: s.canPlayPrevious,
+      canPlayNext: s.canPlayNext,
+      durationMs: durationMs,
+      bucket: bucket,
+    );
+  }
+
+  void _syncTaskbarPlayback(PlayerState playerState) {
+    if (!DesktopWindowService.isSupported) return;
+    final selected = _selectTaskbarPlayback(playerState);
+    final signature = (
+      selected.hasTrack,
+      selected.playing,
+      selected.canPlayPrevious,
+      selected.canPlayNext,
+      selected.durationMs,
+      selected.bucket,
+    );
+    if (_lastTaskbarSignature == signature) return;
+    _lastTaskbarSignature = signature;
+    final positionMs = selected.durationMs > 0
+        ? playerState.position.inMilliseconds.clamp(0, selected.durationMs)
+        : 0;
+    unawaited(
+      DesktopWindowService.updateTaskbarPlayback(
+        hasTrack: selected.hasTrack,
+        playing: selected.playing,
+        canPlayPrevious: selected.canPlayPrevious,
+        canPlayNext: selected.canPlayNext,
+        positionMs: positionMs,
+        durationMs: selected.durationMs,
+      ),
+    );
+  }
+
+  static String _truncateTrayLabel(String text, {required int maxLength}) {
+    final runes = text.runes;
+    if (runes.length <= maxLength) return text;
+    return '${String.fromCharCodes(runes.take(maxLength - 1))}…';
+  }
+
   void _syncBackdrop(prism.ColorScheme prismScheme, {required bool enabled}) {
     if (!DesktopWindowService.isSupported) return;
     final dark = prismScheme.brightness == Brightness.dark;
@@ -471,6 +625,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       settingsProvider.select((s) => s.squareAlbumCoverEnabled),
       (_, _) => _syncCoverRotation(),
     );
+    ref.listen(
+      playerControllerProvider.select(_selectTaskbarPlayback),
+      (_, _) => _syncTaskbarPlayback(ref.read(playerControllerProvider)),
+    );
 
     final showPlayerBar = ref.watch(
       playerControllerProvider.select((s) => s.hasTrack || s.loading),
@@ -478,16 +636,50 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final sidebarBlur = ref.watch(
       settingsProvider.select((s) => s.desktopSidebarBlur),
     );
+    final minimizeOnExit = ref.watch(
+      settingsProvider.select((s) => s.desktopMinimizeOnExit),
+    );
+    final traySnapshot = ref.watch(
+      playerControllerProvider.select(
+        (s) => (
+          playing: s.playing,
+          hasTrack: s.hasTrack,
+          canPlayPrevious: s.canPlayPrevious,
+          canPlayNext: s.canPlayNext,
+          title: s.track?.title ?? '',
+          artist: s.track?.artist ?? '',
+        ),
+      ),
+    );
     final playlists = ref.watch(localPlaylistsProvider);
     final isPlayer = widget.location == '/player';
     final prismScheme = prism.Theme.of(context).colorScheme;
     _syncBackdrop(prismScheme, enabled: sidebarBlur);
+    _syncMinimizeOnExit(minimizeOnExit);
+    _syncTray(
+      playing: traySnapshot.playing,
+      hasTrack: traySnapshot.hasTrack,
+      canPlayPrevious: traySnapshot.canPlayPrevious,
+      canPlayNext: traySnapshot.canPlayNext,
+      title: traySnapshot.title,
+      artist: traySnapshot.artist,
+    );
+    if (_lastTaskbarSignature == null) {
+      _syncTaskbarPlayback(ref.read(playerControllerProvider));
+    }
     final effectiveBackdropOpacity = sidebarBlur ? _backdropOpacity : null;
-    final chromeSurface = prismScheme.chromeSurface;
-    final chromeBg = effectiveBackdropOpacity != null
-        ? chromeSurface.withValues(alpha: effectiveBackdropOpacity)
-        : chromeSurface;
     final pageBg = prism.SurfaceLevel.page.colorOf(prismScheme);
+    final materialScheme = Theme.of(context).colorScheme;
+    final contentSurfaceBg =
+        widget.location.startsWith('/settings') || widget.location == '/debug'
+        ? materialScheme.appSettingsSurface
+        : widget.location == '/discover'
+        ? materialScheme.appDiscoverySurface
+        : materialScheme.surface;
+    final showLibraryRefresh = isSongsLibraryLocation(widget.location);
+    final immersiveDetailTopBar = isImmersivePlaylistDetailLocation(
+      widget.location,
+    );
 
     return CallbackShortcuts(
       bindings: {
@@ -567,13 +759,12 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      Column(
+                      Row(
                         children: [
-                          DesktopTitleBar(
-                            height: _desktopTitleBarHeight,
-                            backgroundColor: chromeBg,
-                            showBottomDivider: true,
-                            leading: IgnorePointer(
+                          DesktopSidebar(
+                            sidebarKey: _sidebarKey,
+                            topHeaderHeight: _desktopTitleBarHeight,
+                            topHeaderLeading: IgnorePointer(
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(5),
                                 child: Image.asset(
@@ -583,95 +774,136 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                 ),
                               ),
                             ),
-                            trailing: Tooltip(
-                              message: '刷新当前音乐库',
-                              waitDuration: const Duration(milliseconds: 500),
-                              child: IconButton(
-                                key: const ValueKey(
-                                  'desktop-refresh-library-button',
+                            expanded: sidebarExpanded,
+                            location: widget.location,
+                            playlists: playlists,
+                            backdropOpacity: effectiveBackdropOpacity,
+                            bottomPadding: showPlayerBar ? 96 : 0,
+                            onToggle: canExpand
+                                ? () => setState(
+                                    () => _sidebarUserExpanded =
+                                        !sidebarExpanded,
+                                  )
+                                : null,
+                            onNavigate: _navigateTo,
+                            onCreatePlaylist: () =>
+                                unawaited(_createPlaylist()),
+                            onImportOnlinePlaylist: () =>
+                                _navigateTo('/playlists/import'),
+                            onImportLxPlaylist: _importingLx
+                                ? null
+                                : () => unawaited(_importLxPlaylist()),
+                            lxImportLabel: _importingLx
+                                ? _lxImportProgress ?? '正在导入'
+                                : '洛雪导入',
+                            onUpdatePlaylist: (playlist) =>
+                                unawaited(_updatePlaylist(playlist)),
+                            updatingPlaylistIds: _updatingPlaylistIds,
+                            onRenamePlaylist: (playlist) =>
+                                unawaited(_renamePlaylist(playlist)),
+                            onDeletePlaylist: (playlist) =>
+                                unawaited(_deletePlaylist(playlist)),
+                            onReorderPlaylists: (oldIndex, newIndex) =>
+                                unawaited(
+                                  ref
+                                      .read(localPlaylistsProvider.notifier)
+                                      .reorder(oldIndex, newIndex),
                                 ),
-                                icon: _refreshingLibrary
-                                    ? SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 1.8,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurface,
-                                        ),
-                                      )
-                                    : GlyphIcon(
-                                        prism_glyphs.AppGlyphs.refresh,
-                                        size: 16,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface
-                                            .withValues(alpha: 0.78),
-                                      ),
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 30,
-                                  height: 30,
-                                ),
-                                padding: EdgeInsets.zero,
-                                onPressed: _refreshingLibrary
-                                    ? null
-                                    : () => unawaited(_refreshLocalLibrary()),
-                              ),
-                            ),
                           ),
                           Expanded(
-                            child: Row(
-                              children: [
-                                DesktopSidebar(
-                                  sidebarKey: _sidebarKey,
-                                  expanded: sidebarExpanded,
-                                  location: widget.location,
-                                  playlists: playlists,
-                                  backdropOpacity: effectiveBackdropOpacity,
-                                  bottomPadding: showPlayerBar ? 96 : 0,
-                                  onToggle: canExpand
-                                      ? () => setState(
-                                          () => _sidebarUserExpanded =
-                                              !sidebarExpanded,
-                                        )
-                                      : null,
-                                  onNavigate: _navigateTo,
-                                  onCreatePlaylist: () =>
-                                      unawaited(_createPlaylist()),
-                                  onImportOnlinePlaylist: () =>
-                                      _navigateTo('/playlists/import'),
-                                  onImportLxPlaylist: _importingLx
-                                      ? null
-                                      : () => unawaited(_importLxPlaylist()),
-                                  lxImportLabel: _importingLx
-                                      ? _lxImportProgress ?? '正在导入'
-                                      : '洛雪导入',
-                                  onUpdatePlaylist: (playlist) =>
-                                      unawaited(_updatePlaylist(playlist)),
-                                  updatingPlaylistIds: _updatingPlaylistIds,
-                                  onRenamePlaylist: (playlist) =>
-                                      unawaited(_renamePlaylist(playlist)),
-                                  onDeletePlaylist: (playlist) =>
-                                      unawaited(_deletePlaylist(playlist)),
-                                  onReorderPlaylists: (oldIndex, newIndex) =>
-                                      unawaited(
-                                        ref
-                                            .read(
-                                              localPlaylistsProvider.notifier,
-                                            )
-                                            .reorder(oldIndex, newIndex),
-                                      ),
-                                ),
-                                Expanded(
-                                  child: ColoredBox(
-                                    color: pageBg,
-                                    child: RepaintBoundary(
-                                      child: ClipRect(child: widget.child),
+                            child: ColoredBox(
+                              key: const ValueKey('desktop-content-surface'),
+                              color: contentSurfaceBg,
+                              child: immersiveDetailTopBar
+                                  ? Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        RepaintBoundary(
+                                          child: ClipRect(child: widget.child),
+                                        ),
+                                        Positioned(
+                                          top: 0,
+                                          right: 0,
+                                          width:
+                                              DesktopWindowService.isSupported
+                                              ? 138
+                                              : 0,
+                                          height: _desktopTitleBarHeight,
+                                          child: const DesktopTitleBar(
+                                            height: _desktopTitleBarHeight,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      children: [
+                                        DesktopTitleBar(
+                                          height: _desktopTitleBarHeight,
+                                          trailing: showLibraryRefresh
+                                              ? Tooltip(
+                                                  message: '刷新当前音乐库',
+                                                  waitDuration: const Duration(
+                                                    milliseconds: 500,
+                                                  ),
+                                                  child: IconButton(
+                                                    key: const ValueKey(
+                                                      'desktop-refresh-library-button',
+                                                    ),
+                                                    icon: _refreshingLibrary
+                                                        ? SizedBox(
+                                                            width: 14,
+                                                            height: 14,
+                                                            child:
+                                                                CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      1.8,
+                                                                  color: Theme.of(
+                                                                    context,
+                                                                  ).colorScheme
+                                                                      .onSurface,
+                                                                ),
+                                                          )
+                                                        : GlyphIcon(
+                                                            prism_glyphs
+                                                                .AppGlyphs
+                                                                .refresh,
+                                                            size: 16,
+                                                            color:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .onSurface
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.78,
+                                                                    ),
+                                                          ),
+                                                    constraints:
+                                                        const BoxConstraints.tightFor(
+                                                          width: 30,
+                                                          height: 30,
+                                                        ),
+                                                    padding: EdgeInsets.zero,
+                                                    onPressed:
+                                                        _refreshingLibrary
+                                                        ? null
+                                                        : () => unawaited(
+                                                            _refreshLocalLibrary(),
+                                                          ),
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
+                                        Expanded(
+                                          child: RepaintBoundary(
+                                            child: ClipRect(
+                                              child: widget.child,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ),
-                              ],
                             ),
                           ),
                         ],

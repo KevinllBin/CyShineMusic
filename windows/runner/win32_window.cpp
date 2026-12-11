@@ -30,6 +30,23 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
+using GetSystemMetricsForDpiFn = int(WINAPI*)(int index, UINT dpi);
+
+int GetIconMetricForDpi(int index, UINT dpi) {
+  static const GetSystemMetricsForDpiFn fn = []() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) return static_cast<GetSystemMetricsForDpiFn>(nullptr);
+    return reinterpret_cast<GetSystemMetricsForDpiFn>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+  }();
+  if (fn != nullptr && dpi > 0) {
+    const int metric = fn(index, dpi);
+    if (metric > 0) {
+      return metric;
+    }
+  }
+  return GetSystemMetrics(index);
+}
 
 // Scale helper to convert logical scaler values to physical using passed in
 // scale factor
@@ -88,19 +105,26 @@ WindowClassRegistrar* WindowClassRegistrar::instance_ = nullptr;
 
 const wchar_t* WindowClassRegistrar::GetWindowClass() {
   if (!class_registered_) {
-    WNDCLASS window_class{};
+    WNDCLASSEX window_class{};
+    window_class.cbSize = sizeof(WNDCLASSEX);
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
     window_class.style = CS_HREDRAW | CS_VREDRAW;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
     window_class.hInstance = GetModuleHandle(nullptr);
-    window_class.hIcon =
-        LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
+    window_class.hIcon = static_cast<HICON>(LoadImage(
+        window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+        LR_DEFAULTCOLOR | LR_SHARED));
+    window_class.hIconSm = static_cast<HICON>(LoadImage(
+        window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR | LR_SHARED));
     window_class.hbrBackground = 0;
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
-    RegisterClass(&window_class);
+    RegisterClassEx(&window_class);
     class_registered_ = true;
   }
   return kWindowClassName;
@@ -144,6 +168,7 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  UpdateIcons(window, dpi);
   UpdateTheme(window);
 
   return OnCreate();
@@ -194,6 +219,7 @@ Win32Window::MessageHandler(HWND hwnd,
 
       SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,
                    newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+      UpdateIcons(hwnd, HIWORD(wparam));
 
       return 0;
     }
@@ -227,6 +253,14 @@ void Win32Window::Destroy() {
   if (window_handle_) {
     DestroyWindow(window_handle_);
     window_handle_ = nullptr;
+  }
+  if (big_icon_) {
+    DestroyIcon(big_icon_);
+    big_icon_ = nullptr;
+  }
+  if (small_icon_) {
+    DestroyIcon(small_icon_);
+    small_icon_ = nullptr;
   }
   if (g_active_window_count == 0) {
     WindowClassRegistrar::GetInstance()->UnregisterWindowClass();
@@ -270,6 +304,41 @@ bool Win32Window::OnCreate() {
 
 void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
+}
+
+void Win32Window::UpdateIcons(HWND const window, UINT dpi) {
+  if (!window) {
+    return;
+  }
+  HINSTANCE instance = GetModuleHandle(nullptr);
+  const int big_cx = GetIconMetricForDpi(SM_CXICON, dpi);
+  const int big_cy = GetIconMetricForDpi(SM_CYICON, dpi);
+  const int small_cx = GetIconMetricForDpi(SM_CXSMICON, dpi);
+  const int small_cy = GetIconMetricForDpi(SM_CYSMICON, dpi);
+
+  HICON new_big = static_cast<HICON>(
+      LoadImage(instance, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON, big_cx,
+                big_cy, LR_DEFAULTCOLOR));
+  if (new_big != nullptr) {
+    SendMessage(window, WM_SETICON, ICON_BIG,
+                reinterpret_cast<LPARAM>(new_big));
+    if (big_icon_ != nullptr) {
+      DestroyIcon(big_icon_);
+    }
+    big_icon_ = new_big;
+  }
+
+  HICON new_small = static_cast<HICON>(
+      LoadImage(instance, MAKEINTRESOURCE(IDI_APP_ICON), IMAGE_ICON, small_cx,
+                small_cy, LR_DEFAULTCOLOR));
+  if (new_small != nullptr) {
+    SendMessage(window, WM_SETICON, ICON_SMALL,
+                reinterpret_cast<LPARAM>(new_small));
+    if (small_icon_ != nullptr) {
+      DestroyIcon(small_icon_);
+    }
+    small_icon_ = new_small;
+  }
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

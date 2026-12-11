@@ -245,6 +245,12 @@ extension AppColorScheme on ColorScheme {
   Color get appSettingsSurface =>
       brightness == Brightness.dark ? surface : surfaceContainer;
 
+  /// Slightly off-white / elevated dark canvas for the desktop Discovery page
+  /// so white/card tiles retain crisp separation.
+  Color get appDiscoverySurface => brightness == Brightness.dark
+      ? const Color(0xFF19191B)
+      : const Color(0xFFFAFAFA);
+
   Color get appSurface => surfaceContainerLow.withValues(alpha: 1);
 
   Color get appContainerLow => surfaceContainerLow;

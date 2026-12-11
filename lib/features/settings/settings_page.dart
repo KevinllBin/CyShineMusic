@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,7 @@ import '../../core/services/permission_service.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/app_icon_service.dart';
+import '../../core/services/desktop_window_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
@@ -42,6 +45,9 @@ import 'widgets/settings_menu.dart';
 import 'widgets/storage_permission_card.dart';
 import 'widgets/storage_folder_picker_sheet.dart';
 
+bool get _isWindowsPlatform =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key, this.section});
 
@@ -49,6 +55,7 @@ class SettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isWindows = _isWindowsPlatform;
     final settings = ref.watch(settingsProvider);
     final sourceState = section == SettingsSection.network
         ? ref.watch(musicSourceControllerProvider)
@@ -56,7 +63,7 @@ class SettingsPage extends ConsumerWidget {
     final webDavState = section == SettingsSection.network
         ? ref.watch(webDavSyncControllerProvider)
         : null;
-    final equalizer = section == SettingsSection.playback
+    final equalizer = section == SettingsSection.playback && !isWindows
         ? ref.watch(equalizerProvider)
         : null;
     final searchSources = section == SettingsSection.playback
@@ -105,7 +112,7 @@ class SettingsPage extends ConsumerWidget {
                                 SettingsAction(
                                   key: ValueKey('settings-${category.name}'),
                                   icon: category.icon,
-                                  title: category.title,
+                                  title: category.displayTitle,
                                   trailing: Icons.chevron_right_rounded,
                                   destination: category.location,
                                 ),
@@ -130,17 +137,18 @@ class SettingsPage extends ConsumerWidget {
                                 destination: '/settings/sources',
                               ),
                               const AppleMusicSettingsAction(),
-                              SettingsSwitchAction(
-                                key: const ValueKey(
-                                  'source-file-picker-setting',
+                              if (!isWindows)
+                                SettingsSwitchAction(
+                                  key: const ValueKey(
+                                    'source-file-picker-setting',
+                                  ),
+                                  icon: Icons.snippet_folder_outlined,
+                                  title: '音源内置文件选择器',
+                                  value: settings.useBuiltInSourceFilePicker,
+                                  onChanged: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setUseBuiltInSourceFilePicker(value),
                                 ),
-                                icon: Icons.snippet_folder_outlined,
-                                title: '音源内置文件选择器',
-                                value: settings.useBuiltInSourceFilePicker,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setUseBuiltInSourceFilePicker(value),
-                              ),
                               SettingsAction(
                                 key: const ValueKey('webdav-sync-setting'),
                                 icon: Icons.cloud_sync_outlined,
@@ -149,26 +157,28 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/webdav',
                               ),
-                              SettingsMenuAction(
-                                key: const ValueKey('network-adapter-menu'),
-                                menuId: 'network-adapter-menu',
-                                icon: Icons.cable_rounded,
-                                title: '网络适配器',
-                                options: [
-                                  for (final mode in NetworkAdapterMode.values)
-                                    SettingsMenuOption(
-                                      id: mode.code,
-                                      label: mode.label,
-                                      selected:
-                                          mode == settings.networkAdapterMode,
-                                      onSelected: () => _setNetworkAdapter(
-                                        context,
-                                        ref,
-                                        mode,
+                              if (!isWindows)
+                                SettingsMenuAction(
+                                  key: const ValueKey('network-adapter-menu'),
+                                  menuId: 'network-adapter-menu',
+                                  icon: Icons.cable_rounded,
+                                  title: '网络适配器',
+                                  options: [
+                                    for (final mode
+                                        in NetworkAdapterMode.values)
+                                      SettingsMenuOption(
+                                        id: mode.code,
+                                        label: mode.label,
+                                        selected:
+                                            mode == settings.networkAdapterMode,
+                                        onSelected: () => _setNetworkAdapter(
+                                          context,
+                                          ref,
+                                          mode,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
+                                  ],
+                                ),
                               SettingsAction(
                                 key: const ValueKey('discovery-source-order'),
                                 icon: Icons.explore_outlined,
@@ -287,14 +297,15 @@ class SettingsPage extends ConsumerWidget {
                                     ),
                                 ],
                               ),
-                              SettingsAction(
-                                key: const ValueKey('equalizer-setting'),
-                                icon: Icons.graphic_eq_rounded,
-                                title: '均衡器',
-                                value: equalizer!.summary,
-                                trailing: Symbols.chevron_right,
-                                destination: '/settings/equalizer',
-                              ),
+                              if (!isWindows)
+                                SettingsAction(
+                                  key: const ValueKey('equalizer-setting'),
+                                  icon: Icons.graphic_eq_rounded,
+                                  title: '均衡器',
+                                  value: equalizer!.summary,
+                                  trailing: Symbols.chevron_right,
+                                  destination: '/settings/equalizer',
+                                ),
                               Consumer(
                                 builder: (context, ref, _) {
                                   final remaining = ref.watch(
@@ -324,55 +335,60 @@ class SettingsPage extends ConsumerWidget {
                                     .read(settingsProvider.notifier)
                                     .setAutoPlayOnStartup(value),
                               ),
-                              const SizedBox(height: 4),
-                              SettingsSwitchAction(
-                                key: const ValueKey('groove-shift-setting'),
-                                icon: Icons.auto_awesome_rounded,
-                                title: '智能过渡',
-                                value: settings.grooveShiftEnabled,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setGrooveShiftEnabled(value),
-                              ),
-                              SettingsSwitchAction(
-                                key: const ValueKey(
-                                  'allow-mix-with-others-setting',
+                              if (!isWindows) ...[
+                                const SizedBox(height: 4),
+                                SettingsSwitchAction(
+                                  key: const ValueKey('groove-shift-setting'),
+                                  icon: Icons.auto_awesome_rounded,
+                                  title: '智能过渡',
+                                  value: settings.grooveShiftEnabled,
+                                  onChanged: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setGrooveShiftEnabled(value),
                                 ),
-                                icon: Icons.multitrack_audio_rounded,
-                                title: '允许与其他 APP 共同播放',
-                                value: settings.allowMixWithOthers,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setAllowMixWithOthers(value),
-                              ),
-                              SettingsSwitchAction(
-                                key: const ValueKey('bluetooth-lyric-setting'),
-                                icon: Icons.bluetooth_audio_rounded,
-                                title: '显示蓝牙歌词',
-                                value: settings.bluetoothLyricEnabled,
-                                onChanged: (value) => _setBluetoothLyricEnabled(
-                                  context,
-                                  ref,
-                                  value,
+                                SettingsSwitchAction(
+                                  key: const ValueKey(
+                                    'allow-mix-with-others-setting',
+                                  ),
+                                  icon: Icons.multitrack_audio_rounded,
+                                  title: '允许与其他 APP 共同播放',
+                                  value: settings.allowMixWithOthers,
+                                  onChanged: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setAllowMixWithOthers(value),
                                 ),
-                              ),
-                              SettingsSwitchAction(
-                                key: const ValueKey(
-                                  'bluetooth-full-lyric-setting',
+                                SettingsSwitchAction(
+                                  key: const ValueKey(
+                                    'bluetooth-lyric-setting',
+                                  ),
+                                  icon: Icons.bluetooth_audio_rounded,
+                                  title: '显示蓝牙歌词',
+                                  value: settings.bluetoothLyricEnabled,
+                                  onChanged: (value) =>
+                                      _setBluetoothLyricEnabled(
+                                        context,
+                                        ref,
+                                        value,
+                                      ),
                                 ),
-                                icon: Icons.lyrics_rounded,
-                                title: '显示完整蓝牙歌词',
-                                value: settings.bluetoothFullLyricEnabled,
-                                onChanged: (value) =>
-                                    _setBluetoothFullLyricEnabled(
-                                      context,
-                                      ref,
-                                      value,
-                                    ),
-                              ),
+                                SettingsSwitchAction(
+                                  key: const ValueKey(
+                                    'bluetooth-full-lyric-setting',
+                                  ),
+                                  icon: Icons.lyrics_rounded,
+                                  title: '显示完整蓝牙歌词',
+                                  value: settings.bluetoothFullLyricEnabled,
+                                  onChanged: (value) =>
+                                      _setBluetoothFullLyricEnabled(
+                                        context,
+                                        ref,
+                                        value,
+                                      ),
+                                ),
+                              ],
                             ],
                           ),
-                        if (section == SettingsSection.downloads) ...[
+                        if (section == SettingsSection.downloads && !isWindows) ...[
                           const StoragePermissionCard(),
                           const SizedBox(height: 24),
                         ],
@@ -463,23 +479,26 @@ class SettingsPage extends ConsumerWidget {
                                           shape: const StadiumBorder(),
                                         ),
                                       ),
-                                      FilledButton.tonalIcon(
-                                        onPressed: () =>
-                                            _browseDownloadDir(context, ref),
-                                        icon: const Icon(
-                                          Icons.storage_rounded,
-                                          size: 18,
-                                        ),
-                                        label: const Text('浏览U盘'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
+                                      if (!isWindows)
+                                        FilledButton.tonalIcon(
+                                          onPressed: () => _browseDownloadDir(
+                                            context,
+                                            ref,
                                           ),
-                                          shape: const StadiumBorder(),
+                                          icon: const Icon(
+                                            Icons.storage_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text('浏览U盘'),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(0, 40),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                              vertical: 10,
+                                            ),
+                                            shape: const StadiumBorder(),
+                                          ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -560,23 +579,26 @@ class SettingsPage extends ConsumerWidget {
                                           shape: const StadiumBorder(),
                                         ),
                                       ),
-                                      FilledButton.tonalIcon(
-                                        onPressed: () =>
-                                            _browseLocalMusicDir(context, ref),
-                                        icon: const Icon(
-                                          Icons.storage_rounded,
-                                          size: 18,
-                                        ),
-                                        label: const Text('添加 U 盘文件夹'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
+                                      if (!isWindows)
+                                        FilledButton.tonalIcon(
+                                          onPressed: () => _browseLocalMusicDir(
+                                            context,
+                                            ref,
                                           ),
-                                          shape: const StadiumBorder(),
+                                          icon: const Icon(
+                                            Icons.storage_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text('添加 U 盘文件夹'),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(0, 40),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                              vertical: 10,
+                                            ),
+                                            shape: const StadiumBorder(),
+                                          ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -621,26 +643,29 @@ class SettingsPage extends ConsumerWidget {
                                     .read(settingsProvider.notifier)
                                     .setPlaylistArtworkColorsEnabled(value),
                               ),
-                              const SizedBox(height: 4),
-                              SettingsMenuAction(
-                                key: const ValueKey('navigation-mode-menu'),
-                                menuId: 'navigation-mode-menu',
-                                icon: Icons.view_day_outlined,
-                                title: '导航模式',
-                                options: [
-                                  for (final mode in AppNavigationMode.values)
-                                    SettingsMenuOption(
-                                      id: mode.code,
-                                      label: mode.label,
-                                      selected: mode == settings.navigationMode,
-                                      onSelected: () => _setNavigationMode(
-                                        context,
-                                        ref,
-                                        mode,
+                              if (!isWindows) ...[
+                                const SizedBox(height: 4),
+                                SettingsMenuAction(
+                                  key: const ValueKey('navigation-mode-menu'),
+                                  menuId: 'navigation-mode-menu',
+                                  icon: Icons.view_day_outlined,
+                                  title: '导航模式',
+                                  options: [
+                                    for (final mode in AppNavigationMode.values)
+                                      SettingsMenuOption(
+                                        id: mode.code,
+                                        label: mode.label,
+                                        selected:
+                                            mode == settings.navigationMode,
+                                        onSelected: () => _setNavigationMode(
+                                          context,
+                                          ref,
+                                          mode,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                              ],
                               SettingsMenuAction(
                                 key: const ValueKey('platform-button-position'),
                                 menuId: 'platform-button-position',
@@ -663,50 +688,52 @@ class SettingsPage extends ConsumerWidget {
                                     ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-                              SettingsSwitchAction(
-                                key: const ValueKey('car-pad-mode-setting'),
-                                icon: Icons.directions_car_filled_rounded,
-                                title: '车机/Pad 模式',
-                                value: settings.carPadModeEnabled,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setCarPadModeEnabled(value),
-                              ),
-                              const SizedBox(height: 4),
-                              SettingsSwitchAction(
-                                key: const ValueKey('car-display-setting'),
-                                icon: Icons.display_settings_rounded,
-                                title: '车机显示适配',
-                                value: settings.carDisplayEnabled,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setCarDisplayEnabled(value),
-                              ),
-                              if (settings.carDisplayEnabled)
-                                SettingsMenuAction(
-                                  menuId: 'car-display-size-menu',
-                                  icon: Icons.format_size_rounded,
-                                  title: '车机界面大小',
-                                  options: [
-                                    for (final option in {
-                                      0.85: '紧凑',
-                                      1.0: '标准',
-                                      1.25: '更大',
-                                    }.entries)
-                                      SettingsMenuOption(
-                                        id: option.key.toString(),
-                                        label: option.value,
-                                        selected:
-                                            settings.carDisplaySize ==
-                                            option.key,
-                                        onSelected: () => ref
-                                            .read(settingsProvider.notifier)
-                                            .setCarDisplaySize(option.key),
-                                      ),
-                                  ],
+                              if (!isWindows) ...[
+                                const SizedBox(height: 4),
+                                SettingsSwitchAction(
+                                  key: const ValueKey('car-pad-mode-setting'),
+                                  icon: Icons.directions_car_filled_rounded,
+                                  title: '车机/Pad 模式',
+                                  value: settings.carPadModeEnabled,
+                                  onChanged: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setCarPadModeEnabled(value),
                                 ),
-                              const SizedBox(height: 4),
+                                const SizedBox(height: 4),
+                                SettingsSwitchAction(
+                                  key: const ValueKey('car-display-setting'),
+                                  icon: Icons.display_settings_rounded,
+                                  title: '车机显示适配',
+                                  value: settings.carDisplayEnabled,
+                                  onChanged: (value) => ref
+                                      .read(settingsProvider.notifier)
+                                      .setCarDisplayEnabled(value),
+                                ),
+                                if (settings.carDisplayEnabled)
+                                  SettingsMenuAction(
+                                    menuId: 'car-display-size-menu',
+                                    icon: Icons.format_size_rounded,
+                                    title: '车机界面大小',
+                                    options: [
+                                      for (final option in {
+                                        0.85: '紧凑',
+                                        1.0: '标准',
+                                        1.25: '更大',
+                                      }.entries)
+                                        SettingsMenuOption(
+                                          id: option.key.toString(),
+                                          label: option.value,
+                                          selected:
+                                              settings.carDisplaySize ==
+                                              option.key,
+                                          onSelected: () => ref
+                                              .read(settingsProvider.notifier)
+                                              .setCarDisplaySize(option.key),
+                                        ),
+                                    ],
+                                  ),
+                                const SizedBox(height: 4),
+                              ],
                             ],
                           ),
                         ],
@@ -752,6 +779,24 @@ class SettingsPage extends ConsumerWidget {
                                   destination: '/debug',
                                 ),
                               ],
+                            ],
+                          ),
+                        if (section == null && DesktopWindowService.isSupported)
+                          SettingsCard(
+                            title: '桌面',
+                            children: [
+                              SettingsSwitchAction(
+                                key: const ValueKey(
+                                  'desktop-minimize-on-exit-switch',
+                                ),
+                                showIcon: false,
+                                title: '退出时最小化',
+                                subtitle: '关闭窗口时缩小到系统托盘',
+                                value: settings.desktopMinimizeOnExit,
+                                onChanged: (value) => ref
+                                    .read(settingsProvider.notifier)
+                                    .setDesktopMinimizeOnExit(value),
+                              ),
                             ],
                           ),
                         if (section == null)
@@ -940,9 +985,8 @@ class SettingsPage extends ConsumerWidget {
   }
 
   Future<void> _resetDownloadDir(BuildContext context, WidgetRef ref) async {
-    await ref
-        .read(settingsProvider.notifier)
-        .setDownloadDir(kDefaultDownloadDir);
+    final defaultDir = await resolveDefaultDownloadDir();
+    await ref.read(settingsProvider.notifier).setDownloadDir(defaultDir);
     unawaited(
       ref
           .read(localSongScanCacheProvider)
@@ -1197,6 +1241,8 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可写或授权已失效，请通过系统选择器重新选择'
+            : _isWindowsPlatform
+            ? '所选文件夹不可写，请重新选择'
             : '所选文件夹不可写，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,
       );
@@ -1222,6 +1268,8 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可读取或授权已失效，请通过系统选择器重新选择'
+            : _isWindowsPlatform
+            ? '所选文件夹不可读取，请重新选择'
             : '所选文件夹不可读取，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,
       );

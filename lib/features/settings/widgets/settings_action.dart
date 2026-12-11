@@ -176,25 +176,30 @@ class SettingsAction extends StatelessWidget {
 class SettingsSwitchAction extends StatelessWidget {
   const SettingsSwitchAction({
     super.key,
-    required this.icon,
+    this.icon,
     required this.title,
     this.subtitle = '',
     required this.value,
     required this.onChanged,
-  });
+    this.showIcon = true,
+  }) : assert(!showIcon || icon != null);
 
-  final IconData icon;
+  final IconData? icon;
   final String title;
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final bool showIcon;
 
   @override
   Widget build(BuildContext context) => _positionedRow(
     context,
     prism.DecorationListItem(
-      leading: SettingsSymbolBubble(icon: icon),
+      leading: showIcon && icon != null
+          ? SettingsSymbolBubble(icon: icon!)
+          : null,
       title: Text(title, maxLines: 2),
+      subtitle: subtitle.isNotEmpty ? Text(subtitle, maxLines: 2) : null,
       horizontalTitleGap: 12,
       onPressed: () => onChanged(!value),
       trailing: prism.Switch(value: value, onChanged: onChanged),

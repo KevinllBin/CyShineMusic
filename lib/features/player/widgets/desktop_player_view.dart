@@ -12,12 +12,15 @@ import 'desktop_player_controls.dart';
 import 'lyrics_panel.dart';
 import 'spinning_cover_art.dart';
 
+const double _kDesktopStageAnchor = 0.50;
+
 /// Immersive desktop player stage:
-/// - Left: large spinning vinyl disc (or rounded square cover) with a soft
-///   curved reflection directly beneath it (shadow-free so the reflection
-///   never shows a rectangular shadow box).
-/// - Right: clean full-height synced karaoke lyrics shifted gently rightward
-///   with no scrollbar.
+/// - Left half: vinyl disc (or rounded square cover) centered horizontally at
+///   25% of the window and vertically on [_kDesktopStageAnchor], with a tall,
+///   crisp mirrored reflection hanging below without shifting the disc upward.
+/// - Right half: full-height synced karaoke lyrics starting at the midline,
+///   with the active line (including the very first line) anchored on the same
+///   [_kDesktopStageAnchor] baseline as the disc center.
 /// - Bottom: uses the single unified [DesktopFloatingPlayerCapsule] (mounted
 ///   once in [DesktopAppShell] when inside the shell, or inline when standalone).
 class DesktopPlayerView extends ConsumerWidget {
@@ -48,35 +51,34 @@ class DesktopPlayerView extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(56, 48, 48, 108),
+          padding: const EdgeInsets.fromLTRB(0, 48, 0, 104),
           child: Row(
             children: [
               Expanded(
-                flex: 42,
-                child: Center(
-                  child: prism.ContextMenuArea(
-                    useRootNavigator: true,
-                    itemsBuilder: (menuContext) => buildDesktopPlayerMenuItems(
-                      context: menuContext,
-                      ref: ref,
-                    ),
-                    child: _DesktopVinylStage(
-                      track: track,
-                      loading: loading,
-                      square: square,
-                    ),
+                flex: 1,
+                child: prism.ContextMenuArea(
+                  useRootNavigator: true,
+                  itemsBuilder: (menuContext) => buildDesktopPlayerMenuItems(
+                    context: menuContext,
+                    ref: ref,
+                  ),
+                  child: _DesktopVinylStage(
+                    track: track,
+                    loading: loading,
+                    square: square,
                   ),
                 ),
               ),
-              const SizedBox(width: 84),
               Expanded(
-                flex: 58,
+                flex: 1,
                 child: Padding(
-                  padding: const EdgeInsets.only(left: 20),
+                  padding: const EdgeInsets.only(right: 52),
                   child: KeyedSubtree(
                     key: const ValueKey('desktop-player-lyrics'),
                     child: LyricsPanel(
                       horizontalPadding: 12,
+                      scrollAnchor: _kDesktopStageAnchor,
+                      centerFirstLine: true,
                       showTranslationOverride: showTranslation,
                       showTranslationToggle: false,
                     ),
@@ -120,20 +122,29 @@ class _DesktopVinylStage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final colWidth = constraints.maxWidth;
+        final stageHeight = constraints.maxHeight;
         final discSize = math
-            .min(constraints.maxWidth * 0.86, constraints.maxHeight * 0.64)
-            .clamp(220.0, 360.0);
+            .min(colWidth * 0.52, stageHeight * 0.58)
+            .clamp(220.0, 460.0);
+        final discLeft = (colWidth - discSize) / 2;
+        final discTop = (stageHeight * _kDesktopStageAnchor - discSize / 2)
+            .clamp(0.0, math.max(0.0, stageHeight - discSize))
+            .toDouble();
         final disc = _buildDisc(discSize, includeShadow: true);
         // Use a shadow-free copy for the reflection so no outer BoxShadow gets
         // clipped into a dark rectangle beneath the circular vinyl disc.
         final reflectionDisc = _buildDisc(discSize, includeShadow: false);
-        final reflectionHeight = (discSize * 0.36).floorToDouble();
-        return Column(
-          mainAxisSize: MainAxisSize.min,
+        const reflectionGap = 2.0;
+        final reflectionHeight = (discSize * 0.62).floorToDouble();
+
+        return Stack(
+          clipBehavior: Clip.none,
           children: [
-            disc,
-            SizedBox(
-              width: (discSize + 24).ceilToDouble(),
+            Positioned(
+              left: discLeft - 8,
+              top: discTop + discSize + reflectionGap,
+              width: discSize + 16,
               height: reflectionHeight,
               child: IgnorePointer(
                 child: ShaderMask(
@@ -141,20 +152,20 @@ class _DesktopVinylStage extends StatelessWidget {
                   shaderCallback: (bounds) => const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: [0.0, 0.10, 0.52, 0.85, 1.0],
+                    stops: [0.0, 0.28, 0.62, 0.88, 1.0],
                     colors: [
-                      Color(0x00FFFFFF),
-                      Color(0x42FFFFFF),
-                      Color(0x16FFFFFF),
+                      Color(0x5CFFFFFF),
+                      Color(0x30FFFFFF),
+                      Color(0x0EFFFFFF),
                       Color(0x00FFFFFF),
                       Color(0x00FFFFFF),
                     ],
                   ).createShader(bounds),
                   // Inset the inner clip from the bottom edge of the ShaderMask
-                  // layer so fractional-DPI rounding can never leave an
-                  // unmasked 1px row of the reflection below `bounds.bottom`.
+                  // layer while the gradient reaches 0 by stop 0.88, so
+                  // fractional-DPI rounding can never leave an unmasked 1px row.
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: ClipRect(
                       child: OverflowBox(
                         alignment: Alignment.topCenter,
@@ -162,24 +173,31 @@ class _DesktopVinylStage extends StatelessWidget {
                         maxWidth: discSize,
                         minHeight: discSize,
                         maxHeight: discSize,
-                        child: Transform.translate(
-                          offset: const Offset(0, 6),
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(
-                              sigmaX: 3.0,
-                              sigmaY: 3.0,
-                              tileMode: TileMode.decal,
-                            ),
-                            child: Transform.flip(
-                              flipY: true,
-                              child: reflectionDisc,
-                            ),
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: 0.8,
+                            sigmaY: 0.8,
+                            tileMode: TileMode.decal,
+                          ),
+                          child: Transform.flip(
+                            flipY: true,
+                            child: reflectionDisc,
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
+              ),
+            ),
+            Positioned(
+              left: discLeft,
+              top: discTop,
+              width: discSize,
+              height: discSize,
+              child: KeyedSubtree(
+                key: const ValueKey('desktop-player-disc'),
+                child: disc,
               ),
             ),
           ],
@@ -206,9 +224,9 @@ class _DesktopVinylStage extends StatelessWidget {
                 boxShadow: includeShadow
                     ? [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.42),
-                          blurRadius: 36,
-                          offset: const Offset(0, 18),
+                          color: Colors.black.withValues(alpha: 0.34),
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
                         ),
                       ]
                     : const [],
@@ -224,23 +242,23 @@ class _DesktopVinylStage extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: const RadialGradient(
           colors: [
-            Color(0xFF1A1A1D),
-            Color(0xFF0E0E10),
-            Color(0xFF1C1C20),
-            Color(0xFF0B0B0D),
+            Color(0xFF0A0A0C),
+            Color(0xFF141418),
+            Color(0xFF09090B),
+            Color(0xFF050507),
           ],
-          stops: [0.58, 0.72, 0.86, 1.0],
+          stops: [0.62, 0.76, 0.90, 1.0],
         ),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.08),
-          width: 1.2,
+          color: Colors.white.withValues(alpha: 0.05),
+          width: 1.0,
         ),
         boxShadow: includeShadow
             ? [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.48),
-                  blurRadius: 38,
-                  offset: const Offset(0, 16),
+                  color: Colors.black.withValues(alpha: 0.34),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
               ]
             : null,

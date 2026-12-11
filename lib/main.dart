@@ -8,10 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/services/app_logger.dart';
+import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/storage/settings_store.dart';
 import 'features/player/player_audio_handler.dart';
 import 'features/player/music_home_widget_service.dart';
+import 'features/shell/desktop_volume_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +50,15 @@ Future<void> _startApp() async {
   final audioHandler = await initializePlayerAudioHandler(
     allowMixWithOthers: readAllowMixWithOthersPreference(prefs),
   );
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    final savedVolume = DesktopVolumeState.fromPreferences(
+      prefs,
+    ).effectiveVolume;
+    await audioHandler.setVolume(savedVolume);
+  }
+  if (DesktopWindowService.isSupported) {
+    await DesktopWindowService.getMusicDirectory();
+  }
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),

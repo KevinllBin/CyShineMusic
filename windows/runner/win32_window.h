@@ -90,6 +90,9 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  // Updates the window's large and small icons for the given monitor DPI.
+  void UpdateIcons(HWND const window, UINT dpi);
+
   bool quit_on_close_ = false;
 
   // window handle for top level window.
@@ -97,6 +100,10 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Owned DPI-scaled window icons applied via WM_SETICON.
+  HICON big_icon_ = nullptr;
+  HICON small_icon_ = nullptr;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

@@ -127,7 +127,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('CyshineMusic'), findsOneWidget);
+    expect(find.text('CyShineMusic'), findsOneWidget);
     expect(find.text('栖弦'), findsNothing);
     expect(find.text('音乐下载'), findsNothing);
     await tester.pump(const Duration(milliseconds: 50));

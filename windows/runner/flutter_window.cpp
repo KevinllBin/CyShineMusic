@@ -3,19 +3,26 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <flutter_windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <windowsx.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "resource.h"
+#include "utils.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 
 namespace {
@@ -36,6 +43,202 @@ constexpr int32_t kAccentDisabled = 0;
 constexpr int32_t kAccentEnableBlurBehind = 3;
 constexpr int32_t kWcaAccentPolicy = 19;
 constexpr double kBackdropChromeOpacity = 0.5;
+constexpr wchar_t kWindowStateRegKey[] = L"Software\\CyshineMusic\\WindowState";
+constexpr DWORD kWindowStateVersion = 1;
+constexpr int32_t kMinWindowLogicalWidth = 860;
+constexpr int32_t kMinWindowLogicalHeight = 560;
+constexpr UINT kWmTrayIcon = WM_APP + 101;
+constexpr UINT kTrayIconId = 1;
+constexpr UINT_PTR kTrayRetryTimerId = 2001;
+constexpr UINT kTrayRetryIntervalMs = 2000;
+constexpr UINT kTrayCommandBase = 30001;
+constexpr DWORD kFirstDarkMenuBuild = 18362;
+constexpr int32_t kPreferredAppModeAllowDark = 1;
+constexpr wchar_t kActivateWindowMsgName[] = L"CyshineMusic.ActivateWindow";
+constexpr wchar_t kAppDisplayName[] = L"CyShineMusic";
+constexpr wchar_t kMainWindowPropName[] = L"CyShineMusic.MainWindow";
+constexpr UINT kThumbButtonPrevId = 4001;
+constexpr UINT kThumbButtonPlayPauseId = 4002;
+constexpr UINT kThumbButtonNextId = 4003;
+
+enum class MediaGlyph { kPrevious, kPlay, kPause, kNext };
+
+using GetSystemMetricsForDpiFn = int(WINAPI*)(int index, UINT dpi);
+
+bool IsTaskbarLightTheme() {
+  DWORD light = 0;
+  DWORD size = sizeof(light);
+  const LSTATUS status = RegGetValueW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+  return status == ERROR_SUCCESS && light != 0;
+}
+
+int GetThumbIconSizeForDpi(HWND hwnd, UINT dpi_override) {
+  UINT dpi = dpi_override;
+  if (dpi == 0 && hwnd != nullptr) {
+    dpi = GetDpiForWindow(hwnd);
+  }
+  static const GetSystemMetricsForDpiFn fn = []() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) return static_cast<GetSystemMetricsForDpiFn>(nullptr);
+    return reinterpret_cast<GetSystemMetricsForDpiFn>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+  }();
+  int metric = 0;
+  if (fn != nullptr && dpi > 0) {
+    metric = fn(SM_CXSMICON, dpi);
+  }
+  if (metric <= 0) {
+    metric = GetSystemMetrics(SM_CXSMICON);
+  }
+  return (std::clamp)(metric, 16, 64);
+}
+
+bool InsideRect(float u, float v, float x0, float y0, float x1, float y1) {
+  return u >= x0 && u <= x1 && v >= y0 && v <= y1;
+}
+
+bool InsideTriangle(float u, float v, float x0, float y0, float x1, float y1,
+                    float x2, float y2) {
+  auto edge = [](float ax, float ay, float bx, float by, float px, float py) {
+    return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
+  };
+  const float d0 = edge(x0, y0, x1, y1, u, v);
+  const float d1 = edge(x1, y1, x2, y2, u, v);
+  const float d2 = edge(x2, y2, x0, y0, u, v);
+  const bool has_neg = (d0 < 0.0f) || (d1 < 0.0f) || (d2 < 0.0f);
+  const bool has_pos = (d0 > 0.0f) || (d1 > 0.0f) || (d2 > 0.0f);
+  return !(has_neg && has_pos);
+}
+
+bool SampleMediaGlyph(MediaGlyph glyph, float u, float v) {
+  switch (glyph) {
+    case MediaGlyph::kPrevious:
+      return InsideRect(u, v, 0.16f, 0.20f, 0.27f, 0.80f) ||
+             InsideTriangle(u, v, 0.31f, 0.50f, 0.84f, 0.20f, 0.84f, 0.80f);
+    case MediaGlyph::kPlay:
+      return InsideTriangle(u, v, 0.24f, 0.16f, 0.84f, 0.50f, 0.24f, 0.84f);
+    case MediaGlyph::kPause:
+      return InsideRect(u, v, 0.23f, 0.18f, 0.41f, 0.82f) ||
+             InsideRect(u, v, 0.59f, 0.18f, 0.77f, 0.82f);
+    case MediaGlyph::kNext:
+      return InsideTriangle(u, v, 0.16f, 0.20f, 0.69f, 0.50f, 0.16f, 0.80f) ||
+             InsideRect(u, v, 0.73f, 0.20f, 0.84f, 0.80f);
+  }
+  return false;
+}
+
+HICON CreateMediaGlyphIcon(MediaGlyph glyph, int size, bool light_foreground) {
+  if (size <= 0) return nullptr;
+  BITMAPV5HEADER bi = {};
+  bi.bV5Size = sizeof(bi);
+  bi.bV5Width = size;
+  bi.bV5Height = -size;
+  bi.bV5Planes = 1;
+  bi.bV5BitCount = 32;
+  bi.bV5Compression = BI_BITFIELDS;
+  bi.bV5RedMask = 0x00FF0000;
+  bi.bV5GreenMask = 0x0000FF00;
+  bi.bV5BlueMask = 0x000000FF;
+  bi.bV5AlphaMask = 0xFF000000;
+
+  void* bits = nullptr;
+  HDC screen_dc = GetDC(nullptr);
+  HBITMAP color_bmp = CreateDIBSection(
+      screen_dc, reinterpret_cast<const BITMAPINFO*>(&bi), DIB_RGB_COLORS,
+      &bits, nullptr, 0);
+  if (screen_dc != nullptr) {
+    ReleaseDC(nullptr, screen_dc);
+  }
+  if (!color_bmp || !bits) {
+    if (color_bmp) DeleteObject(color_bmp);
+    return nullptr;
+  }
+
+  const uint32_t base_r = light_foreground ? 255u : 31u;
+  const uint32_t base_g = light_foreground ? 255u : 31u;
+  const uint32_t base_b = light_foreground ? 255u : 31u;
+  const float inv_size = 1.0f / static_cast<float>(size);
+  auto* pixels = static_cast<uint32_t*>(bits);
+
+  for (int py = 0; py < size; ++py) {
+    for (int px = 0; px < size; ++px) {
+      int hits = 0;
+      for (int sy = 0; sy < 4; ++sy) {
+        const float v = (static_cast<float>(py) + (sy + 0.5f) * 0.25f) * inv_size;
+        for (int sx = 0; sx < 4; ++sx) {
+          const float u =
+              (static_cast<float>(px) + (sx + 0.5f) * 0.25f) * inv_size;
+          if (SampleMediaGlyph(glyph, u, v)) {
+            ++hits;
+          }
+        }
+      }
+      const uint32_t alpha = static_cast<uint32_t>((hits * 255 + 8) / 16);
+      const uint32_t r = (base_r * alpha + 127u) / 255u;
+      const uint32_t g = (base_g * alpha + 127u) / 255u;
+      const uint32_t b = (base_b * alpha + 127u) / 255u;
+      pixels[static_cast<size_t>(py) * static_cast<size_t>(size) +
+             static_cast<size_t>(px)] =
+          (alpha << 24) | (r << 16) | (g << 8) | b;
+    }
+  }
+
+  HBITMAP mask_bmp = CreateBitmap(size, size, 1, 1, nullptr);
+  if (!mask_bmp) {
+    DeleteObject(color_bmp);
+    return nullptr;
+  }
+
+  ICONINFO ii = {};
+  ii.fIcon = TRUE;
+  ii.hbmColor = color_bmp;
+  ii.hbmMask = mask_bmp;
+  HICON icon = CreateIconIndirect(&ii);
+  DeleteObject(mask_bmp);
+  DeleteObject(color_bmp);
+  return icon;
+}
+
+bool TryReadInt64(const flutter::EncodableMap& args, const char* key,
+                  int64_t* out) {
+  auto it = args.find(flutter::EncodableValue(key));
+  if (it == args.end()) return false;
+  if (const auto* v32 = std::get_if<int32_t>(&it->second)) {
+    *out = static_cast<int64_t>(*v32);
+    return true;
+  }
+  if (const auto* v64 = std::get_if<int64_t>(&it->second)) {
+    *out = *v64;
+    return true;
+  }
+  return false;
+}
+
+using SetPreferredAppModeFn = int32_t(WINAPI*)(int32_t);
+using FlushMenuThemesFn = void(WINAPI*)();
+
+bool ReadRegInt32(HKEY key, const wchar_t* name, int32_t* out) {
+  DWORD type = 0;
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  const LSTATUS status =
+      RegQueryValueExW(key, name, nullptr, &type,
+                       reinterpret_cast<LPBYTE>(&value), &size);
+  if (status != ERROR_SUCCESS || type != REG_DWORD || size != sizeof(value)) {
+    return false;
+  }
+  *out = static_cast<int32_t>(value);
+  return true;
+}
+
+void WriteRegInt32(HKEY key, const wchar_t* name, int32_t value) {
+  const DWORD raw = static_cast<DWORD>(value);
+  RegSetValueExW(key, name, 0, REG_DWORD,
+                 reinterpret_cast<const BYTE*>(&raw), sizeof(raw));
+}
 
 struct AccentPolicy {
   int32_t accent_state;
@@ -119,6 +322,30 @@ std::wstring Utf8ToWide(const std::string& utf8) {
   MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
                       static_cast<int>(utf8.size()), wide.data(), required);
   return wide;
+}
+
+std::wstring Utf8ToWideDisplay(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int required = MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (required <= 0) return {};
+  std::wstring wide(static_cast<size_t>(required), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      wide.data(), required);
+  return wide;
+}
+
+// Win32 menus treat '&' as a mnemonic prefix, so double literal ampersands.
+std::wstring EscapeWin32MenuLabel(const std::wstring& label) {
+  std::wstring escaped;
+  escaped.reserve(label.size());
+  for (wchar_t ch : label) {
+    if (ch == L'&') {
+      escaped.push_back(L'&');
+    }
+    escaped.push_back(ch);
+  }
+  return escaped;
 }
 
 bool MoveFileToRecycleBin(HWND hwnd, const std::string& utf8_path,
@@ -218,6 +445,36 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  HWND hwnd = GetHandle();
+  if (hwnd) {
+    SetPropW(hwnd, kMainWindowPropName, reinterpret_cast<HANDLE>(1));
+  }
+  RestoreWindowBounds(hwnd);
+  taskbar_created_msg_ = RegisterWindowMessageW(L"TaskbarCreated");
+  taskbar_button_created_msg_ = RegisterWindowMessageW(L"TaskbarButtonCreated");
+  activate_window_msg_ = RegisterWindowMessageW(kActivateWindowMsgName);
+  if (hwnd) {
+    // Allow Shell/Explorer (medium integrity) to deliver taskbar thumbnail
+    // button clicks (WM_COMMAND / THBN_CLICKED), tray callbacks, taskbar
+    // recreation notices, and single-instance activation even when this app
+    // runs elevated.
+    ChangeWindowMessageFilterEx(hwnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, kWmTrayIcon, MSGFLT_ALLOW, nullptr);
+    if (taskbar_created_msg_ != 0) {
+      ChangeWindowMessageFilterEx(hwnd, taskbar_created_msg_, MSGFLT_ALLOW,
+                                  nullptr);
+    }
+    if (taskbar_button_created_msg_ != 0) {
+      ChangeWindowMessageFilterEx(hwnd, taskbar_button_created_msg_,
+                                  MSGFLT_ALLOW, nullptr);
+    }
+    if (activate_window_msg_ != 0) {
+      ChangeWindowMessageFilterEx(hwnd, activate_window_msg_, MSGFLT_ALLOW,
+                                  nullptr);
+    }
+  }
+  InitializeDarkMenus();
+
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -235,8 +492,28 @@ bool FlutterWindow::OnCreate() {
   SetWindowSubclass(child_hwnd, FlutterViewSubclassProc, kFlutterViewSubclassId,
                     reinterpret_cast<DWORD_PTR>(GetHandle()));
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    HWND hwnd = GetHandle();
+    if (hwnd && restore_maximized_) {
+      ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+    } else {
+      this->Show();
+    }
+    shown_ = true;
+    if (hwnd) {
+      if (!IsZoomed(hwnd) && !IsIconic(hwnd)) {
+        UpdateNormalRect(hwnd);
+      }
+      if (frameless_ && IsWindows11()) {
+        const int32_t corner_pref =
+            IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
+        DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
+                              sizeof(corner_pref));
+      }
+      NotifyMaximizedChanged(IsZoomed(hwnd) != 0);
+      InitializeTaskbarList(hwnd);
+      ApplyTaskbarPlayback(hwnd);
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -322,9 +599,131 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
           ShowWindow(hwnd, was_maximized ? SW_RESTORE : SW_MAXIMIZE);
           result->Success(flutter::EncodableValue(!was_maximized));
         } else if (method == "isMaximized") {
-          result->Success(flutter::EncodableValue(IsZoomed(hwnd) != 0));
+          const bool maximized =
+              IsZoomed(hwnd) != 0 || (!shown_ && restore_maximized_);
+          result->Success(flutter::EncodableValue(maximized));
         } else if (method == "close") {
           PostMessage(hwnd, WM_CLOSE, 0, 0);
+          result->Success();
+        } else if (method == "setMinimizeOnExit") {
+          if (const auto* value = std::get_if<bool>(call.arguments())) {
+            minimize_on_exit_ = *value;
+          }
+          result->Success();
+        } else if (method == "updateTray") {
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (auto it = args->find(flutter::EncodableValue("tooltip"));
+                it != args->end()) {
+              if (const auto* tip = std::get_if<std::string>(&it->second)) {
+                const std::wstring wide_tip = Utf8ToWideDisplay(*tip);
+                tray_tooltip_ =
+                    wide_tip.empty() ? kAppDisplayName : wide_tip;
+              }
+            }
+            if (auto it = args->find(flutter::EncodableValue("items"));
+                it != args->end()) {
+              if (const auto* list =
+                      std::get_if<flutter::EncodableList>(&it->second)) {
+                std::vector<TrayMenuItem> parsed;
+                parsed.reserve(list->size());
+                for (const auto& raw_item : *list) {
+                  const auto* map = std::get_if<flutter::EncodableMap>(&raw_item);
+                  if (!map) continue;
+                  TrayMenuItem item;
+                  if (auto sep = map->find(flutter::EncodableValue("separator"));
+                      sep != map->end()) {
+                    if (const auto* v = std::get_if<bool>(&sep->second)) {
+                      item.separator = *v;
+                    }
+                  }
+                  if (!item.separator) {
+                    if (auto id_it = map->find(flutter::EncodableValue("id"));
+                        id_it != map->end()) {
+                      if (const auto* v = std::get_if<std::string>(&id_it->second)) {
+                        item.id = *v;
+                      }
+                    }
+                    if (auto lbl_it =
+                            map->find(flutter::EncodableValue("label"));
+                        lbl_it != map->end()) {
+                      if (const auto* v =
+                              std::get_if<std::string>(&lbl_it->second)) {
+                        item.label = Utf8ToWideDisplay(*v);
+                      }
+                    }
+                    if (auto en_it =
+                            map->find(flutter::EncodableValue("enabled"));
+                        en_it != map->end()) {
+                      if (const auto* v = std::get_if<bool>(&en_it->second)) {
+                        item.enabled = *v;
+                      }
+                    }
+                  }
+                  parsed.push_back(std::move(item));
+                }
+                tray_menu_items_ = std::move(parsed);
+              }
+            }
+          }
+          UpdateTrayIcon(hwnd);
+          result->Success();
+        } else if (method == "setWindowTitle") {
+          std::wstring next_title = kAppDisplayName;
+          if (const auto* raw = std::get_if<std::string>(call.arguments())) {
+            const std::wstring wide = Utf8ToWideDisplay(*raw);
+            if (!wide.empty()) {
+              next_title = wide;
+            }
+          }
+          if (next_title != window_title_) {
+            window_title_ = std::move(next_title);
+            SetWindowTextW(hwnd, window_title_.c_str());
+          }
+          result->Success();
+        } else if (method == "updateTaskbarPlayback") {
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            if (auto it = args->find(flutter::EncodableValue("hasTrack"));
+                it != args->end()) {
+              if (const auto* v = std::get_if<bool>(&it->second)) {
+                taskbar_has_track_ = *v;
+              }
+            }
+            if (auto it = args->find(flutter::EncodableValue("playing"));
+                it != args->end()) {
+              if (const auto* v = std::get_if<bool>(&it->second)) {
+                taskbar_playing_ = *v;
+              }
+            }
+            if (auto it = args->find(flutter::EncodableValue("canPlayPrevious"));
+                it != args->end()) {
+              if (const auto* v = std::get_if<bool>(&it->second)) {
+                taskbar_can_previous_ = *v;
+              }
+            }
+            if (auto it = args->find(flutter::EncodableValue("canPlayNext"));
+                it != args->end()) {
+              if (const auto* v = std::get_if<bool>(&it->second)) {
+                taskbar_can_next_ = *v;
+              }
+            }
+            TryReadInt64(*args, "positionMs", &taskbar_position_ms_);
+            TryReadInt64(*args, "durationMs", &taskbar_duration_ms_);
+          }
+          if (shown_ && taskbar_list_ == nullptr) {
+            InitializeTaskbarList(hwnd);
+          }
+          ApplyTaskbarPlayback(hwnd);
+          result->Success();
+        } else if (method == "show") {
+          ShowAndFocusWindow(hwnd);
+          result->Success();
+        } else if (method == "hideToTray") {
+          HideToTray(hwnd);
+          result->Success();
+        } else if (method == "exitApp") {
+          ExitApplication(hwnd);
           result->Success();
         } else if (method == "moveToTrash") {
           const auto* args =
@@ -351,6 +750,22 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
                           "SHFileOperationW failed with code " +
                               std::to_string(error_code),
                           flutter::EncodableValue(error_code));
+          }
+        } else if (method == "getMusicDirectory") {
+          PWSTR wide_path = nullptr;
+          const HRESULT hr =
+              SHGetKnownFolderPath(FOLDERID_Music, 0, nullptr, &wide_path);
+          std::string utf8;
+          if (SUCCEEDED(hr) && wide_path != nullptr) {
+            utf8 = Utf8FromUtf16(wide_path);
+          }
+          if (wide_path != nullptr) {
+            CoTaskMemFree(wide_path);
+          }
+          if (!utf8.empty()) {
+            result->Success(flutter::EncodableValue(utf8));
+          } else {
+            result->Success();
           }
         } else {
           result->NotImplemented();
@@ -428,7 +843,503 @@ void FlutterWindow::ApplyWindowStyle(HWND hwnd) {
                    SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
+void FlutterWindow::InitializeDarkMenus() {
+  if (GetWindowsBuildNumber() < kFirstDarkMenuBuild) return;
+  HMODULE uxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr,
+                                   LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!uxtheme) return;
+  auto set_mode = reinterpret_cast<SetPreferredAppModeFn>(
+      GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
+  auto flush = reinterpret_cast<FlushMenuThemesFn>(
+      GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+  if (set_mode != nullptr && flush != nullptr) {
+    set_mode(kPreferredAppModeAllowDark);
+    flush();
+    flush_menu_themes_ = flush;
+  }
+}
+
+bool FlutterWindow::NotifyTrayIcon(HWND hwnd, bool add) {
+  if (!hwnd) return false;
+  if (!tray_icon_) {
+    tray_icon_ = static_cast<HICON>(LoadImageW(
+        GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR));
+  }
+  if (!tray_icon_) return false;
+
+  NOTIFYICONDATAW nid = {};
+  nid.cbSize = sizeof(nid);
+  nid.hWnd = hwnd;
+  nid.uID = kTrayIconId;
+  nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+  nid.uCallbackMessage = kWmTrayIcon;
+  nid.hIcon = tray_icon_;
+  const size_t max_tip = (sizeof(nid.szTip) / sizeof(nid.szTip[0])) - 1;
+  const size_t tip_len = (std::min)(tray_tooltip_.size(), max_tip);
+  if (tip_len > 0) {
+    std::wmemcpy(nid.szTip, tray_tooltip_.data(), tip_len);
+  }
+  nid.szTip[tip_len] = L'\0';
+  return Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &nid) != FALSE;
+}
+
+void FlutterWindow::UpdateTrayIcon(HWND hwnd) {
+  if (!hwnd) return;
+  tray_hwnd_ = hwnd;
+  tray_requested_ = true;
+  const bool applied = NotifyTrayIcon(hwnd, !tray_visible_) ||
+                       (tray_visible_ && NotifyTrayIcon(hwnd, true));
+  if (applied) {
+    tray_visible_ = true;
+    KillTimer(hwnd, kTrayRetryTimerId);
+  } else {
+    SetTimer(hwnd, kTrayRetryTimerId, kTrayRetryIntervalMs, nullptr);
+  }
+}
+
+void FlutterWindow::RestoreTrayIcon(HWND hwnd) {
+  if (!hwnd) return;
+  if (!tray_requested_) {
+    KillTimer(hwnd, kTrayRetryTimerId);
+    return;
+  }
+  tray_hwnd_ = hwnd;
+  // An earlier NIM_ADD that timed out may still have succeeded, so try
+  // NIM_MODIFY first and fall back to NIM_ADD (matching FlClash).
+  if (NotifyTrayIcon(hwnd, false) || NotifyTrayIcon(hwnd, true)) {
+    tray_visible_ = true;
+    KillTimer(hwnd, kTrayRetryTimerId);
+  } else {
+    SetTimer(hwnd, kTrayRetryTimerId, kTrayRetryIntervalMs, nullptr);
+  }
+}
+
+void FlutterWindow::RemoveTrayIcon() {
+  HWND hwnd = tray_hwnd_ ? tray_hwnd_ : GetHandle();
+  if (hwnd) {
+    KillTimer(hwnd, kTrayRetryTimerId);
+  }
+  if (tray_requested_ && hwnd) {
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd;
+    nid.uID = kTrayIconId;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+  }
+  tray_requested_ = false;
+  tray_visible_ = false;
+  tray_hwnd_ = nullptr;
+}
+
+void FlutterWindow::ShowTrayMenu(HWND hwnd) {
+  if (!hwnd || !tray_visible_) return;
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+
+  const bool use_fallback = tray_menu_items_.empty();
+  if (use_fallback) {
+    AppendMenuW(menu, MF_STRING, 1, L"\u663e\u793a\u4e3b\u7a97\u53e3");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 2, L"\u9000\u51fa");
+  } else {
+    for (size_t i = 0; i < tray_menu_items_.size(); ++i) {
+      const auto& item = tray_menu_items_[i];
+      if (item.separator) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        continue;
+      }
+      const UINT flags = MF_STRING | (item.enabled ? 0 : MF_GRAYED);
+      const std::wstring text = EscapeWin32MenuLabel(item.label);
+      AppendMenuW(menu, flags, kTrayCommandBase + i, text.c_str());
+    }
+  }
+
+  POINT cursor = {};
+  GetCursorPos(&cursor);
+  // SetForegroundWindow + WM_NULL are required by Win32 (KB135788) so clicking
+  // outside the tray popup menu dismisses it immediately.
+  SetForegroundWindow(hwnd);
+  const UINT command = TrackPopupMenu(
+      menu,
+      TPM_BOTTOMALIGN | TPM_LEFTALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
+      cursor.x, cursor.y, 0, hwnd, nullptr);
+  PostMessageW(hwnd, WM_NULL, 0, 0);
+  DestroyMenu(menu);
+
+  if (command == 0) return;
+  if (use_fallback) {
+    if (command == 1) {
+      ShowAndFocusWindow(hwnd);
+    } else if (command == 2) {
+      ExitApplication(hwnd);
+    }
+    return;
+  }
+
+  const size_t index = static_cast<size_t>(command - kTrayCommandBase);
+  if (index >= tray_menu_items_.size()) return;
+  const std::string action_id = tray_menu_items_[index].id;
+  if (action_id.empty()) return;
+
+  if (window_channel_) {
+    window_channel_->InvokeMethod(
+        "trayAction", std::make_unique<flutter::EncodableValue>(action_id));
+  } else if (action_id == "show") {
+    ShowAndFocusWindow(hwnd);
+  } else if (action_id == "exit") {
+    ExitApplication(hwnd);
+  }
+}
+
+void FlutterWindow::HideToTray(HWND hwnd) {
+  if (!hwnd) return;
+  SaveWindowBounds(hwnd);
+  if (!tray_requested_ || !tray_visible_) {
+    UpdateTrayIcon(hwnd);
+  }
+  ShowWindow(hwnd, SW_HIDE);
+  thumb_buttons_added_ = false;
+}
+
+void FlutterWindow::ShowAndFocusWindow(HWND hwnd) {
+  if (!hwnd) return;
+  const bool was_hidden = !IsWindowVisible(hwnd);
+  if (IsIconic(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  } else if (was_hidden) {
+    ShowWindow(hwnd, IsZoomed(hwnd) ? SW_SHOWMAXIMIZED : SW_SHOW);
+  } else {
+    ShowWindow(hwnd, SW_SHOW);
+  }
+  SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  SetForegroundWindow(hwnd);
+  if (frameless_ && IsWindows11()) {
+    const int32_t corner_pref =
+        IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
+    DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
+                          sizeof(corner_pref));
+  }
+  if (was_hidden) {
+    thumb_buttons_added_ = false;
+    InitializeTaskbarList(hwnd);
+    ApplyTaskbarPlayback(hwnd);
+  }
+  if (flutter_controller_) {
+    flutter_controller_->ForceRedraw();
+  }
+  NotifyMaximizedChanged(IsZoomed(hwnd) != 0);
+}
+
+void FlutterWindow::ExitApplication(HWND hwnd) {
+  force_close_ = true;
+  if (hwnd) {
+    SaveWindowBounds(hwnd);
+  }
+  RemoveTrayIcon();
+  if (hwnd) {
+    // Post WM_CLOSE instead of calling DestroyWindow synchronously so any
+    // in-flight MethodChannel result finishes before the Flutter engine tears
+    // down inside OnDestroy().
+    PostMessage(hwnd, WM_CLOSE, 0, 0);
+  }
+}
+
+void FlutterWindow::RestoreWindowBounds(HWND hwnd) {
+  if (!hwnd) return;
+
+  HKEY key = nullptr;
+  bool loaded = false;
+  int32_t left = 0;
+  int32_t top = 0;
+  int32_t width = 0;
+  int32_t height = 0;
+  int32_t maximized = 0;
+  int32_t version = 0;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kWindowStateRegKey, 0, KEY_READ,
+                    &key) == ERROR_SUCCESS) {
+    loaded = ReadRegInt32(key, L"Version", &version) &&
+             version == static_cast<int32_t>(kWindowStateVersion) &&
+             ReadRegInt32(key, L"Left", &left) &&
+             ReadRegInt32(key, L"Top", &top) &&
+             ReadRegInt32(key, L"Width", &width) &&
+             ReadRegInt32(key, L"Height", &height) &&
+             ReadRegInt32(key, L"Maximized", &maximized) &&
+             width > 0 && height > 0;
+    RegCloseKey(key);
+  }
+
+  if (!loaded) {
+    RECT current = {};
+    if (!GetWindowRect(hwnd, &current)) return;
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(monitor, &mi)) return;
+    const LONG work_w = mi.rcWork.right - mi.rcWork.left;
+    const LONG work_h = mi.rcWork.bottom - mi.rcWork.top;
+    const LONG w = (std::min)(current.right - current.left, work_w);
+    const LONG h = (std::min)(current.bottom - current.top, work_h);
+    const LONG x = mi.rcWork.left + (work_w - w) / 2;
+    const LONG y = mi.rcWork.top + (work_h - h) / 2;
+    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    last_normal_rect_ = {x, y, x + w, y + h};
+    has_normal_rect_ = true;
+    return;
+  }
+
+  RECT saved_rect = {left, top, left + width, top + height};
+  HMONITOR monitor = MonitorFromRect(&saved_rect, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi = {sizeof(MONITORINFO)};
+  if (!GetMonitorInfoW(monitor, &mi)) return;
+
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
+  const LONG min_w = static_cast<LONG>(kMinWindowLogicalWidth * scale);
+  const LONG min_h = static_cast<LONG>(kMinWindowLogicalHeight * scale);
+  const LONG work_w = mi.rcWork.right - mi.rcWork.left;
+  const LONG work_h = mi.rcWork.bottom - mi.rcWork.top;
+
+  LONG clamped_w = static_cast<LONG>(width);
+  LONG clamped_h = static_cast<LONG>(height);
+  if (work_w > 0) {
+    clamped_w = (std::clamp)(clamped_w, (std::min)(min_w, work_w), work_w);
+  }
+  if (work_h > 0) {
+    clamped_h = (std::clamp)(clamped_h, (std::min)(min_h, work_h), work_h);
+  }
+  const LONG max_left =
+      (std::max)(mi.rcWork.left, mi.rcWork.right - clamped_w);
+  const LONG max_top =
+      (std::max)(mi.rcWork.top, mi.rcWork.bottom - clamped_h);
+  const LONG clamped_left =
+      (std::clamp)(static_cast<LONG>(left), mi.rcWork.left, max_left);
+  const LONG clamped_top =
+      (std::clamp)(static_cast<LONG>(top), mi.rcWork.top, max_top);
+
+  last_normal_rect_ = {
+      clamped_left,
+      clamped_top,
+      clamped_left + clamped_w,
+      clamped_top + clamped_h,
+  };
+  has_normal_rect_ = true;
+  restore_maximized_ = maximized != 0;
+
+  SetWindowPos(hwnd, nullptr, clamped_left, clamped_top, clamped_w, clamped_h,
+               SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void FlutterWindow::UpdateNormalRect(HWND hwnd) {
+  if (!hwnd || !shown_ || !IsWindowVisible(hwnd) || IsZoomed(hwnd) ||
+      IsIconic(hwnd)) {
+    return;
+  }
+  RECT rect = {};
+  if (GetWindowRect(hwnd, &rect) && rect.right > rect.left &&
+      rect.bottom > rect.top) {
+    last_normal_rect_ = rect;
+    has_normal_rect_ = true;
+  }
+}
+
+void FlutterWindow::SaveWindowBounds(HWND hwnd) {
+  if (!hwnd || !shown_) return;
+
+  WINDOWPLACEMENT wp = {};
+  wp.length = sizeof(WINDOWPLACEMENT);
+  const bool has_wp = GetWindowPlacement(hwnd, &wp) != 0;
+
+  bool maximized = false;
+  if (IsIconic(hwnd)) {
+    maximized = has_wp && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
+  } else {
+    maximized = IsZoomed(hwnd) != 0;
+  }
+
+  if (!maximized && !IsIconic(hwnd)) {
+    UpdateNormalRect(hwnd);
+  }
+
+  RECT normal_rect = {};
+  if (has_normal_rect_) {
+    normal_rect = last_normal_rect_;
+  } else if (has_wp) {
+    normal_rect = wp.rcNormalPosition;
+    HMONITOR monitor = MonitorFromRect(&normal_rect, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = {sizeof(MONITORINFO)};
+    if (GetMonitorInfoW(monitor, &mi)) {
+      const LONG dx = mi.rcWork.left - mi.rcMonitor.left;
+      const LONG dy = mi.rcWork.top - mi.rcMonitor.top;
+      OffsetRect(&normal_rect, dx, dy);
+    }
+  } else {
+    return;
+  }
+
+  const LONG width = normal_rect.right - normal_rect.left;
+  const LONG height = normal_rect.bottom - normal_rect.top;
+  if (width <= 0 || height <= 0) return;
+
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kWindowStateRegKey, 0, nullptr,
+                      REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key,
+                      nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+  WriteRegInt32(key, L"Version", static_cast<int32_t>(kWindowStateVersion));
+  WriteRegInt32(key, L"Left", static_cast<int32_t>(normal_rect.left));
+  WriteRegInt32(key, L"Top", static_cast<int32_t>(normal_rect.top));
+  WriteRegInt32(key, L"Width", static_cast<int32_t>(width));
+  WriteRegInt32(key, L"Height", static_cast<int32_t>(height));
+  WriteRegInt32(key, L"Maximized", maximized ? 1 : 0);
+  RegCloseKey(key);
+}
+
+void FlutterWindow::NotifyMaximizedChanged(bool maximized) {
+  if (!window_channel_) return;
+  window_channel_->InvokeMethod(
+      "maximizedChanged",
+      std::make_unique<flutter::EncodableValue>(maximized));
+}
+
+void FlutterWindow::InitializeTaskbarList(HWND hwnd) {
+  if (!hwnd || taskbar_list_ != nullptr) return;
+  ITaskbarList3* taskbar = nullptr;
+  const HRESULT hr = CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                      CLSCTX_INPROC_SERVER,
+                                      IID_PPV_ARGS(&taskbar));
+  if (SUCCEEDED(hr) && taskbar != nullptr) {
+    if (SUCCEEDED(taskbar->HrInit())) {
+      taskbar_list_ = taskbar;
+    } else {
+      taskbar->Release();
+    }
+  }
+}
+
+void FlutterWindow::DestroyThumbButtonIcons() {
+  if (thumb_prev_icon_) {
+    DestroyIcon(thumb_prev_icon_);
+    thumb_prev_icon_ = nullptr;
+  }
+  if (thumb_play_icon_) {
+    DestroyIcon(thumb_play_icon_);
+    thumb_play_icon_ = nullptr;
+  }
+  if (thumb_pause_icon_) {
+    DestroyIcon(thumb_pause_icon_);
+    thumb_pause_icon_ = nullptr;
+  }
+  if (thumb_next_icon_) {
+    DestroyIcon(thumb_next_icon_);
+    thumb_next_icon_ = nullptr;
+  }
+  thumb_icon_size_ = 0;
+}
+
+bool FlutterWindow::EnsureThumbButtonIcons(HWND hwnd, UINT dpi_override) {
+  const int desired_size = GetThumbIconSizeForDpi(hwnd, dpi_override);
+  const bool desired_light = !IsTaskbarLightTheme();
+  if (thumb_prev_icon_ && thumb_play_icon_ && thumb_pause_icon_ &&
+      thumb_next_icon_ && thumb_icon_size_ == desired_size &&
+      thumb_icons_light_ == desired_light) {
+    return true;
+  }
+  DestroyThumbButtonIcons();
+  thumb_prev_icon_ =
+      CreateMediaGlyphIcon(MediaGlyph::kPrevious, desired_size, desired_light);
+  thumb_play_icon_ =
+      CreateMediaGlyphIcon(MediaGlyph::kPlay, desired_size, desired_light);
+  thumb_pause_icon_ =
+      CreateMediaGlyphIcon(MediaGlyph::kPause, desired_size, desired_light);
+  thumb_next_icon_ =
+      CreateMediaGlyphIcon(MediaGlyph::kNext, desired_size, desired_light);
+  if (!thumb_prev_icon_ || !thumb_play_icon_ || !thumb_pause_icon_ ||
+      !thumb_next_icon_) {
+    DestroyThumbButtonIcons();
+    return false;
+  }
+  thumb_icon_size_ = desired_size;
+  thumb_icons_light_ = desired_light;
+  return true;
+}
+
+void FlutterWindow::UpdateTaskbarButtons(HWND hwnd, UINT dpi_override) {
+  if (!hwnd || taskbar_list_ == nullptr) return;
+  if (!EnsureThumbButtonIcons(hwnd, dpi_override)) return;
+
+  THUMBBUTTON buttons[3] = {};
+  buttons[0].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+  buttons[0].iId = kThumbButtonPrevId;
+  buttons[0].hIcon = thumb_prev_icon_;
+  wcscpy_s(buttons[0].szTip, L"\u4e0a\u4e00\u9996");
+  buttons[0].dwFlags = taskbar_can_previous_ ? THBF_ENABLED : THBF_DISABLED;
+
+  buttons[1].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+  buttons[1].iId = kThumbButtonPlayPauseId;
+  buttons[1].hIcon = taskbar_playing_ ? thumb_pause_icon_ : thumb_play_icon_;
+  wcscpy_s(buttons[1].szTip,
+           taskbar_playing_ ? L"\u6682\u505c" : L"\u64ad\u653e");
+  buttons[1].dwFlags = taskbar_has_track_ ? THBF_ENABLED : THBF_DISABLED;
+
+  buttons[2].dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+  buttons[2].iId = kThumbButtonNextId;
+  buttons[2].hIcon = thumb_next_icon_;
+  wcscpy_s(buttons[2].szTip, L"\u4e0b\u4e00\u9996");
+  buttons[2].dwFlags = taskbar_can_next_ ? THBF_ENABLED : THBF_DISABLED;
+
+  if (!thumb_buttons_added_) {
+    if (SUCCEEDED(taskbar_list_->ThumbBarAddButtons(hwnd, 3, buttons)) ||
+        SUCCEEDED(taskbar_list_->ThumbBarUpdateButtons(hwnd, 3, buttons))) {
+      thumb_buttons_added_ = true;
+    }
+  } else if (FAILED(taskbar_list_->ThumbBarUpdateButtons(hwnd, 3, buttons))) {
+    thumb_buttons_added_ =
+        SUCCEEDED(taskbar_list_->ThumbBarAddButtons(hwnd, 3, buttons));
+  }
+}
+
+void FlutterWindow::UpdateTaskbarProgress(HWND hwnd) {
+  if (!hwnd || taskbar_list_ == nullptr) return;
+  if (!taskbar_has_track_ || taskbar_duration_ms_ <= 0) {
+    taskbar_list_->SetProgressState(hwnd, TBPF_NOPROGRESS);
+    return;
+  }
+  const int64_t clamped_pos =
+      (std::clamp)(taskbar_position_ms_, static_cast<int64_t>(0),
+                   taskbar_duration_ms_);
+  // SetProgressValue resets TBPF_NOPROGRESS to TBPF_NORMAL, so always update
+  // the progress value before applying TBPF_NORMAL / TBPF_PAUSED.
+  taskbar_list_->SetProgressValue(hwnd, static_cast<ULONGLONG>(clamped_pos),
+                                  static_cast<ULONGLONG>(taskbar_duration_ms_));
+  taskbar_list_->SetProgressState(
+      hwnd, taskbar_playing_ ? TBPF_NORMAL : TBPF_PAUSED);
+}
+
+void FlutterWindow::ApplyTaskbarPlayback(HWND hwnd) {
+  if (!hwnd || taskbar_list_ == nullptr) return;
+  UpdateTaskbarButtons(hwnd);
+  UpdateTaskbarProgress(hwnd);
+}
+
 void FlutterWindow::OnDestroy() {
+  HWND hwnd = GetHandle();
+  if (hwnd) {
+    RemovePropW(hwnd, kMainWindowPropName);
+  }
+  SaveWindowBounds(hwnd);
+  RemoveTrayIcon();
+  if (tray_icon_) {
+    DestroyIcon(tray_icon_);
+    tray_icon_ = nullptr;
+  }
+  if (taskbar_list_) {
+    taskbar_list_->Release();
+    taskbar_list_ = nullptr;
+  }
+  thumb_buttons_added_ = false;
+  DestroyThumbButtonIcons();
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -482,17 +1393,114 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
     const UINT dpi = GetDpiForWindow(hwnd);
     const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
-    info->ptMinTrackSize.x = static_cast<LONG>(860 * scale);
-    info->ptMinTrackSize.y = static_cast<LONG>(560 * scale);
+    info->ptMinTrackSize.x = static_cast<LONG>(kMinWindowLogicalWidth * scale);
+    info->ptMinTrackSize.y = static_cast<LONG>(kMinWindowLogicalHeight * scale);
     return 0;
   }
 
-  if (message == WM_SIZE && frameless_ && IsWindows11() &&
+  if (message == kWmTrayIcon) {
+    const UINT tray_event = LOWORD(lparam);
+    if (tray_event == WM_LBUTTONUP || tray_event == WM_LBUTTONDBLCLK) {
+      ShowAndFocusWindow(hwnd);
+    } else if (tray_event == WM_RBUTTONUP || tray_event == WM_CONTEXTMENU) {
+      ShowTrayMenu(hwnd);
+    }
+    return 0;
+  }
+
+  if (message == WM_TIMER && wparam == kTrayRetryTimerId) {
+    RestoreTrayIcon(hwnd);
+    return 0;
+  }
+
+  if (taskbar_created_msg_ != 0 && message == taskbar_created_msg_) {
+    tray_visible_ = false;
+    RestoreTrayIcon(hwnd);
+    return 0;
+  }
+
+  if (taskbar_button_created_msg_ != 0 &&
+      message == taskbar_button_created_msg_) {
+    thumb_buttons_added_ = false;
+    InitializeTaskbarList(hwnd);
+    ApplyTaskbarPlayback(hwnd);
+    return 0;
+  }
+
+  if (message == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
+    const UINT button_id = LOWORD(wparam);
+    std::string action;
+    if (button_id == kThumbButtonPrevId) {
+      action = "previous";
+    } else if (button_id == kThumbButtonPlayPauseId) {
+      action = "toggle_play";
+    } else if (button_id == kThumbButtonNextId) {
+      action = "next";
+    }
+    if (!action.empty() && window_channel_) {
+      window_channel_->InvokeMethod(
+          "taskbarAction", std::make_unique<flutter::EncodableValue>(action));
+    }
+    return 0;
+  }
+
+  if (activate_window_msg_ != 0 && message == activate_window_msg_) {
+    ShowAndFocusWindow(hwnd);
+    return 0;
+  }
+
+  if (message == WM_SETTINGCHANGE && lparam != 0 &&
+      lstrcmpW(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
+    if (flush_menu_themes_ != nullptr) {
+      flush_menu_themes_();
+    }
+    if (thumb_buttons_added_) {
+      UpdateTaskbarButtons(hwnd);
+    }
+  }
+
+  if (message == WM_DPICHANGED && thumb_buttons_added_) {
+    UpdateTaskbarButtons(hwnd, HIWORD(wparam));
+  }
+
+  if (message == WM_POWERBROADCAST &&
+      (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)) {
+    RestoreTrayIcon(hwnd);
+  }
+
+  if (message == WM_MOVE) {
+    UpdateNormalRect(hwnd);
+  } else if (message == WM_EXITSIZEMOVE) {
+    UpdateNormalRect(hwnd);
+    SaveWindowBounds(hwnd);
+  } else if (message == WM_CLOSE) {
+    SaveWindowBounds(hwnd);
+    if (minimize_on_exit_ && !force_close_) {
+      HideToTray(hwnd);
+      return 0;
+    }
+    RemoveTrayIcon();
+  } else if (message == WM_ENDSESSION && wparam == TRUE) {
+    SaveWindowBounds(hwnd);
+    RemoveTrayIcon();
+  }
+
+  if (message == WM_SIZE &&
       (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
-    const int32_t corner_pref =
-        wparam == SIZE_MAXIMIZED ? kDwmwcpDoNotRound : kDwmwcpRound;
-    DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
-                          sizeof(corner_pref));
+    const bool maximized = wparam == SIZE_MAXIMIZED;
+    if (frameless_ && IsWindows11()) {
+      const int32_t corner_pref =
+          maximized ? kDwmwcpDoNotRound : kDwmwcpRound;
+      DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
+                            sizeof(corner_pref));
+    }
+    if (shown_) {
+      if (!maximized) {
+        UpdateNormalRect(hwnd);
+      }
+      SaveWindowBounds(hwnd);
+      NotifyMaximizedChanged(maximized);
+    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

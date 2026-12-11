@@ -119,6 +119,7 @@ class Card extends StatelessWidget {
     this.statesController,
     this.inert = false,
     this.fillsSelection = false,
+    this.color,
     required this.child,
   }) : isSelected = isSelected ?? false;
 
@@ -137,6 +138,7 @@ class Card extends StatelessWidget {
   final double? radius;
   final OutlinedBorder? shape;
   final WidgetStatesController? statesController;
+  final Color? color;
 
   static const _minimumSize = Size(64, 40);
   static const _minimumTapTarget = 48.0;
@@ -203,7 +205,7 @@ class Card extends StatelessWidget {
       fill: switch ((isError, _filled)) {
         (true, _) => colorScheme.errorContainer,
         (_, true) => colorScheme.primary,
-        _ => level.colorOf(colorScheme),
+        _ => color ?? level.colorOf(colorScheme),
       },
       shape: shape ?? AppShape.all(radius ?? AppCorner.md),
       inkColor: _filled ? content.text : null,

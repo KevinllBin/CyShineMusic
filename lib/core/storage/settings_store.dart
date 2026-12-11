@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/desktop_window_service.dart';
 import '../services/storage_location.dart';
 import '../services/saf_storage.dart';
 import '../api/dio_factory.dart';
@@ -14,6 +19,55 @@ import '../../theme/seed_palette.dart';
 import 'base_url.dart';
 
 export 'base_url.dart';
+
+bool get _usesWindowsDefaultDirectories =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+/// Synchronous platform default download directory:
+/// Windows uses the user's Music library (`FOLDERID_Music` when resolved, or
+/// `%USERPROFILE%\Music`), while mobile platforms keep [kDefaultDownloadDir].
+String defaultDownloadDir() {
+  if (!_usesWindowsDefaultDirectories) return kDefaultDownloadDir;
+  final cached = DesktopWindowService.cachedMusicDirectory?.trim();
+  if (cached != null && cached.isNotEmpty) {
+    return normalizeStorageLocation(cached);
+  }
+  return _windowsFallbackMusicDir() ?? kDefaultDownloadDir;
+}
+
+/// Resolves the platform default download directory, querying Windows's
+/// `FOLDERID_Music` known folder when available so user-relocated Music
+/// folders are respected.
+Future<String> resolveDefaultDownloadDir() async {
+  if (!_usesWindowsDefaultDirectories) return kDefaultDownloadDir;
+  final resolved = await DesktopWindowService.getMusicDirectory();
+  if (resolved != null && resolved.trim().isNotEmpty) {
+    return normalizeStorageLocation(resolved);
+  }
+  return defaultDownloadDir();
+}
+
+String? _windowsFallbackMusicDir() {
+  final userProfile = Platform.environment['USERPROFILE']?.trim();
+  if (userProfile != null && userProfile.isNotEmpty) {
+    return normalizeStorageLocation(p.windows.join(userProfile, 'Music'));
+  }
+  final homeDrive = Platform.environment['HOMEDRIVE']?.trim();
+  final homePath = Platform.environment['HOMEPATH']?.trim();
+  if (homeDrive != null &&
+      homeDrive.isNotEmpty &&
+      homePath != null &&
+      homePath.isNotEmpty) {
+    return normalizeStorageLocation(
+      p.windows.join('$homeDrive$homePath', 'Music'),
+    );
+  }
+  final home = Platform.environment['HOME']?.trim();
+  if (home != null && home.isNotEmpty) {
+    return normalizeStorageLocation(p.windows.join(home, 'Music'));
+  }
+  return null;
+}
 
 const String _kDownloadDirKey = 'download_dir';
 const String _kDownloadFileNameFormatKey = 'download_file_name_format';
@@ -28,6 +82,7 @@ const String _kColorStyleKey = 'theme_color_style';
 const String _kUseDynamicColorKey = 'use_dynamic_color';
 const String _kLiquidGlassModeKey = 'liquid_glass_mode';
 const String _kDesktopSidebarBlurKey = 'desktop_sidebar_blur';
+const String _kDesktopMinimizeOnExitKey = 'desktop_minimize_on_exit';
 const String _kPlaylistArtworkColorsEnabledKey =
     'playlist_artwork_colors_enabled';
 const String _kFlowingLightEnabledKey = 'flowing_light_enabled';
@@ -121,6 +176,7 @@ class AppSettings {
     required this.useDynamicColor,
     this.liquidGlassMode = LiquidGlassMode.standard,
     this.desktopSidebarBlur = false,
+    this.desktopMinimizeOnExit = true,
     this.playlistArtworkColorsEnabled = true,
     required this.flowingLightEnabled,
     this.lyricViewBlurDisabled = false,
@@ -164,6 +220,7 @@ class AppSettings {
   final bool useDynamicColor;
   final LiquidGlassMode liquidGlassMode;
   final bool desktopSidebarBlur;
+  final bool desktopMinimizeOnExit;
   final bool playlistArtworkColorsEnabled;
 
   /// Whether the regular player backdrop animates its extracted colors.
@@ -240,6 +297,7 @@ class AppSettings {
     bool? useDynamicColor,
     LiquidGlassMode? liquidGlassMode,
     bool? desktopSidebarBlur,
+    bool? desktopMinimizeOnExit,
     bool? playlistArtworkColorsEnabled,
     bool? flowingLightEnabled,
     bool? lyricViewBlurDisabled,
@@ -286,6 +344,8 @@ class AppSettings {
     useDynamicColor: useDynamicColor ?? this.useDynamicColor,
     liquidGlassMode: liquidGlassMode ?? this.liquidGlassMode,
     desktopSidebarBlur: desktopSidebarBlur ?? this.desktopSidebarBlur,
+    desktopMinimizeOnExit:
+        desktopMinimizeOnExit ?? this.desktopMinimizeOnExit,
     playlistArtworkColorsEnabled:
         playlistArtworkColorsEnabled ?? this.playlistArtworkColorsEnabled,
     flowingLightEnabled: flowingLightEnabled ?? this.flowingLightEnabled,
@@ -372,8 +432,22 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (_prefs.containsKey(_kLegacyBaseUrlKey)) {
       unawaited(_prefs.remove(_kLegacyBaseUrlKey));
     }
+    final fallbackDownloadDir = defaultDownloadDir();
+    final storedDownloadDir = _prefs.getString(_kDownloadDirKey);
+    final isStaleAndroidDefault =
+        _usesWindowsDefaultDirectories &&
+        fallbackDownloadDir != kDefaultDownloadDir &&
+        storedDownloadDir != null &&
+        normalizeStorageLocation(storedDownloadDir) == kDefaultDownloadDir;
     final downloadDir =
-        _prefs.getString(_kDownloadDirKey) ?? kDefaultDownloadDir;
+        (storedDownloadDir == null ||
+            storedDownloadDir.trim().isEmpty ||
+            isStaleAndroidDefault)
+        ? fallbackDownloadDir
+        : storedDownloadDir;
+    if (isStaleAndroidDefault) {
+      unawaited(_prefs.setString(_kDownloadDirKey, downloadDir));
+    }
     var enabledSearchSources = decodeEnabledSearchSources(
       _prefs.getStringList(_kEnabledSearchSourcesKey),
     );
@@ -407,16 +481,27 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (playerEffects.immersive && storedFlowingLight != false) {
       unawaited(_prefs.setBool(_kFlowingLightEnabledKey, false));
     }
+    final storedLocalDirs =
+        _prefs.getStringList(_kLocalMusicDirsKey) ??
+        [_prefs.getString(_kLocalMusicDirKey) ?? downloadDir];
+    final shouldMigrateLocalDirs =
+        _usesWindowsDefaultDirectories &&
+        fallbackDownloadDir != kDefaultDownloadDir &&
+        storedLocalDirs.length == 1 &&
+        normalizeStorageLocation(storedLocalDirs.first) == kDefaultDownloadDir;
+    final localMusicDirs = _normalizeLocalMusicDirs(
+      shouldMigrateLocalDirs ? [downloadDir] : storedLocalDirs,
+      fallback: downloadDir,
+    );
+    if (shouldMigrateLocalDirs) {
+      unawaited(_persistLocalMusicDirs(localMusicDirs));
+    }
     return AppSettings(
       downloadDir: downloadDir,
       downloadFileNameFormat: DownloadFileNameFormat.fromCode(
         _prefs.getString(_kDownloadFileNameFormatKey),
       ),
-      localMusicDirs: _normalizeLocalMusicDirs(
-        _prefs.getStringList(_kLocalMusicDirsKey) ??
-            [_prefs.getString(_kLocalMusicDirKey) ?? downloadDir],
-        fallback: downloadDir,
-      ),
+      localMusicDirs: localMusicDirs,
       useBuiltInSourceFilePicker:
           _prefs.getBool(_kUseBuiltInSourceFilePickerKey) ?? false,
       themeMode: _decodeThemeMode(_prefs.getString(_kThemeModeKey)),
@@ -440,6 +525,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _prefs.getString(_kLiquidGlassModeKey),
       ),
       desktopSidebarBlur: _prefs.getBool(_kDesktopSidebarBlurKey) ?? false,
+      desktopMinimizeOnExit:
+          _prefs.getBool(_kDesktopMinimizeOnExitKey) ?? true,
       playlistArtworkColorsEnabled:
           _prefs.getBool(_kPlaylistArtworkColorsEnabledKey) ?? true,
       flowingLightEnabled: playerEffects.flowingLight,
@@ -575,7 +662,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     }
     if (directories.isEmpty) {
       final path = fallback.trim().isEmpty
-          ? kDefaultDownloadDir
+          ? defaultDownloadDir()
           : fallback.trim();
       directories.add(normalizeStorageLocation(path));
     }
@@ -651,13 +738,19 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   Future<void> setLiquidGlassMode(LiquidGlassMode mode) async {
-    await _prefs.setString(_kLiquidGlassModeKey, mode.code);
+    if (state.liquidGlassMode == mode) return;
     state = state.copyWith(liquidGlassMode: mode);
+    await _prefs.setString(_kLiquidGlassModeKey, mode.code);
   }
 
   Future<void> setDesktopSidebarBlur(bool value) async {
     await _prefs.setBool(_kDesktopSidebarBlurKey, value);
     state = state.copyWith(desktopSidebarBlur: value);
+  }
+
+  Future<void> setDesktopMinimizeOnExit(bool value) async {
+    await _prefs.setBool(_kDesktopMinimizeOnExitKey, value);
+    state = state.copyWith(desktopMinimizeOnExit: value);
   }
 
   Future<void> setPlaylistArtworkColorsEnabled(bool value) async {
@@ -802,6 +895,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       'useDynamicColor': state.useDynamicColor,
       'liquidGlassMode': state.liquidGlassMode.code,
       'desktopSidebarBlur': state.desktopSidebarBlur,
+      'desktopMinimizeOnExit': state.desktopMinimizeOnExit,
       'playlistArtworkColorsEnabled': state.playlistArtworkColorsEnabled,
       'flowingLightEnabled': state.flowingLightEnabled,
       'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
@@ -924,6 +1018,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
         json,
         'desktopSidebarBlur',
         current.desktopSidebarBlur,
+      ),
+      desktopMinimizeOnExit: _backupBool(
+        json,
+        'desktopMinimizeOnExit',
+        current.desktopMinimizeOnExit,
       ),
       playlistArtworkColorsEnabled: _backupBool(
         json,
@@ -1056,6 +1155,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.setBool(_kUseDynamicColorKey, next.useDynamicColor),
       _prefs.setString(_kLiquidGlassModeKey, next.liquidGlassMode.code),
       _prefs.setBool(_kDesktopSidebarBlurKey, next.desktopSidebarBlur),
+      _prefs.setBool(_kDesktopMinimizeOnExitKey, next.desktopMinimizeOnExit),
       _prefs.setBool(
         _kPlaylistArtworkColorsEnabledKey,
         next.playlistArtworkColorsEnabled,

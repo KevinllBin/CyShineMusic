@@ -295,7 +295,19 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(settingsProvider);
+    final settings = ref.watch(
+      settingsProvider.select(
+        (s) => (
+          themeMode: s.themeMode,
+          useDynamicColor: s.useDynamicColor,
+          themeSeed: s.themeSeed,
+          colorStyle: s.colorStyle,
+          carDisplayEnabled: s.carDisplayEnabled,
+          carDisplaySize: s.carDisplaySize,
+          skipStartupScreen: s.skipStartupScreen,
+        ),
+      ),
+    );
     final themeMode = settings.themeMode;
 
     return DynamicColorBuilder(
@@ -397,15 +409,17 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                     enabled: settings.carDisplayEnabled,
                     sizeFactor: settings.carDisplaySize,
                     child: PrismEnvironment(
-                      mode: settings.liquidGlassMode,
-                      child: AppToastOverlay(
-                        child: MusicSourceUpdatePrompt(
-                          navigatorKey: rootNavigatorKey,
-                          ready: _sourceUpdatePromptsReady,
-                          child: StartupGate(
-                            skipStartupScreen: settings.skipStartupScreen,
-                            onReady: _onStartupReady,
-                            child: child ?? const SizedBox.shrink(),
+                      wrapLiquidGlass: false,
+                      child: _AppLiquidGlassHost(
+                        child: AppToastOverlay(
+                          child: MusicSourceUpdatePrompt(
+                            navigatorKey: rootNavigatorKey,
+                            ready: _sourceUpdatePromptsReady,
+                            child: StartupGate(
+                              skipStartupScreen: settings.skipStartupScreen,
+                              onReady: _onStartupReady,
+                              child: child ?? const SizedBox.shrink(),
+                            ),
                           ),
                         ),
                       ),
@@ -442,5 +456,17 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
 
   String _hex(Color color) {
     return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+  }
+}
+
+class _AppLiquidGlassHost extends ConsumerWidget {
+  const _AppLiquidGlassHost({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(settingsProvider.select((s) => s.liquidGlassMode));
+    return PrismLiquidGlassLayer(mode: mode, child: child);
   }
 }

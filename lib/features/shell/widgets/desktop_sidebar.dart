@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/services/desktop_window_service.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../playlists/playlist_models.dart';
 import '../../playlists/widgets/playlist_artwork.dart';
@@ -26,6 +27,8 @@ class DesktopSidebar extends StatelessWidget {
   const DesktopSidebar({
     super.key,
     this.sidebarKey,
+    this.topHeaderHeight = 0,
+    this.topHeaderLeading,
     required this.expanded,
     required this.location,
     required this.playlists,
@@ -45,6 +48,8 @@ class DesktopSidebar extends StatelessWidget {
   });
 
   final GlobalKey<prism.NavigationSidebarState>? sidebarKey;
+  final double topHeaderHeight;
+  final Widget? topHeaderLeading;
   final bool expanded;
   final String location;
   final List<LocalPlaylist> playlists;
@@ -134,6 +139,41 @@ class DesktopSidebar extends StatelessWidget {
     final (:entries, :playlistStartIndex) = _buildEntries();
     final selectedIndex = entries.indexWhere((entry) => entry.selected);
 
+    final navigation = prism.NavigationSidebar(
+      key: sidebarKey,
+      destinations: [for (final entry in entries) entry.destination],
+      selectedIndex: selectedIndex,
+      expanded: expanded,
+      bottomPadding: bottomPadding,
+      expandTooltip: '展开侧栏 (Ctrl+B)',
+      collapseTooltip: '收起侧栏 (Ctrl+B)',
+      reorderableStartIndex: playlists.isNotEmpty ? playlistStartIndex : null,
+      onReorder: onReorderPlaylists,
+      onSelected: (index) => _handleSelected(context, entries[index].path),
+      onToggle: onToggle,
+    );
+
+    final Widget content = topHeaderHeight > 0
+        ? Stack(
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(height: topHeaderHeight),
+                  Expanded(child: navigation),
+                ],
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: topHeaderHeight,
+                child: _SidebarWindowDragHeader(leading: topHeaderLeading),
+              ),
+            ],
+          )
+        : navigation;
+
     return prism.Surface(
       color: backdropOpacity != null
           ? chrome.withValues(alpha: backdropOpacity!)
@@ -142,21 +182,7 @@ class DesktopSidebar extends StatelessWidget {
       child: MediaQuery.removePadding(
         context: context,
         removeRight: true,
-        child: prism.NavigationSidebar(
-          key: sidebarKey,
-          destinations: [for (final entry in entries) entry.destination],
-          selectedIndex: selectedIndex,
-          expanded: expanded,
-          bottomPadding: bottomPadding,
-          expandTooltip: '展开侧栏 (Ctrl+B)',
-          collapseTooltip: '收起侧栏 (Ctrl+B)',
-          reorderableStartIndex: playlists.isNotEmpty
-              ? playlistStartIndex
-              : null,
-          onReorder: onReorderPlaylists,
-          onSelected: (index) => _handleSelected(context, entries[index].path),
-          onToggle: onToggle,
-        ),
+        child: content,
       ),
     );
   }
@@ -341,6 +367,28 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SidebarWindowDragHeader extends StatelessWidget {
+  const _SidebarWindowDragHeader({this.leading});
+
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: const ValueKey('desktop-sidebar-drag-header'),
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => unawaited(DesktopWindowService.startDragging()),
+      onDoubleTap: () => unawaited(DesktopWindowService.maximizeOrRestore()),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: leading == null
+            ? const SizedBox.expand()
+            : Padding(padding: const EdgeInsets.only(left: 14), child: leading),
+      ),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../playlists/widgets/add_music_to_playlist.dart';
@@ -167,6 +168,10 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
       },
       child: Tooltip(
         message: volState.muted ? '已静音 · 点击调节音量' : '音量 $percent% · 点击调节',
+        preferBelow: false,
+        verticalOffset: widget.showPercentageBelow
+            ? kDesktopCapsuleTooltipVerticalOffset
+            : null,
         child: widget.showPercentageBelow
             ? DesktopCapsuleLabeledInk(
                 key: _anchorKey,
@@ -225,11 +230,6 @@ class _DesktopVolumePopoverCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final volState = ref.watch(desktopVolumeProvider);
-    final effective = volState.effectiveVolume;
-    final percent = (effective * 100).round();
-    final scheme = Theme.of(context).colorScheme;
-
     return Listener(
       onPointerSignal: (event) {
         if (event is PointerScrollEvent) {
@@ -237,72 +237,82 @@ class _DesktopVolumePopoverCard extends ConsumerWidget {
           ref.read(desktopVolumeProvider.notifier).adjustVolume(delta);
         }
       },
-      child: DecoratedBox(
+      child: prism.PopupGlassCard(
         key: const ValueKey('desktop-volume-popover'),
-        decoration: ShapeDecoration(
-          color: prism.SurfaceLevel.floatingOf(
-            prism.Theme.of(context).colorScheme,
-          ).colorOf(prism.Theme.of(context).colorScheme),
-          shape: prism.AppShape.lg,
-        ),
-        child: SizedBox(
-          width: 224,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: const RepaintBoundary(child: _DesktopVolumePopoverContent()),
+      ),
+    );
+  }
+}
+
+class _DesktopVolumePopoverContent extends ConsumerWidget {
+  const _DesktopVolumePopoverContent();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final volState = ref.watch(desktopVolumeProvider);
+    final effective = volState.effectiveVolume;
+    final percent = (effective * 100).round();
+    final scheme = Theme.of(context).colorScheme;
+
+    return SizedBox(
+      width: 224,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    prism.IconButton(
-                      key: const ValueKey('desktop-volume-mute-button'),
-                      tooltip: volState.muted ? '取消静音 (Ctrl+M)' : '静音 (Ctrl+M)',
-                      onPressed: () =>
-                          ref.read(desktopVolumeProvider.notifier).toggleMute(),
-                      style: prism.ButtonStyle.from(
-                        fixedSize: const Size.square(32),
-                        minimumSize: const Size.square(32),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: Icon(
-                        desktopVolumeIcon(effective),
-                        size: 18,
-                        color: volState.muted
-                            ? scheme.onSurfaceVariant
-                            : scheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        volState.muted ? '已静音' : '音量',
-                        style: prism.AppTextStyle.footnote
-                            .of(context, emphasized: true)
-                            .copyWith(color: scheme.onSurface),
-                      ),
-                    ),
-                    Text(
-                      '$percent%',
-                      style: prism.AppTextStyle.footnote
-                          .of(context, emphasized: true)
-                          .copyWith(
-                            color: scheme.primary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                    ),
-                  ],
+                prism.IconButton(
+                  key: const ValueKey('desktop-volume-mute-button'),
+                  tooltip: volState.muted ? '取消静音 (Ctrl+M)' : '静音 (Ctrl+M)',
+                  onPressed: () =>
+                      ref.read(desktopVolumeProvider.notifier).toggleMute(),
+                  style: prism.ButtonStyle.from(
+                    fixedSize: const Size.square(32),
+                    minimumSize: const Size.square(32),
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: Icon(
+                    desktopVolumeIcon(effective),
+                    size: 18,
+                    color: volState.muted
+                        ? scheme.onSurfaceVariant
+                        : scheme.onSurface,
+                  ),
                 ),
-                const SizedBox(height: 6),
-                prism.Slider(
-                  key: const ValueKey('desktop-volume-slider'),
-                  value: effective,
-                  onChanged: (v) =>
-                      ref.read(desktopVolumeProvider.notifier).setVolume(v),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    volState.muted ? '已静音' : '音量',
+                    style: prism.AppTextStyle.footnote
+                        .of(context, emphasized: true)
+                        .copyWith(color: scheme.onSurface),
+                  ),
+                ),
+                Text(
+                  '$percent%',
+                  style: prism.AppTextStyle.footnote
+                      .of(context, emphasized: true)
+                      .copyWith(
+                        color: scheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 6),
+            prism.Slider(
+              key: const ValueKey('desktop-volume-slider'),
+              value: effective,
+              onChanged: (v) =>
+                  ref.read(desktopVolumeProvider.notifier).setVolume(v),
+              onChangeEnd: (_) =>
+                  ref.read(desktopVolumeProvider.notifier).commitPersistence(),
+            ),
+          ],
         ),
       ),
     );
@@ -339,6 +349,48 @@ List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
         onPressed: () => unawaited(
           showPlayerCoverActionsSheet(context, ref, track: track, wide: true),
         ),
+      ),
+  ];
+}
+
+/// Anchored PrismUI popup menu items for the desktop capsule's quality button.
+List<prism.PopupMenuItem> buildDesktopCapsuleQualityMenuItems({
+  required BuildContext context,
+  required WidgetRef ref,
+  required PlayerTrack track,
+}) {
+  final options = availablePlaybackQualityOptions(track);
+  if (track.isLocal || options.length < 2) return const [];
+  final current = Quality.tryFromCode(track.qualityLabel);
+  final source = track.sourceLabel == MusicSource.am.label
+      ? MusicSource.am
+      : null;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final controller = ref.read(playerControllerProvider.notifier);
+  final loading = ref.read(playerControllerProvider).loading;
+
+  return [
+    for (final option in options)
+      prism.PopupMenuItem(
+        label: qualityName(option.type, source: source),
+        subtitle: option.size?.trim().isNotEmpty == true ? option.size : null,
+        checked: option.type == current,
+        executeImmediately: true,
+        onPressed: loading
+            ? null
+            : option.type == current
+            ? () {}
+            : () {
+                if (!controller.mounted) return;
+                if (container.read(playerControllerProvider).track?.id !=
+                    track.id) {
+                  if (context.mounted) {
+                    showAppToast(context, '当前歌曲已变化，请重新选择音质');
+                  }
+                  return;
+                }
+                unawaited(controller.switchQuality(option.type));
+              },
       ),
   ];
 }

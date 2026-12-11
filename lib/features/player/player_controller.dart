@@ -1341,6 +1341,16 @@ class PlayerController extends StateNotifier<PlayerState>
     return _stopRemovedTrack();
   }
 
+  /// Clears the entire playback queue and stops playback in a single atomic
+  /// state transition and persistence write.
+  Future<void> clearQueue() {
+    if (_queue.isEmpty && state.track == null && !state.loading) {
+      return Future<void>.value();
+    }
+    _clearQueue(syncState: false);
+    return _stopRemovedTrack();
+  }
+
   /// Stops playback and frees native file handles before deleting local files
   /// on desktop platforms (especially Windows, which locks open files).
   ///

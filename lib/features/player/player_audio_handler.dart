@@ -139,6 +139,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   StreamSubscription<void>? _becomingNoisySubscription;
   bool _resumeAfterInterruption = false;
   bool _ducked = false;
+  double _volume = 1.0;
   int _pauseGeneration = 0;
 
   Duration _loadTimeoutFor(Uri sourceUri) {
@@ -284,7 +285,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     if (event.type == AudioInterruptionType.duck) {
       _ducked = event.begin;
-      await _player.setVolume(event.begin ? 0.2 : 1);
+      await _player.setVolume(event.begin ? _volume * 0.2 : _volume);
       return;
     }
     if (event.begin) {
@@ -302,14 +303,16 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     _resumeAfterInterruption = false;
     if (_ducked) {
       _ducked = false;
-      await _player.setVolume(1);
+      await _player.setVolume(_volume);
     }
     if (pauseGeneration != _pauseGeneration) return;
     await play();
   }
 
-  Future<void> setVolume(double volume) =>
-      _player.setVolume(volume.clamp(0.0, 1.0));
+  Future<void> setVolume(double volume) {
+    _volume = volume.clamp(0.0, 1.0);
+    return _player.setVolume(_ducked ? _volume * 0.2 : _volume);
+  }
 
   void bindTransportCallbacks({
     required Object owner,

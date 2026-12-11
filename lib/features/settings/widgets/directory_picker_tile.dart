@@ -36,9 +36,10 @@ class DirectoryPickerTile extends ConsumerWidget {
                 avatar: const Icon(Icons.refresh, size: 16),
                 label: const Text('恢复默认'),
                 onPressed: () async {
+                  final defaultDir = await resolveDefaultDownloadDir();
                   await ref
                       .read(settingsProvider.notifier)
-                      .setDownloadDir(kDefaultDownloadDir);
+                      .setDownloadDir(defaultDir);
                   if (!context.mounted) return;
                   showAppToast(
                     context,

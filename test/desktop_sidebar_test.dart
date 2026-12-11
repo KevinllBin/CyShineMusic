@@ -25,10 +25,12 @@ import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/core/ui/app_toast.dart';
 import 'package:cy_shine_music/core/ui/music_action_glyphs.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
+import 'package:cy_shine_music/features/player/player_controller.dart';
 import 'package:cy_shine_music/features/playlists/lx_playlist_import.dart';
 import 'package:cy_shine_music/features/playlists/playlist_models.dart';
 import 'package:cy_shine_music/features/playlists/playlist_store.dart';
 import 'package:cy_shine_music/features/playlists/widgets/playlist_artwork.dart';
+import 'package:cy_shine_music/features/settings/settings_page.dart';
 import 'package:cy_shine_music/features/settings/widgets/appearance_theme_settings.dart';
 import 'package:cy_shine_music/features/shell/desktop_app_shell.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_sidebar.dart';
@@ -149,11 +151,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sidebar omits 音源管理 and title bar omits top source status pill,
-      // while exposing the library refresh button.
+      // Sidebar omits 音源管理 and title bar omits top source status pill.
+      // Refresh library button is scoped to the local Songs library route so
+      // non-library pages (like Discover/Playlists) do not stack two refreshes.
       expect(find.text('音源管理'), findsNothing);
       expect(find.text('未启用音源'), findsNothing);
       expect(find.text('音源加载中'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('desktop-refresh-library-button')),
+        findsNothing,
+      );
+
+      router.go('/songs');
+      await tester.pumpAndSettle();
       final titleBar = tester.widget<DesktopTitleBar>(
         find.byType(DesktopTitleBar),
       );
@@ -180,6 +190,9 @@ void main() {
         hasLength(1),
       );
       expect(find.textContaining('刷新失败'), findsNothing);
+
+      router.go('/playlists/pl-1');
+      await tester.pumpAndSettle();
 
       // Right-click sidebar playlist -> context menu with 重命名 & 删除.
       final playlistItem = find.byKey(
@@ -351,9 +364,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Full-width chrome title bar spans the full window and renders Windows 11 CaptionIcons.
+      // Plan A split layout: sidebar runs full-height from y=0 and the
+      // seamless content title bar spans the right pane without a divider or
+      // separate chrome fill, while rendering Windows 11 CaptionIcons.
+      final sidebarRect = tester.getRect(find.byType(DesktopSidebar));
       final titleBarRect = tester.getRect(find.byType(DesktopTitleBar));
-      expect(titleBarRect.width, 1440);
+      final titleBarWidget = tester.widget<DesktopTitleBar>(
+        find.byType(DesktopTitleBar),
+      );
+      expect(sidebarRect.top, 0);
+      expect(sidebarRect.height, 900);
+      expect(titleBarRect.top, 0);
+      expect(titleBarRect.left, closeTo(sidebarRect.right, 0.5));
+      expect(titleBarRect.right, 1440);
+      expect(titleBarWidget.backgroundColor, isNull);
+      expect(titleBarWidget.showBottomDivider, isFalse);
+      final contentSurface = tester.widget<ColoredBox>(
+        find.byKey(const ValueKey('desktop-content-surface')),
+      );
+      expect(
+        contentSurface.color,
+        Theme.of(tester.element(find.byType(DesktopTitleBar))).colorScheme.surface,
+      );
       expect(find.byType(CaptionIcon), findsNWidgets(3));
 
       // Sidebar blur starts off by default (matching FlClash): opaque chromeSurface & pageBg.
@@ -643,6 +675,9 @@ void main() {
       expect(router.canPop(), isTrue);
 
       final titleBarFinder = find.byType(DesktopTitleBar);
+      final sidebarDragHeaderFinder = find.byKey(
+        const ValueKey('desktop-sidebar-drag-header'),
+      );
       expect(
         find.descendant(of: titleBarFinder, matching: find.text('CyshineMusic')),
         findsNothing,
@@ -652,7 +687,7 @@ void main() {
         findsNothing,
       );
       final logoFinder = find.descendant(
-        of: titleBarFinder,
+        of: sidebarDragHeaderFinder,
         matching: find.byType(Image),
       );
       expect(logoFinder, findsOneWidget);
@@ -1070,6 +1105,338 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'desktop shell defaults to minimize-on-exit, syncs tray menu/settings, and handles tray actions',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const desktopWindowChannel = MethodChannel(
+        'cy_shine_music/desktop_window',
+      );
+      final minimizeOnExitCalls = <bool>[];
+      final trayUpdates = <Map<Object?, Object?>>[];
+      final invokedMethods = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktopWindowChannel, (call) async {
+            invokedMethods.add(call.method);
+            if (call.method == 'setMinimizeOnExit') {
+              minimizeOnExitCalls.add(call.arguments as bool);
+            } else if (call.method == 'updateTray') {
+              trayUpdates.add(Map<Object?, Object?>.from(call.arguments as Map));
+            } else if (call.method == 'enableFrameless') {
+              return true;
+            } else if (call.method == 'isMaximized') {
+              return false;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopWindowChannel, null);
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/settings',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/settings',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) => const SettingsPage(),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default is minimize-on-exit ON (matching FlClash) and tray icon initialized.
+      expect(container.read(settingsProvider).desktopMinimizeOnExit, isTrue);
+      expect(minimizeOnExitCalls, [true]);
+      expect(trayUpdates, isNotEmpty);
+      expect(trayUpdates.last['tooltip'], 'CyShineMusic');
+      final trayItems = (trayUpdates.last['items'] as List)
+          .cast<Map<Object?, Object?>>();
+      expect(trayItems.any((item) => item['id'] == 'show'), isTrue);
+      expect(trayItems.any((item) => item['id'] == 'exit'), isTrue);
+
+      // SettingsPage exposes the 退出时最小化 toggle and syncs updates natively.
+      final minimizeRow = find.byKey(
+        const ValueKey('desktop-minimize-on-exit-switch'),
+      );
+      expect(minimizeRow, findsOneWidget);
+      expect(find.text('退出时最小化'), findsOneWidget);
+      expect(find.text('关闭窗口时缩小到系统托盘'), findsOneWidget);
+      await tester.ensureVisible(minimizeRow);
+      await tester.tap(minimizeRow);
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).desktopMinimizeOnExit, isFalse);
+      expect(prefs.getBool('desktop_minimize_on_exit'), isFalse);
+      expect(minimizeOnExitCalls.last, isFalse);
+
+      // Incoming native tray actions dispatch back to DesktopWindowService.
+      Future<void> sendNativeTrayAction(String action) async {
+        const codec = StandardMethodCodec();
+        final data = codec.encodeMethodCall(MethodCall('trayAction', action));
+        final completer = Completer<void>();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(desktopWindowChannel.name, data, (_) {
+              completer.complete();
+            });
+        await completer.future;
+        await tester.pump();
+      }
+
+      await sendNativeTrayAction('show');
+      expect(invokedMethods, contains('show'));
+      await sendNativeTrayAction('exit');
+      expect(invokedMethods, contains('exitApp'));
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'desktop shell syncs Alt+Tab window title, taskbar progress state, and thumbnail playback controls',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const desktopWindowChannel = MethodChannel(
+        'cy_shine_music/desktop_window',
+      );
+      final titles = <String>[];
+      final taskbarUpdates = <Map<Object?, Object?>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktopWindowChannel, (call) async {
+            if (call.method == 'setWindowTitle') {
+              titles.add(call.arguments as String);
+            } else if (call.method == 'updateTaskbarPlayback') {
+              taskbarUpdates.add(
+                Map<Object?, Object?>.from(call.arguments as Map),
+              );
+            } else if (call.method == 'enableFrameless') {
+              return true;
+            } else if (call.method == 'isMaximized') {
+              return false;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopWindowChannel, null);
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      late _FakeTaskbarPlayerController fakePlayer;
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          playerControllerProvider.overrideWith((ref) {
+            fakePlayer = _FakeTaskbarPlayerController(ref);
+            return fakePlayer;
+          }),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/settings',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/settings',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) => const SettingsPage(),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Idle state uses CyShineMusic as window title and clears taskbar progress.
+      expect(titles, isNotEmpty);
+      expect(titles.last, 'CyShineMusic');
+      expect(taskbarUpdates, isNotEmpty);
+      expect(taskbarUpdates.last['hasTrack'], isFalse);
+      expect(taskbarUpdates.last['playing'], isFalse);
+
+      // Start playing a song -> window title shows song - artist and taskbar progress updates.
+      const track = PlayerTrack(
+        id: 'tx:1:remote',
+        kind: PlayerTrackKind.remote,
+        title: 'time machine (feat. aren park)',
+        artist: 'mj apanay/aren park',
+        album: 'time machine',
+        sourceLabel: 'QQ音乐',
+        qualityLabel: 'flac',
+      );
+      fakePlayer.setTestState(
+        const PlayerState(
+          track: track,
+          playing: true,
+          position: Duration(seconds: 30),
+          duration: Duration(seconds: 200),
+          canPlayPrevious: true,
+          canPlayNext: true,
+        ),
+      );
+      await tester.pump();
+
+      expect(titles.last, 'time machine (feat. aren park) - mj apanay/aren park');
+      expect(taskbarUpdates.last['hasTrack'], isTrue);
+      expect(taskbarUpdates.last['playing'], isTrue);
+      expect(taskbarUpdates.last['canPlayPrevious'], isTrue);
+      expect(taskbarUpdates.last['canPlayNext'], isTrue);
+      expect(taskbarUpdates.last['positionMs'], 30000);
+      expect(taskbarUpdates.last['durationMs'], 200000);
+
+      // Pause -> taskbar progress preserves position with playing=false (yellow paused bar).
+      fakePlayer.setTestState(
+        const PlayerState(
+          track: track,
+          playing: false,
+          position: Duration(seconds: 45),
+          duration: Duration(seconds: 200),
+          canPlayPrevious: true,
+          canPlayNext: false,
+        ),
+      );
+      await tester.pump();
+
+      expect(taskbarUpdates.last['playing'], isFalse);
+      expect(taskbarUpdates.last['positionMs'], 45000);
+      expect(taskbarUpdates.last['canPlayNext'], isFalse);
+
+      // Native taskbar thumbnail toolbar clicks dispatch to PlayerController.
+      Future<void> sendNativeTaskbarAction(String action) async {
+        const codec = StandardMethodCodec();
+        final data = codec.encodeMethodCall(
+          MethodCall('taskbarAction', action),
+        );
+        final completer = Completer<void>();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(desktopWindowChannel.name, data, (_) {
+              completer.complete();
+            });
+        await completer.future;
+        await tester.pump();
+      }
+
+      await sendNativeTaskbarAction('previous');
+      await sendNativeTaskbarAction('toggle_play');
+      await sendNativeTaskbarAction('next');
+      expect(fakePlayer.actions, ['previous', 'toggle', 'next']);
+
+      // Clearing track restores CyShineMusic title and clears taskbar progress.
+      fakePlayer.setTestState(const PlayerState());
+      await tester.pump();
+      expect(titles.last, 'CyShineMusic');
+      expect(taskbarUpdates.last['hasTrack'], isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _FakeTaskbarPlayerController extends PlayerController {
+  _FakeTaskbarPlayerController(super.ref);
+
+  final List<String> actions = <String>[];
+
+  void setTestState(PlayerState next) {
+    state = next;
+  }
+
+  @override
+  Future<void> toggle() async {
+    actions.add('toggle');
+  }
+
+  @override
+  Future<void> playPrevious() async {
+    actions.add('previous');
+  }
+
+  @override
+  Future<void> playNext() async {
+    actions.add('next');
+  }
 }
 
 MusicInfo _testMusic(String id, String name, MusicSource source) {

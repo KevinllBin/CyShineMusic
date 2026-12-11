@@ -99,12 +99,14 @@ class SongActionsMenu extends StatelessWidget {
 
   static List<prism.PopupMenuItem> onlineItems({
     VoidCallback? onPlay,
+    VoidCallback? onAddNext,
     required VoidCallback onDownload,
     VoidCallback? onAddToPlaylist,
     List<prism.PopupMenuItem> addToPlaylistSubItems = const [],
     DownloadTask? downloadTask,
   }) => [
     if (onPlay != null) _play(onPlay),
+    if (onAddNext != null) _addNext(onAddNext, label: '下一首播放'),
     _download(onDownload, downloadTask),
     _addToPlaylist(onAddToPlaylist, subItems: addToPlaylistSubItems),
   ];

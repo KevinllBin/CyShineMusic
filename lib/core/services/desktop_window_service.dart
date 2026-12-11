@@ -1,19 +1,120 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Thin MethodChannel wrapper for native Windows frameless window controls.
+/// A single entry in the native Windows system tray context menu.
+@immutable
+class DesktopTrayMenuItem {
+  const DesktopTrayMenuItem({
+    required this.id,
+    required this.label,
+    this.enabled = true,
+  }) : isSeparator = false;
+
+  const DesktopTrayMenuItem.separator()
+    : id = '',
+      label = '',
+      enabled = false,
+      isSeparator = true;
+
+  final String id;
+  final String label;
+  final bool enabled;
+  final bool isSeparator;
+
+  Map<String, Object> toMap() => {
+    'id': id,
+    'label': label,
+    'enabled': enabled,
+    'separator': isSeparator,
+  };
+}
+
+/// Thin MethodChannel wrapper for native Windows frameless window controls,
+/// close-to-tray behavior, and system tray integration.
 ///
 /// Safe no-op on non-Windows platforms.
 class DesktopWindowService {
   DesktopWindowService._();
 
   static const _channel = MethodChannel('cy_shine_music/desktop_window');
+  static final ValueNotifier<bool> _maximizedNotifier = ValueNotifier<bool>(
+    false,
+  );
+  static final List<ValueChanged<String>> _trayActionListeners = [];
+  static final List<ValueChanged<String>> _taskbarActionListeners = [];
+  static bool _handlerRegistered = false;
+  static String? _cachedMusicDirectory;
 
   static bool get isSupported => Platform.isWindows;
 
+  /// Cached Windows Music library path (`FOLDERID_Music`) once resolved.
+  static String? get cachedMusicDirectory => _cachedMusicDirectory;
+
+  @visibleForTesting
+  static void setCachedMusicDirectoryForTesting(String? path) {
+    _cachedMusicDirectory = path;
+  }
+
+  /// Reactive maximized state updated from native `WM_SIZE` transitions
+  /// (including startup restore, Aero Snap, and keyboard shortcuts).
+  static ValueListenable<bool> get maximizedListenable {
+    _ensureHandlerRegistered();
+    return _maximizedNotifier;
+  }
+
+  static void addTrayActionListener(ValueChanged<String> listener) {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    if (!_trayActionListeners.contains(listener)) {
+      _trayActionListeners.add(listener);
+    }
+  }
+
+  static void removeTrayActionListener(ValueChanged<String> listener) {
+    _trayActionListeners.remove(listener);
+  }
+
+  static void addTaskbarActionListener(ValueChanged<String> listener) {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    if (!_taskbarActionListeners.contains(listener)) {
+      _taskbarActionListeners.add(listener);
+    }
+  }
+
+  static void removeTaskbarActionListener(ValueChanged<String> listener) {
+    _taskbarActionListeners.remove(listener);
+  }
+
+  static void _ensureHandlerRegistered() {
+    if (_handlerRegistered || !isSupported) return;
+    _handlerRegistered = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'maximizedChanged' && call.arguments is bool) {
+        _maximizedNotifier.value = call.arguments as bool;
+      } else if (call.method == 'trayAction' && call.arguments is String) {
+        final action = call.arguments as String;
+        for (final listener in List<ValueChanged<String>>.of(
+          _trayActionListeners,
+        )) {
+          listener(action);
+        }
+      } else if (call.method == 'taskbarAction' && call.arguments is String) {
+        final action = call.arguments as String;
+        for (final listener in List<ValueChanged<String>>.of(
+          _taskbarActionListeners,
+        )) {
+          listener(action);
+        }
+      }
+    });
+  }
+
   static Future<void> enableFrameless() async {
     if (!isSupported) return;
+    _ensureHandlerRegistered();
     try {
       await _channel.invokeMethod<bool>('enableFrameless');
     } catch (_) {}
@@ -60,8 +161,12 @@ class DesktopWindowService {
 
   static Future<bool> maximizeOrRestore() async {
     if (!isSupported) return false;
+    _ensureHandlerRegistered();
     try {
-      return await _channel.invokeMethod<bool>('maximizeOrRestore') ?? false;
+      final maximized =
+          await _channel.invokeMethod<bool>('maximizeOrRestore') ?? false;
+      _maximizedNotifier.value = maximized;
+      return maximized;
     } catch (_) {
       return false;
     }
@@ -69,8 +174,12 @@ class DesktopWindowService {
 
   static Future<bool> isMaximized() async {
     if (!isSupported) return false;
+    _ensureHandlerRegistered();
     try {
-      return await _channel.invokeMethod<bool>('isMaximized') ?? false;
+      final maximized =
+          await _channel.invokeMethod<bool>('isMaximized') ?? false;
+      _maximizedNotifier.value = maximized;
+      return maximized;
     } catch (_) {
       return false;
     }
@@ -80,6 +189,92 @@ class DesktopWindowService {
     if (!isSupported) return;
     try {
       await _channel.invokeMethod<void>('close');
+    } catch (_) {}
+  }
+
+  /// Syncs whether closing the window hides it to the system tray instead of
+  /// terminating the application (matching FlClash's `minimizeOnExit`).
+  static Future<void> setMinimizeOnExit(bool enabled) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('setMinimizeOnExit', enabled);
+    } catch (_) {}
+  }
+
+  /// Creates or updates the native Windows system tray icon tooltip and
+  /// right-click popup menu.
+  static Future<void> updateTray({
+    required String tooltip,
+    required List<DesktopTrayMenuItem> items,
+  }) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('updateTray', {
+        'tooltip': tooltip,
+        'items': [for (final item in items) item.toMap()],
+      });
+    } catch (_) {}
+  }
+
+  /// Updates the native Win32 window title shown in Alt+Tab, taskbar hover
+  /// previews, and Task Manager.
+  static Future<void> setWindowTitle(String title) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('setWindowTitle', title);
+    } catch (_) {}
+  }
+
+  /// Syncs the Windows taskbar icon progress indicator (green while playing,
+  /// yellow while paused, cleared when idle) and thumbnail toolbar playback
+  /// controls (`上一首` / `播放|暂停` / `下一首`).
+  static Future<void> updateTaskbarPlayback({
+    required bool hasTrack,
+    required bool playing,
+    required bool canPlayPrevious,
+    required bool canPlayNext,
+    required int positionMs,
+    required int durationMs,
+  }) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('updateTaskbarPlayback', {
+        'hasTrack': hasTrack,
+        'playing': playing,
+        'canPlayPrevious': canPlayPrevious,
+        'canPlayNext': canPlayNext,
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+      });
+    } catch (_) {}
+  }
+
+  /// Restores and brings the main window to the foreground (e.g. from tray).
+  static Future<void> showWindow() async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('show');
+    } catch (_) {}
+  }
+
+  /// Hides the main window into the system tray without terminating the app.
+  static Future<void> hideToTray() async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('hideToTray');
+    } catch (_) {}
+  }
+
+  /// Removes the system tray icon and exits the application cleanly, bypassing
+  /// `minimizeOnExit`.
+  static Future<void> exitApp() async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('exitApp');
     } catch (_) {}
   }
 
@@ -93,6 +288,26 @@ class DesktopWindowService {
     try {
       return await _channel.invokeMethod<bool>('moveToTrash', {'path': path});
     } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Resolves the user's Windows Music library folder (`FOLDERID_Music`) via
+  /// `SHGetKnownFolderPath`, honoring any user-relocated Music folder.
+  static Future<String?> getMusicDirectory() async {
+    if (!isSupported) return null;
+    final cached = _cachedMusicDirectory;
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final path = (await _channel.invokeMethod<String>(
+        'getMusicDirectory',
+      ))?.trim();
+      if (path != null && path.isNotEmpty) {
+        _cachedMusicDirectory = path;
+        return path;
+      }
+      return null;
+    } catch (_) {
       return null;
     }
   }
