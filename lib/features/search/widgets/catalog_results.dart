@@ -12,6 +12,7 @@ import '../../../core/ui/animated_empty_state.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../core/ui/cover_image_source.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../discovery/discovery_controller.dart';
 import '../../downloads/download_progress.dart';
 import '../../shell/shell_bottom_area.dart';
@@ -174,7 +175,9 @@ class CatalogResultTile extends StatelessWidget {
       _ => OnlineCollectionKind.playlist,
     };
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(artist ? 30 : 12);
+    final radius = BorderRadius.circular(
+      artist ? 30 : CoverRadius.medium(mobile: 12),
+    );
     final image = CoverImageSource.normalizeUrl(summary.coverUrl, size: 180);
     final fallback = ColoredBox(
       color: scheme.surfaceContainerHighest,

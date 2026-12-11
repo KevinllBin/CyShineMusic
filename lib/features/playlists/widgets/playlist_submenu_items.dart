@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/music_info.dart';
 import '../../../core/ui/app_toast.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../downloads/download_history_entry.dart';
 import '../playlist_models.dart';
 import '../playlist_name_dialog.dart';
@@ -81,13 +82,13 @@ List<prism.PopupMenuItem> buildAddToPlaylistSubmenuItems({
         leading: PlaylistCover(
           playlist: playlist,
           size: 20,
-          radius: 4,
+          radius: CoverRadius.desktopCompact,
           placeholder: Container(
             width: 20,
             height: 20,
             decoration: BoxDecoration(
               color: scheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(CoverRadius.desktopCompact),
             ),
             alignment: Alignment.center,
             child: Icon(

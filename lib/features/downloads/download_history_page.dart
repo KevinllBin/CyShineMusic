@@ -14,6 +14,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/animated_empty_state.dart';
 import '../../core/ui/configurable_m3e_progress.dart';
 import '../../core/ui/cover_image_source.dart';
+import '../../core/ui/cover_radius.dart';
 import '../../core/ui/music_action_glyphs.dart';
 import '../../theme/app_motion.dart';
 import '../player/player_controller.dart';
@@ -673,6 +674,7 @@ class _HistoryCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final coverRadius = CoverRadius.track(mobile: 14);
     final placeholder = Container(
       width: 48,
       height: 48,
@@ -680,7 +682,7 @@ class _HistoryCover extends StatelessWidget {
         color: entry.isCompleted
             ? scheme.surfaceContainerHighest
             : scheme.errorContainer,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(coverRadius),
       ),
       child: Icon(
         entry.isCompleted
@@ -692,7 +694,7 @@ class _HistoryCover extends StatelessWidget {
     final url = CoverImageSource.normalizeUrl(entry.picUrl, size: 300);
     if (url == null || url.isEmpty) return placeholder;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(coverRadius),
       child: CachedNetworkImage(
         imageUrl: url,
         httpHeaders: CoverImageSource.headersFor(url),

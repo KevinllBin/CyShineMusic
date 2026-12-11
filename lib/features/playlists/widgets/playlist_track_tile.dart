@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import '../../../core/ui/cover_radius.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_progress.dart';
 import '../../songs/widgets/song_actions_menu.dart';
@@ -128,7 +129,7 @@ class PlaylistTrackTile extends ConsumerWidget {
                     playlistId: playlistId,
                     track: item.track,
                     size: _trackCoverSize,
-                    radius: _trackCoverRadius,
+                    radius: CoverRadius.track(mobile: _trackCoverRadius),
                     placeholder: Container(
                       width: _trackCoverSize,
                       height: _trackCoverSize,
