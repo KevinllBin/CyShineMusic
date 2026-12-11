@@ -21,6 +21,7 @@ import 'player_quality_sheet.dart';
 import 'player_sleep_timer_sheet.dart';
 
 final desktopPlayerShowTranslationProvider = StateProvider<bool>((ref) => true);
+final desktopPlayerHideLyricsProvider = StateProvider<bool>((ref) => false);
 
 String formatDesktopPlayerTime(Duration value) {
   final safe = value.isNegative ? Duration.zero : value;
