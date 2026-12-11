@@ -560,7 +560,53 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final focusContext = FocusManager.instance.primaryFocus?.context;
     if (focusContext == null) return false;
     return focusContext.widget is EditableText ||
-        focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+        focusContext.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focusContext.findAncestorStateOfType<EditableTextState>() != null;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final hardware = HardwareKeyboard.instance;
+    final hasModifier =
+        hardware.isControlPressed ||
+        hardware.isAltPressed ||
+        hardware.isMetaPressed ||
+        hardware.isShiftPressed;
+
+    if (key == LogicalKeyboardKey.escape && !hasModifier) {
+      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+      if (widget.location == '/player') {
+        _dismissPlayer();
+        return KeyEventResult.handled;
+      }
+      if (_sidebarKey.currentState?.isOverlayOpen == true) {
+        _sidebarKey.currentState?.closeOverlay();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (hasModifier || _isTextInputFocused()) {
+      return KeyEventResult.ignored;
+    }
+
+    if (key == LogicalKeyboardKey.space) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      unawaited(ref.read(playerControllerProvider.notifier).toggle());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _seekRelative(const Duration(seconds: -5));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _seekRelative(const Duration(seconds: 5));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _seekRelative(Duration delta) {
@@ -837,25 +883,6 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
 
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (isPlayer) {
-            _dismissPlayer();
-          } else if (_sidebarKey.currentState?.isOverlayOpen == true) {
-            _sidebarKey.currentState?.closeOverlay();
-          }
-        },
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          if (_isTextInputFocused()) return;
-          unawaited(ref.read(playerControllerProvider.notifier).toggle());
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
-          if (_isTextInputFocused()) return;
-          _seekRelative(const Duration(seconds: -5));
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () {
-          if (_isTextInputFocused()) return;
-          _seekRelative(const Duration(seconds: 5));
-        },
         const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () {
           unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
         },
@@ -893,6 +920,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       },
       child: Focus(
         autofocus: true,
+        onKeyEvent: _handleKeyEvent,
         child: PlayerTransitionScope(
           transition: _transition,
           child: PlayerPullScope(

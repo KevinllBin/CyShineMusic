@@ -11,7 +11,6 @@ import '../../../core/services/desktop_window_service.dart';
 import '../../../core/ui/app_refresh_indicator.dart';
 import '../../../core/ui/app_scrollbar.dart';
 import '../../../core/ui/container_transform.dart';
-import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../theme/app_theme.dart';
 import 'desktop_playlist_track_row.dart';
@@ -28,14 +27,14 @@ const double _kCaptionClearance = 148;
 const double _kHeroCollapseStart = 120;
 const double _kHeroCollapseEnd = 210;
 
-/// Scheme A desktop detail scaffold built on PrismUI primitives:
+/// Scheme A desktop detail scaffold:
 /// - Immersive pinned top bar starting at `y = 0` that blends seamlessly into
 ///   the Hero gradient behind Windows caption buttons, supports window drag and
 ///   double-click maximize, and fades in a compact play button + title on scroll.
 /// - Full-width Hero banner tinted with [PlaylistArtworkTheme]'s dynamic color
-///   scheme, syncing [prism.Theme] so every Prism button, checkbox, and search
-///   field inherits the artwork palette.
-/// - Pinned toolbar with [prism.SearchField], inline Prism batch controls, and
+///   scheme, using native Material 3 buttons while syncing [prism.Theme] for
+///   Prism list/search/checkbox primitives.
+/// - Pinned toolbar with [prism.SearchField], native inline batch controls, and
 ///   aligned multi-column table header (`# | 标题 | 专辑 | 时长`).
 class DesktopPlaylistHeroScaffold extends StatefulWidget {
   const DesktopPlaylistHeroScaffold({
@@ -71,7 +70,7 @@ class DesktopPlaylistHeroScaffold extends StatefulWidget {
     this.batchActions = const [],
     this.searchController,
     this.searchFocusNode,
-    this.searchHint = '在列表中搜索歌曲、歌手或专辑',
+    this.searchHint = '搜索',
     this.onSearchChanged,
     this.onClearSearch,
     this.showTableHeader = true,
@@ -305,7 +304,7 @@ class _DesktopPlaylistHeroScaffoldState
         if (widget.headerNotice != null)
           SliverPadding(
             padding: const EdgeInsets.symmetric(
-              horizontal: DesktopPlaylistTableMetrics.horizontalPadding - 16,
+              horizontal: DesktopPlaylistTableMetrics.horizontalPadding,
             ),
             sliver: SliverToBoxAdapter(child: widget.headerNotice!),
           ),
@@ -431,9 +430,18 @@ class _DesktopTopBar extends StatelessWidget {
             ),
             child: Row(
               children: [
-                AppNavigationButton.back(
-                  size: prism.TonalButtonSize.section,
+                IconButton.filledTonal(
+                  tooltip: '返回上一页',
                   onPressed: onBack,
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(36),
+                    minimumSize: const Size.square(36),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: scheme.onSurface.withValues(alpha: 0.06),
+                    foregroundColor: scheme.onSurface,
+                  ),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -446,17 +454,20 @@ class _DesktopTopBar extends StatelessWidget {
                         child: Row(
                           children: [
                             if (onPlayAll != null) ...[
-                              prism.FilledButton(
+                              IconButton.filled(
                                 key: const ValueKey(
                                   'desktop-collapsed-play-button',
                                 ),
+                                tooltip: '播放全部',
                                 onPressed: onPlayAll,
-                                style: prism.ButtonStyle.from(
+                                style: IconButton.styleFrom(
                                   fixedSize: const Size.square(32),
+                                  minimumSize: const Size.square(32),
                                   padding: EdgeInsets.zero,
-                                  shape: prism.AppShape.circle,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                child: const Icon(
+                                icon: const Icon(
                                   Icons.play_arrow_rounded,
                                   size: 18,
                                 ),
@@ -677,27 +688,37 @@ class _DesktopHeroBanner extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            prism.FilledButton.icon(
+            FilledButton.icon(
               key: const ValueKey('playlist-play-all'),
               onPressed: onPlayAll,
-              style: prism.ButtonStyle.from(
+              style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 40),
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                shape: prism.AppShape.full,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: const StadiumBorder(),
+                textStyle:
+                    (Theme.of(context).textTheme.labelLarge ??
+                            const TextStyle())
+                        .copyWith(fontFamilyFallback: AppTheme.fontFallback),
               ),
               icon: const Icon(Icons.play_arrow_rounded, size: 20),
               label: Text(playLabel),
             ),
             if (showFavorite)
-              prism.FilledButton.icon(
+              FilledButton.tonalIcon(
                 key: const ValueKey('playlist-favorite'),
                 onPressed: favoriteBusy ? null : onFavorite,
-                style: prism.ButtonStyle.from(
+                style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 40),
                   padding: const EdgeInsets.symmetric(horizontal: 18),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: scheme.secondaryContainer,
                   foregroundColor: scheme.onSecondaryContainer,
-                  shape: prism.AppShape.full,
+                  shape: const StadiumBorder(),
+                  textStyle:
+                      (Theme.of(context).textTheme.labelLarge ??
+                              const TextStyle())
+                          .copyWith(fontFamilyFallback: AppTheme.fontFallback),
                 ),
                 icon: favoriteBusy
                     ? SizedBox.square(
@@ -894,7 +915,8 @@ class _DesktopStickyTableBar extends StatelessWidget {
   }
 }
 
-/// PrismUI pill button for secondary Hero actions (batch toggle, shuffle, sort).
+/// Native Material pill button for secondary Hero actions (batch toggle,
+/// shuffle, sort).
 class DesktopHeroPillButton extends StatelessWidget {
   const DesktopHeroPillButton({
     super.key,
@@ -911,19 +933,24 @@ class DesktopHeroPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return prism.FilledButton.icon(
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return FilledButton.tonalIcon(
       onPressed: onPressed,
-      style: prism.ButtonStyle.from(
+      style: FilledButton.styleFrom(
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 16),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: selected
             ? scheme.primaryContainer
             : scheme.onSurface.withValues(alpha: 0.07),
         foregroundColor: selected
             ? scheme.onPrimaryContainer
             : scheme.onSurface,
-        shape: prism.AppShape.full,
+        shape: const StadiumBorder(),
+        textStyle: (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
+          fontFamilyFallback: AppTheme.fontFallback,
+        ),
       ),
       icon: Icon(icon, size: 18),
       label: Text(label),
@@ -931,7 +958,7 @@ class DesktopHeroPillButton extends StatelessWidget {
   }
 }
 
-/// PrismUI pill button for inline desktop batch actions (play selected,
+/// Native Material pill button for inline desktop batch actions (play selected,
 /// download selected, add to playlist, remove from playlist).
 class DesktopInlineBatchAction extends StatelessWidget {
   const DesktopInlineBatchAction({
@@ -947,20 +974,33 @@ class DesktopInlineBatchAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return prism.FilledButton(
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final textStyle = (theme.textTheme.labelMedium ?? const TextStyle())
+        .copyWith(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          height: 1.2,
+          letterSpacing: 0,
+          fontFamilyFallback: AppTheme.fontFallback,
+        );
+    return FilledButton.tonal(
       onPressed: onPressed,
-      style: prism.ButtonStyle.from(
+      style: FilledButton.styleFrom(
         minimumSize: const Size(0, 30),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: highlighted
             ? scheme.primaryContainer
-            : scheme.onSurface.withValues(alpha: 0.06),
+            : scheme.surfaceContainerHigh,
         foregroundColor: highlighted
             ? scheme.onPrimaryContainer
             : scheme.onSurface,
-        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-        shape: prism.AppShape.full,
+        disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.06),
+        disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+        textStyle: textStyle,
+        shape: const StadiumBorder(),
       ),
       child: Text(label),
     );

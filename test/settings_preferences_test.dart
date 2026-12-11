@@ -865,10 +865,10 @@ void main() {
         findsNothing,
       );
 
-      // Network: built-in Android picker and network adapter are hidden.
+      // Network: built-in Android picker, Apple Music, and network adapter are hidden.
       await pumpSection(SettingsSection.network);
       expect(find.text('音源管理'), findsOneWidget);
-      expect(find.text('Apple Music'), findsOneWidget);
+      expect(find.text('Apple Music'), findsNothing);
       expect(find.text('WebDAV 同步'), findsOneWidget);
       expect(find.text('发现页平台顺序'), findsOneWidget);
       expect(find.text('音源内置文件选择器'), findsNothing);
