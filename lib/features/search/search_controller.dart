@@ -102,6 +102,7 @@ class SearchController extends Notifier<SearchState> {
   final Map<SearchQuery, SearchResponse> _responseCache =
       <SearchQuery, SearchResponse>{};
   int _settingsRevision = 0;
+  bool _sourceSelectedInSession = false;
   final Map<SearchCategory, int> _categoryPages = {};
   final Map<SearchQuery, Future<SearchResponse>> _inFlight =
       <SearchQuery, Future<SearchResponse>>{};
@@ -148,7 +149,7 @@ class SearchController extends Notifier<SearchState> {
     ref.listen<MusicSource>(
       settingsProvider.select((settings) => settings.defaultSearchSource),
       (previous, next) {
-        if (state.isSearchActive) return;
+        if (state.isSearchActive || _sourceSelectedInSession) return;
         final source = _defaultSearchSource();
         if (state.source == source) return;
         state = state.copyWith(source: source);
@@ -177,6 +178,7 @@ class SearchController extends Notifier<SearchState> {
   void setSource(MusicSource source) {
     final enabled = ref.read(effectiveSearchSourcesProvider);
     if (source != MusicSource.all && !enabled.contains(source)) return;
+    _sourceSelectedInSession = true;
     if (source == state.source) return;
     _categoryPages.clear();
     state = state.copyWith(source: source);
@@ -332,10 +334,15 @@ class SearchController extends Notifier<SearchState> {
     if (state.error != null) state = state.copyWith(error: null);
   }
 
-  void resetToDiscovery() {
+  void resetToDiscovery({bool preserveSource = false}) {
     _categoryPages.clear();
     _activeRequest = Object();
-    state = SearchState(source: _defaultSearchSource());
+    final enabled = ref.read(effectiveSearchSourcesProvider);
+    final nextSource = preserveSource && _sourceEnabled(state.source, enabled)
+        ? state.source
+        : _defaultSearchSource(enabled);
+    if (!preserveSource) _sourceSelectedInSession = false;
+    state = SearchState(source: nextSource);
   }
 
   bool _sourceEnabled(MusicSource source, Set<MusicSource> enabled) =>

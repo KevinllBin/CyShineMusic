@@ -962,6 +962,7 @@ class _OnlinePlaylistDetailPageState
                 : '当前可选 ${playlist.tracks.length} / ${playlist.totalTracks} 首',
             actionLabel: searching ? '搜索全部' : '加载全部',
             loading: loadingMore,
+            fullWidth: true,
             onSearchAll:
                 !_batchSubmitting &&
                     playlist.tracks.length < playlist.totalTracks

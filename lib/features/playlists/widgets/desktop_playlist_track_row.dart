@@ -151,24 +151,21 @@ class _DesktopPlaylistTrackRowState extends State<DesktopPlaylistTrackRow> {
         MediaQuery.sizeOf(context).width >=
         DesktopPlaylistTableMetrics.albumBreakpoint;
 
+    final isDark = scheme.brightness == Brightness.dark;
     final Color fill;
     if (widget.batchMode && widget.selected) {
-      fill = scheme.primaryContainer.withValues(alpha: 0.48);
+      fill = scheme.primary.withValues(alpha: isDark ? 0.16 : 0.08);
     } else if (widget.playing) {
-      fill = scheme.primary.withValues(alpha: 0.12);
+      fill = scheme.primary.withValues(alpha: isDark ? 0.12 : 0.06);
     } else if (failed) {
       fill = scheme.errorContainer.withValues(alpha: 0.16);
     } else {
       fill = Colors.transparent;
     }
 
-    final titleColor = widget.batchMode && widget.selected
-        ? scheme.onPrimaryContainer
-        : widget.playing
-        ? scheme.primary
-        : scheme.onSurface;
-    final mutedColor = widget.batchMode && widget.selected
-        ? scheme.onPrimaryContainer.withValues(alpha: 0.8)
+    final titleColor = widget.playing ? scheme.primary : scheme.onSurface;
+    final mutedColor = widget.playing
+        ? scheme.primary.withValues(alpha: 0.86)
         : scheme.onSurfaceVariant;
     final subtleColor = scheme.onSurfaceVariant.withValues(alpha: 0.72);
 
@@ -179,157 +176,176 @@ class _DesktopPlaylistTrackRowState extends State<DesktopPlaylistTrackRow> {
 
     final content = SizedBox(
       height: DesktopPlaylistTableMetrics.rowHeight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: DesktopPlaylistTableMetrics.rowInnerPadding,
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: DesktopPlaylistTableMetrics.indexWidth,
-              child: Center(
-                child: _buildLeadingCell(
-                  scheme: scheme,
-                  rankText: rankText,
-                  isTopRank: isTopRank,
-                  subtleColor: subtleColor,
-                ),
+      child: Column(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesktopPlaylistTableMetrics.rowInnerPadding,
               ),
-            ),
-            Expanded(
-              flex: DesktopPlaylistTableMetrics.titleFlex,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                        DesktopPlaylistTableMetrics.coverRadius,
-                      ),
-                      child: SizedBox.square(
-                        dimension: DesktopPlaylistTableMetrics.coverSize,
-                        child: widget.cover,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: DesktopPlaylistTableMetrics.indexWidth,
+                    child: Center(
+                      child: _buildLeadingCell(
+                        scheme: scheme,
+                        rankText: rankText,
+                        isTopRank: isTopRank,
+                        subtleColor: subtleColor,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  Expanded(
+                    flex: DesktopPlaylistTableMetrics.titleFlex,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: Row(
                         children: [
-                          Text(
-                            widget.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: widget.playing
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: titleColor,
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              DesktopPlaylistTableMetrics.coverRadius,
+                            ),
+                            child: SizedBox.square(
+                              dimension: DesktopPlaylistTableMetrics.coverSize,
+                              child: widget.cover,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              if (widget.sourceBadge case final badge?
-                                  when badge.isNotEmpty) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: scheme.primary.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    badge,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      height: 1.1,
-                                      fontWeight: FontWeight.w600,
-                                      color: scheme.primary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  widget.artist.trim().isEmpty
-                                      ? '未知歌手'
-                                      : widget.artist.trim(),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
-                                    color: mutedColor,
+                                    fontSize: 13.5,
+                                    fontWeight: widget.playing
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: titleColor,
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    if (widget.sourceBadge case final badge?
+                                        when badge.isNotEmpty) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: scheme.primary.withValues(
+                                            alpha: isDark ? 0.18 : 0.10,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          badge,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            height: 1.1,
+                                            fontWeight: FontWeight.w600,
+                                            color: scheme.primary,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        widget.artist.trim().isEmpty
+                                            ? '未知歌手'
+                                            : widget.artist.trim(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: mutedColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  if (showAlbum)
+                    Expanded(
+                      flex: DesktopPlaylistTableMetrics.albumFlex,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: Text(
+                          albumText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: mutedColor),
+                        ),
+                      ),
+                    ),
+                  if (widget.showDuration || downloading)
+                    SizedBox(
+                      width: DesktopPlaylistTableMetrics.durationWidth,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (downloading) ...[
+                            SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(
+                                value: task?.fraction,
+                                strokeWidth: 2,
+                                color: scheme.primary,
+                              ),
+                            ),
+                            if (widget.showDuration) const SizedBox(width: 8),
+                          ],
+                          if (widget.showDuration)
+                            Text(
+                              durationText.isEmpty ? '—' : durationText,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: subtleColor,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
-            if (showAlbum)
-              Expanded(
-                flex: DesktopPlaylistTableMetrics.albumFlex,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Text(
-                    albumText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: mutedColor),
-                  ),
-                ),
-              ),
-            if (widget.showDuration || downloading)
-              SizedBox(
-                width: DesktopPlaylistTableMetrics.durationWidth,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (downloading) ...[
-                      SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(
-                          value: task?.fraction,
-                          strokeWidth: 2,
-                          color: scheme.primary,
-                        ),
-                      ),
-                      if (widget.showDuration) const SizedBox(width: 8),
-                    ],
-                    if (widget.showDuration)
-                      Text(
-                        durationText.isEmpty ? '—' : durationText,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: subtleColor,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.7,
+            indent:
+                DesktopPlaylistTableMetrics.rowInnerPadding +
+                DesktopPlaylistTableMetrics.indexWidth,
+            endIndent: DesktopPlaylistTableMetrics.rowInnerPadding,
+            color: scheme.outlineVariant.withValues(alpha: 0.28),
+          ),
+        ],
       ),
     );
 
     final surface = prism.PressSurface(
       fill: fill,
-      shape: prism.AppShape.md,
+      shape: prism.AppShape.none,
       look: prism.PressLook.tint,
       selected: widget.batchMode && widget.selected,
       showsHover: true,

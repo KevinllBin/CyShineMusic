@@ -149,6 +149,7 @@ class DesktopSidebar extends StatelessWidget {
       expandTooltip: '展开侧栏 (Ctrl+B)',
       collapseTooltip: '收起侧栏 (Ctrl+B)',
       reorderableStartIndex: playlists.isNotEmpty ? playlistStartIndex : null,
+      pinLeadingSection: true,
       onReorder: onReorderPlaylists,
       onSelected: (index) => _handleSelected(context, entries[index].path),
       onToggle: onToggle,
@@ -224,16 +225,6 @@ class DesktopSidebar extends StatelessWidget {
         ),
       ),
       _SidebarEntry(
-        path: null,
-        selected: false,
-        destination: prism.SidebarDestination(
-          key: const ValueKey('desktop-sidebar-create-playlist'),
-          glyph: MusicActionGlyphs.playlistAdd,
-          label: '新建歌单',
-          onTap: _openCreatePlaylistMenu,
-        ),
-      ),
-      _SidebarEntry(
         path: '/settings',
         selected:
             location == '/settings' || location.startsWith('/settings/'),
@@ -241,6 +232,17 @@ class DesktopSidebar extends StatelessWidget {
           glyph: prism_glyphs.AppGlyphs.settings,
           label: '设置',
           dividerBefore: true,
+        ),
+      ),
+      _SidebarEntry(
+        path: null,
+        selected: false,
+        destination: prism.SidebarDestination(
+          key: const ValueKey('desktop-sidebar-create-playlist'),
+          glyph: MusicActionGlyphs.playlistAdd,
+          label: '新建歌单',
+          dividerBefore: true,
+          onTap: _openCreatePlaylistMenu,
         ),
       ),
     ];

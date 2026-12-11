@@ -1412,6 +1412,197 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'desktop sidebar places 新建歌单 below 设置 with dividers above and below, pins it while playlists scroll, and keeps indicator aligned',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1440, 720);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.utc(2026, 12, 11);
+      final playlists = [
+        for (var i = 1; i <= 25; i++)
+          LocalPlaylist(
+            id: 'pl-$i',
+            name: '测试歌单 $i',
+            tracks: const [],
+            createdAt: now,
+            updatedAt: now,
+          ),
+      ];
+      SharedPreferences.setMockInitialValues({
+        localPlaylistsStorageKey: [
+          for (final playlist in playlists) jsonEncode(playlist.toJson()),
+        ],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      final router = GoRouter(
+        initialLocation: '/playlists/pl-1',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => DesktopAppShell(
+              location: state.uri.path,
+              routeLocation: state.uri.toString(),
+              playerReturnLocation: '/songs',
+              child: child,
+            ),
+            routes: [
+              GoRoute(
+                path: '/songs',
+                builder: (_, _) => const SizedBox(key: ValueKey('page-songs')),
+              ),
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) =>
+                    const SizedBox(key: ValueKey('page-settings')),
+              ),
+              GoRoute(
+                path: '/playlists/:id',
+                builder: (_, state) =>
+                    Text('playlist:${state.pathParameters['id']}'),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        router.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            builder: (context, child) => buildPrismTestEnvironment(
+              context,
+              AppToastOverlay(child: child ?? const SizedBox.shrink()),
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final sidebarFinder = find.byType(DesktopSidebar);
+      final downloadsRect = tester.getRect(
+        find.descendant(of: sidebarFinder, matching: find.text('下载管理')),
+      );
+      final settingsRect = tester.getRect(
+        find.descendant(of: sidebarFinder, matching: find.text('设置')),
+      );
+      final createRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-sidebar-create-playlist')),
+      );
+      final firstPlaylistRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-sidebar-playlist-pl-1')),
+      );
+
+      // Order: 下载管理 < 设置 < 新建歌单 < 第一个歌单.
+      expect(downloadsRect.bottom, lessThan(settingsRect.top));
+      expect(settingsRect.bottom, lessThan(createRect.top));
+      expect(createRect.bottom, lessThan(firstPlaylistRect.top));
+
+      // Three dividers in the sidebar: above 设置, between 设置 and 新建歌单,
+      // and between 新建歌单 and the playlist list.
+      final dividerFinder = find.descendant(
+        of: sidebarFinder,
+        matching: find.byType(prism.Divider),
+      );
+      expect(dividerFinder, findsNWidgets(3));
+      final dividerCenters = [
+        for (var i = 0; i < 3; i++) tester.getCenter(dividerFinder.at(i)).dy,
+      ]..sort();
+      expect(dividerCenters[0], greaterThan(downloadsRect.bottom));
+      expect(dividerCenters[0], lessThan(settingsRect.top));
+      expect(dividerCenters[1], greaterThan(settingsRect.bottom));
+      expect(dividerCenters[1], lessThan(createRect.top));
+      expect(dividerCenters[2], greaterThan(createRect.bottom));
+      expect(dividerCenters[2], lessThan(firstPlaylistRect.top));
+
+      // Scroll the playlist section via mouse wheel; 设置 and 新建歌单 stay pinned.
+      final sidebarScrollable = find.descendant(
+        of: sidebarFinder,
+        matching: find.byType(Scrollable),
+      );
+      expect(sidebarScrollable, findsOneWidget);
+      final scrollableState = tester.state<ScrollableState>(sidebarScrollable);
+      scrollableState.position.jumpTo(440);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .getRect(
+              find.byKey(const ValueKey('desktop-sidebar-create-playlist')),
+            )
+            .top,
+        closeTo(createRect.top, 0.01),
+      );
+      expect(
+        tester
+            .getRect(
+              find.descendant(of: sidebarFinder, matching: find.text('设置')),
+            )
+            .top,
+        closeTo(settingsRect.top, 0.01),
+      );
+
+      // Playlist 12 scrolled into view; tapping it aligns the indicator to it.
+      final pl12Finder = find.byKey(
+        const ValueKey('desktop-sidebar-playlist-pl-12'),
+      );
+      expect(pl12Finder, findsOneWidget);
+      await tester.tap(pl12Finder);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/playlists/pl-12');
+
+      final prismScheme = prism.Theme.of(
+        tester.element(sidebarFinder),
+      ).colorScheme;
+      final indicatorFinder = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is ShapeDecoration &&
+            (w.decoration as ShapeDecoration).color == prismScheme.primary,
+      );
+      expect(indicatorFinder, findsOneWidget);
+      expect(
+        tester.getCenter(indicatorFinder).dy,
+        closeTo(tester.getCenter(pl12Finder).dy, 0.5),
+      );
+
+      // Switching from a scrolled playlist back to pinned 设置 aligns indicator
+      // cleanly with 设置 (unaffected by playlist scroll offset).
+      final settingsItem = find.descendant(
+        of: sidebarFinder,
+        matching: find.text('设置'),
+      );
+      await tester.tap(settingsItem);
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/settings');
+      expect(
+        tester.getCenter(indicatorFinder).dy,
+        closeTo(tester.getCenter(settingsItem).dy, 0.5),
+      );
+
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _FakeTaskbarPlayerController extends PlayerController {

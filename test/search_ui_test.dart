@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart' hide SearchController;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:cy_shine_music/core/api/music_api.dart';
+import 'package:cy_shine_music/core/models/catalog_result.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
+import 'package:cy_shine_music/core/models/playlist_summary.dart';
 import 'package:cy_shine_music/core/models/search_response.dart';
 import 'package:cy_shine_music/core/models/search_category.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
@@ -17,6 +21,7 @@ import 'package:cy_shine_music/features/search/search_controller.dart';
 import 'package:cy_shine_music/features/search/search_page.dart';
 import 'package:cy_shine_music/features/search/search_toolbar_state.dart';
 import 'package:cy_shine_music/features/search/widgets/search_result_tile.dart';
+import 'package:cy_shine_music/features/shell/desktop_app_shell.dart';
 import 'package:cy_shine_music/features/songs/widgets/song_actions_menu.dart';
 import 'package:cy_shine_music/router.dart';
 import 'package:cy_shine_music/theme/app_theme.dart';
@@ -291,6 +296,139 @@ void main() {
     expect(find.byKey(const ValueKey('app-toast-capsule')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Windows standalone search follows capsule selection and hides Apple Music',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _usePhoneViewport(tester, size: const Size(1280, 800));
+      final prefs = await SharedPreferences.getInstance();
+      final fakeApi = _RecordingSearchApi();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          musicApiProvider.overrideWithValue(fakeApi),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Apple Music is hidden from effective search sources on Windows.
+      expect(
+        container.read(effectiveSearchSourcesProvider),
+        isNot(contains(MusicSource.am)),
+      );
+
+      await tester.pumpWidget(
+        _testAppWithContainer(
+          container,
+          const SearchPage(showDiscoveryWhenEmpty: false),
+        ),
+      );
+      await _pumpUi(tester);
+
+      // Open the search platform capsule BEFORE searching: it should show
+      // search options (including 全平台, excluding Apple Music) and update the
+      // search controller directly.
+      await tester.tap(find.byKey(const ValueKey('search-platform-menu-slot')));
+      await _pumpUi(tester);
+      expect(find.text('全平台'), findsOneWidget);
+      expect(find.text('QQ音乐'), findsOneWidget);
+      expect(find.text('Apple Music'), findsNothing);
+
+      await tester.tap(find.text('QQ音乐'));
+      await _pumpUi(tester);
+      expect(container.read(searchControllerProvider).source, MusicSource.tx);
+
+      // Even if settings defaultSearchSource changes later, the capsule choice
+      // stays authoritative.
+      await container
+          .read(settingsProvider.notifier)
+          .setDefaultSearchSource(MusicSource.wy);
+      expect(container.read(searchControllerProvider).source, MusicSource.tx);
+
+      // Running a search uses QQ (from the capsule), not Settings' default.
+      await tester.tap(find.byKey(const ValueKey('search-input-slot')));
+      await _pumpUi(tester);
+      await tester.enterText(find.byType(TextField).last, '晴天');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await _pumpUi(tester);
+      expect(fakeApi.searchedSources, [MusicSource.tx]);
+
+      // Clearing search on the standalone page preserves the capsule source and
+      // shows recent search chips.
+      await tester.tap(find.byKey(const ValueKey('clear')));
+      await _pumpUi(tester);
+      expect(container.read(searchControllerProvider).source, MusicSource.tx);
+      expect(find.text('最近搜索'), findsOneWidget);
+      expect(find.text('晴天'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'DesktopAppShell does not swallow Space when a text field is focused',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _usePhoneViewport(tester, size: const Size(1280, 800));
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      var sawSpaceOnField = false;
+
+      await tester.pumpWidget(
+        _testAppWithContainer(
+          container,
+          DesktopAppShell(
+            location: '/search',
+            routeLocation: '/search',
+            playerReturnLocation: '/search',
+            child: Center(
+              child: Focus(
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.space) {
+                    sawSpaceOnField = true;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+
+      expect(sawSpaceOnField, isTrue);
+      expect(handled, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Rect _globalRect(Element element) {
@@ -391,6 +529,71 @@ SearchState _stateForPage({
       source: source,
     ),
   );
+}
+
+class _RecordingSearchApi extends MusicApi {
+  final List<MusicSource> searchedSources = [];
+
+  @override
+  Future<List<String>> searchTip({
+    required String keyword,
+    required MusicSource source,
+    int limit = 8,
+  }) async => const [];
+
+  @override
+  Future<SearchResponse> searchContent({
+    required String keyword,
+    MusicSource source = MusicSource.all,
+    SearchCategory category = SearchCategory.all,
+    int page = 1,
+    int limit = 30,
+  }) async {
+    searchedSources.add(source);
+    return SearchResponse(
+      list: [_music(page: page, index: 1)],
+      catalog: {
+        SearchCategory.artists: [
+          CatalogItem(
+            category: SearchCategory.artists,
+            summary: PlaylistSummary(
+              id: 'artist-1',
+              name: '周杰伦',
+              source: source == MusicSource.all ? MusicSource.tx : source,
+            ),
+            subtitle: '单曲 684',
+          ),
+        ],
+        SearchCategory.playlists: [
+          CatalogItem(
+            category: SearchCategory.playlists,
+            summary: PlaylistSummary(
+              id: 'pl-1',
+              name: '华语精选歌单',
+              source: source == MusicSource.all ? MusicSource.tx : source,
+            ),
+            subtitle: '68 首',
+          ),
+        ],
+        SearchCategory.albums: [
+          CatalogItem(
+            category: SearchCategory.albums,
+            summary: PlaylistSummary(
+              id: 'alb-1',
+              name: '叶惠美',
+              source: source == MusicSource.all ? MusicSource.tx : source,
+            ),
+            subtitle: '周杰伦',
+          ),
+        ],
+      },
+      page: page,
+      limit: limit,
+      allPage: 2,
+      total: 60,
+      source: source,
+    );
+  }
 }
 
 MusicInfo _music({required int page, required int index}) {

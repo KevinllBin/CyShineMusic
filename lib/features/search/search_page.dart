@@ -9,6 +9,7 @@ import '../../core/api/music_api.dart';
 import '../../core/debug/debug_paint_guard.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
+import '../../core/models/search_category.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../discovery/discovery_content.dart';
@@ -20,12 +21,11 @@ import '../shell/widgets/shell_header.dart';
 import 'search_controller.dart';
 import 'search_history_store.dart';
 import 'search_toolbar_state.dart';
-import 'widgets/quality_picker_sheet.dart';
-import 'widgets/search_history_suggestions.dart';
-import '../../core/models/search_category.dart';
 import 'widgets/catalog_results.dart';
+import 'widgets/quality_picker_sheet.dart';
 import 'widgets/search_field.dart';
 import 'widgets/search_filters.dart';
+import 'widgets/search_history_suggestions.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key, this.showDiscoveryWhenEmpty = true});
@@ -206,8 +206,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               child: Row(
                 children: [
                   if (platformButtonOnLeft) ...[
-                    const SearchPlatformMenu(
-                      key: ValueKey('search-platform-menu-slot'),
+                    SearchPlatformMenu(
+                      key: const ValueKey('search-platform-menu-slot'),
+                      standaloneSearch: !widget.showDiscoveryWhenEmpty,
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -223,8 +224,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ),
                   if (!platformButtonOnLeft) ...[
                     const SizedBox(width: 10),
-                    const SearchPlatformMenu(
-                      key: ValueKey('search-platform-menu-slot'),
+                    SearchPlatformMenu(
+                      key: const ValueKey('search-platform-menu-slot'),
+                      standaloneSearch: !widget.showDiscoveryWhenEmpty,
                     ),
                   ],
                 ],
@@ -247,9 +249,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             else
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                   children: [
                     SearchHistorySuggestions(
+                      chipStyle: true,
                       onSelected: (keyword) => _runSearch(keyword: keyword),
                     ),
                   ],
@@ -305,7 +308,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _tipRequest = null;
     _lastSuggestionWidgets = const <Widget>[];
     _dismissSearchErrorToast();
-    ref.read(searchControllerProvider.notifier).resetToDiscovery();
+    ref
+        .read(searchControllerProvider.notifier)
+        .resetToDiscovery(preserveSource: !widget.showDiscoveryWhenEmpty);
     _releaseSearchFocus();
   }
 

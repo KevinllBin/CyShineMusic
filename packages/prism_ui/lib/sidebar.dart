@@ -72,6 +72,12 @@ class SidebarDestination {
 /// trailing destinations starting at [reorderableStartIndex] support vertical
 /// drag-and-drop reordering; [onReorder] receives zero-based indices relative
 /// to that trailing section (already adjusted for removal).
+///
+/// When [pinLeadingSection] is true and [reorderableStartIndex] defines a
+/// trailing section, destinations before [reorderableStartIndex] (and any
+/// leading divider on that section) stay pinned above an independently
+/// scrollable trailing section whenever there is room for at least one
+/// trailing item.
 class NavigationSidebar extends StatefulWidget {
   const NavigationSidebar({
     super.key,
@@ -86,6 +92,7 @@ class NavigationSidebar extends StatefulWidget {
     this.collapseTooltip,
     this.reorderableStartIndex,
     this.onReorder,
+    this.pinLeadingSection = false,
   });
 
   final List<SidebarDestination> destinations;
@@ -99,6 +106,7 @@ class NavigationSidebar extends StatefulWidget {
   final String? collapseTooltip;
   final int? reorderableStartIndex;
   final SidebarReorderCallback? onReorder;
+  final bool pinLeadingSection;
 
   @override
   State<NavigationSidebar> createState() => NavigationSidebarState();
@@ -196,6 +204,7 @@ class NavigationSidebarState extends State<NavigationSidebar>
               selectedIndex: widget.selectedIndex,
               reorderableStartIndex: widget.reorderableStartIndex,
               onReorder: widget.onReorder,
+              pinLeadingSection: widget.pinLeadingSection,
               onSelected: (index) {
                 widget.onSelected(index);
                 _closeOverlay();
@@ -221,6 +230,7 @@ class NavigationSidebarState extends State<NavigationSidebar>
             selectedIndex: widget.selectedIndex,
             reorderableStartIndex: widget.reorderableStartIndex,
             onReorder: widget.onReorder,
+            pinLeadingSection: widget.pinLeadingSection,
             onSelected: widget.onSelected,
             onToggle: _handleToggle,
           ),
@@ -330,6 +340,7 @@ class _SidebarPane extends StatefulWidget {
     required this.selectedIndex,
     required this.reorderableStartIndex,
     required this.onReorder,
+    required this.pinLeadingSection,
     required this.onSelected,
     required this.onToggle,
   });
@@ -344,6 +355,7 @@ class _SidebarPane extends StatefulWidget {
   final int selectedIndex;
   final int? reorderableStartIndex;
   final SidebarReorderCallback? onReorder;
+  final bool pinLeadingSection;
   final ValueChanged<int> onSelected;
   final VoidCallback onToggle;
 
@@ -425,6 +437,106 @@ class _SidebarPaneState extends State<_SidebarPane> {
         ? ''
         : label;
 
+    Widget buildLeadingColumn({required EdgeInsets padding}) => Padding(
+      padding: padding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < splitIndex; index++) ...[
+            if (index > 0 && widget.destinations[index].dividerBefore)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: sideInset + 6),
+                child: const Divider(height: _dividerExtent),
+              ),
+            _buildDestinationButton(
+              context: context,
+              destination: widget.destinations[index],
+              colors: colors,
+              itemHeight: itemHeight,
+              sideInset: sideInset,
+              selected: index == widget.selectedIndex,
+              tooltip: rowTooltip(widget.destinations[index].label),
+              rowWidth: rowWidth,
+              iconInset: iconInset,
+              labelStyle: labelStyle,
+              labelOpacity: labelOpacity,
+              useKey: true,
+              onTap: () => widget.onSelected(index),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    Widget buildReorderableDivider() => Padding(
+      padding: EdgeInsets.symmetric(horizontal: sideInset + 6),
+      child: const Divider(height: _dividerExtent),
+    );
+
+    Widget buildReorderableSliver() => SliverPadding(
+      padding: EdgeInsets.only(bottom: widget.bottomPadding),
+      sliver: SliverReorderableList(
+        itemCount: reorderableCount,
+        itemExtent: itemStride,
+        onReorderStart: (index) {
+          setState(() {
+            _draggingReorderable = true;
+            _dragStartIndex = index;
+          });
+        },
+        onReorderEnd: (insertIndex) {
+          final start = _dragStartIndex;
+          final moved =
+              start != null &&
+              insertIndex != start &&
+              insertIndex != start + 1;
+          if (!moved && _draggingReorderable) {
+            setState(() {
+              _draggingReorderable = false;
+              _dragStartIndex = null;
+            });
+          }
+        },
+        onReorderItem: (oldIndex, newIndex) {
+          if (_draggingReorderable) {
+            setState(() {
+              _draggingReorderable = false;
+              _dragStartIndex = null;
+            });
+          }
+          widget.onReorder?.call(oldIndex, newIndex);
+        },
+        proxyDecorator: (child, index, animation) =>
+            _SidebarDragProxyScope(animation: animation, child: child),
+        itemBuilder: (context, localIndex) {
+          final globalIndex = splitIndex + localIndex;
+          final destination = widget.destinations[globalIndex];
+          final button = _buildDestinationButton(
+            context: context,
+            destination: destination,
+            colors: colors,
+            itemHeight: itemHeight,
+            sideInset: sideInset,
+            selected: globalIndex == widget.selectedIndex,
+            tooltip: rowTooltip(destination.label),
+            rowWidth: rowWidth,
+            iconInset: iconInset,
+            labelStyle: labelStyle,
+            labelOpacity: labelOpacity,
+            useKey: false,
+            onTap: () => widget.onSelected(globalIndex),
+          );
+          return _SidebarReorderDragListener(
+            key: destination.key ?? ValueKey(destination.label),
+            index: localIndex,
+            enabled: dragEnabled,
+            child: button,
+          );
+        },
+      ),
+    );
+
     return SizedBox(
       width: lerpDouble(compactWidth, _expandedWidth, widget.progress),
       child: Column(
@@ -455,163 +567,87 @@ class _SidebarPaneState extends State<_SidebarPane> {
           const SizedBox(height: _toggleGap),
           Expanded(
             child: ClipRect(
-              child: Stack(
-                children: [
-                  ScrollConfiguration(
-                    behavior: _SidebarScrollBehavior(
-                      allowPointerDrag: !dragEnabled,
-                    ),
-                    child: CustomScrollView(
-                      controller: _scrollController,
-                      slivers: [
-                        if (splitIndex > 0)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: hasReorderableSection
-                                  ? EdgeInsets.zero
-                                  : EdgeInsets.only(
-                                      bottom: widget.bottomPadding,
-                                    ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (var index = 0;
-                                      index < splitIndex;
-                                      index++) ...[
-                                    if (index > 0 &&
-                                        widget.destinations[index]
-                                            .dividerBefore)
-                                      Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: sideInset + 6,
-                                        ),
-                                        child: const Divider(
-                                          height: _dividerExtent,
-                                        ),
-                                      ),
-                                    _buildDestinationButton(
-                                      context: context,
-                                      destination: widget.destinations[index],
-                                      colors: colors,
-                                      itemHeight: itemHeight,
-                                      sideInset: sideInset,
-                                      selected: index == widget.selectedIndex,
-                                      tooltip: rowTooltip(
-                                        widget.destinations[index].label,
-                                      ),
-                                      rowWidth: rowWidth,
-                                      iconInset: iconInset,
-                                      labelStyle: labelStyle,
-                                      labelOpacity: labelOpacity,
-                                      useKey: true,
-                                      onTap: () => widget.onSelected(index),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        if (hasDividerBeforeReorderable)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: sideInset + 6,
-                              ),
-                              child: const Divider(height: _dividerExtent),
-                            ),
-                          ),
-                        if (hasReorderableSection)
-                          SliverPadding(
-                            padding: EdgeInsets.only(
-                              bottom: widget.bottomPadding,
-                            ),
-                            sliver: SliverReorderableList(
-                              itemCount: reorderableCount,
-                              itemExtent: itemStride,
-                              onReorderStart: (index) {
-                                setState(() {
-                                  _draggingReorderable = true;
-                                  _dragStartIndex = index;
-                                });
-                              },
-                              onReorderEnd: (insertIndex) {
-                                final start = _dragStartIndex;
-                                final moved =
-                                    start != null &&
-                                    insertIndex != start &&
-                                    insertIndex != start + 1;
-                                if (!moved && _draggingReorderable) {
-                                  setState(() {
-                                    _draggingReorderable = false;
-                                    _dragStartIndex = null;
-                                  });
-                                }
-                              },
-                              onReorderItem: (oldIndex, newIndex) {
-                                if (_draggingReorderable) {
-                                  setState(() {
-                                    _draggingReorderable = false;
-                                    _dragStartIndex = null;
-                                  });
-                                }
-                                widget.onReorder?.call(oldIndex, newIndex);
-                              },
-                              proxyDecorator: (child, index, animation) =>
-                                  _SidebarDragProxyScope(
-                                    animation: animation,
-                                    child: child,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final pinLeading =
+                      widget.pinLeadingSection &&
+                      hasReorderableSection &&
+                      splitIndex > 0 &&
+                      constraints.maxHeight >=
+                          itemTops[splitIndex] + itemStride;
+
+                  final Widget content = pinLeading
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            buildLeadingColumn(padding: EdgeInsets.zero),
+                            if (hasDividerBeforeReorderable)
+                              buildReorderableDivider(),
+                            Expanded(
+                              child: ClipRect(
+                                child: ScrollConfiguration(
+                                  behavior: _SidebarScrollBehavior(
+                                    allowPointerDrag: !dragEnabled,
                                   ),
-                              itemBuilder: (context, localIndex) {
-                                final globalIndex = splitIndex + localIndex;
-                                final destination =
-                                    widget.destinations[globalIndex];
-                                final button = _buildDestinationButton(
-                                  context: context,
-                                  destination: destination,
-                                  colors: colors,
-                                  itemHeight: itemHeight,
-                                  sideInset: sideInset,
-                                  selected:
-                                      globalIndex == widget.selectedIndex,
-                                  tooltip: rowTooltip(destination.label),
-                                  rowWidth: rowWidth,
-                                  iconInset: iconInset,
-                                  labelStyle: labelStyle,
-                                  labelOpacity: labelOpacity,
-                                  useKey: false,
-                                  onTap: () => widget.onSelected(globalIndex),
-                                );
-                                return _SidebarReorderDragListener(
-                                  key:
-                                      destination.key ??
-                                      ValueKey(destination.label),
-                                  index: localIndex,
-                                  enabled: dragEnabled,
-                                  child: button,
-                                );
-                              },
+                                  child: CustomScrollView(
+                                    controller: _scrollController,
+                                    slivers: [buildReorderableSliver()],
+                                  ),
+                                ),
+                              ),
                             ),
+                          ],
+                        )
+                      : ScrollConfiguration(
+                          behavior: _SidebarScrollBehavior(
+                            allowPointerDrag: !dragEnabled,
                           ),
-                      ],
-                    ),
-                  ),
-                  if (widget.selectedIndex >= 0 &&
-                      widget.selectedIndex < widget.destinations.length)
-                    _SelectionIndicator(
-                      color: colors.indicator,
-                      index: widget.selectedIndex,
-                      selectedId:
-                          widget.destinations[widget.selectedIndex].key ??
-                          widget.destinations[widget.selectedIndex].label,
-                      visible:
-                          !(_draggingReorderable &&
-                              widget.selectedIndex >= splitIndex),
-                      start: sideInset,
-                      stride: itemStride,
-                      itemTops: itemTops,
-                      scrollController: _scrollController,
-                    ),
-                ],
+                          child: CustomScrollView(
+                            controller: _scrollController,
+                            slivers: [
+                              if (splitIndex > 0)
+                                SliverToBoxAdapter(
+                                  child: buildLeadingColumn(
+                                    padding: hasReorderableSection
+                                        ? EdgeInsets.zero
+                                        : EdgeInsets.only(
+                                            bottom: widget.bottomPadding,
+                                          ),
+                                  ),
+                                ),
+                              if (hasDividerBeforeReorderable)
+                                SliverToBoxAdapter(
+                                  child: buildReorderableDivider(),
+                                ),
+                              if (hasReorderableSection)
+                                buildReorderableSliver(),
+                            ],
+                          ),
+                        );
+
+                  return Stack(
+                    children: [
+                      content,
+                      if (widget.selectedIndex >= 0 &&
+                          widget.selectedIndex < widget.destinations.length)
+                        _SelectionIndicator(
+                          color: colors.indicator,
+                          index: widget.selectedIndex,
+                          selectedId:
+                              widget.destinations[widget.selectedIndex].key ??
+                              widget.destinations[widget.selectedIndex].label,
+                          visible:
+                              !(_draggingReorderable &&
+                                  widget.selectedIndex >= splitIndex),
+                          start: sideInset,
+                          stride: itemStride,
+                          itemTops: itemTops,
+                          scrollController: _scrollController,
+                          pinnedSplitIndex: pinLeading ? splitIndex : null,
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -953,6 +989,7 @@ class _SelectionIndicator extends StatefulWidget {
     required this.stride,
     required this.itemTops,
     required this.scrollController,
+    this.pinnedSplitIndex,
   });
 
   final Color color;
@@ -963,6 +1000,7 @@ class _SelectionIndicator extends StatefulWidget {
   final double stride;
   final List<double> itemTops;
   final ScrollController scrollController;
+  final int? pinnedSplitIndex;
 
   @override
   State<_SelectionIndicator> createState() => _SelectionIndicatorState();
@@ -975,19 +1013,44 @@ class _SelectionIndicatorState extends State<_SelectionIndicator>
     duration: _indicatorDuration,
     value: 1,
   );
-  late double _fromTop = _topOf(widget, widget.index);
+  late int _fromIndex = widget.index;
+  late double _fromVisualTop = _visualTopOf(
+    widget,
+    widget.index,
+    _currentScrollOffset(),
+  );
+
+  double _currentScrollOffset() => widget.scrollController.positions.length == 1
+      ? widget.scrollController.offset
+      : 0.0;
 
   @override
   void didUpdateWidget(covariant _SelectionIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final scrollOffset = _currentScrollOffset();
     if (oldWidget.index != widget.index) {
       if (oldWidget.selectedId == widget.selectedId) {
-        _fromTop = _topOf(widget, widget.index);
+        _fromIndex = widget.index;
+        _fromVisualTop = _visualTopOf(widget, widget.index, scrollOffset);
         _controller.value = 1;
       } else {
-        _fromTop = _topOf(oldWidget, oldWidget.index);
+        var startTop = _visualTopOf(oldWidget, oldWidget.index, scrollOffset);
+        final oldSplit = oldWidget.pinnedSplitIndex;
+        if (oldSplit != null &&
+            oldWidget.index >= oldSplit &&
+            oldSplit < oldWidget.itemTops.length) {
+          final viewportTop = oldWidget.itemTops[oldSplit];
+          if (startTop < viewportTop) {
+            startTop = viewportTop;
+          }
+        }
+        _fromIndex = oldWidget.index;
+        _fromVisualTop = startTop;
         _controller.forward(from: 0);
       }
+    } else if (oldWidget.pinnedSplitIndex != widget.pinnedSplitIndex) {
+      _fromIndex = widget.index;
+      _fromVisualTop = _visualTopOf(widget, widget.index, scrollOffset);
     }
   }
 
@@ -1004,44 +1067,89 @@ class _SelectionIndicatorState extends State<_SelectionIndicator>
     return base + (widget.stride - _indicatorHeight) / 2;
   }
 
+  static double _visualTopOf(
+    _SelectionIndicator widget,
+    int index,
+    double scrollOffset,
+  ) {
+    final base = _topOf(widget, index);
+    final split = widget.pinnedSplitIndex;
+    if (split == null || index >= split) {
+      return base - scrollOffset;
+    }
+    return base;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge([_controller, widget.scrollController]),
-      builder: (context, child) {
-        final t = _controller.value;
-        final from = _fromTop;
-        final to = _topOf(widget, widget.index);
-        final lead = Curves.easeOutCubic.transform(math.min(1, t / 0.6));
-        final trail = Curves.easeInOutCubic.transform(
-          math.max(0, (t - 0.35) / 0.65),
-        );
-        final (top, bottom) = to >= from
-            ? (lerpDouble(from, to, trail)!, lerpDouble(from, to, lead)!)
-            : (lerpDouble(from, to, lead)!, lerpDouble(from, to, trail)!);
-        final scrollOffset = widget.scrollController.hasClients
-            ? widget.scrollController.offset
-            : 0.0;
-        return PositionedDirectional(
-          start: widget.start,
-          top: top - scrollOffset,
-          width: _indicatorWidth,
-          height: bottom - top + _indicatorHeight,
-          child: child!,
-        );
-      },
+    final split = widget.pinnedSplitIndex;
+    final viewportTop = split != null && split < widget.itemTops.length
+        ? widget.itemTops[split]
+        : 0.0;
+
+    return Positioned.fill(
       child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: widget.visible ? 1 : 0,
-          duration: const Duration(milliseconds: 120),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: widget.color,
-              shape: AppShape.full,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_controller, widget.scrollController]),
+          builder: (context, child) {
+            final scrollOffset = _currentScrollOffset();
+            final t = _controller.value;
+            final from = _fromVisualTop;
+            final to = _visualTopOf(widget, widget.index, scrollOffset);
+            final lead = Curves.easeOutCubic.transform(math.min(1, t / 0.6));
+            final trail = Curves.easeInOutCubic.transform(
+              math.max(0, (t - 0.35) / 0.65),
+            );
+            final (top, bottom) = to >= from
+                ? (lerpDouble(from, to, trail)!, lerpDouble(from, to, lead)!)
+                : (lerpDouble(from, to, lead)!, lerpDouble(from, to, trail)!);
+            final clipToScrollViewport =
+                split != null &&
+                widget.index >= split &&
+                (t >= 1.0 || _fromIndex >= split);
+
+            final indicator = Stack(
+              children: [
+                PositionedDirectional(
+                  start: widget.start,
+                  top: top,
+                  width: _indicatorWidth,
+                  height: bottom - top + _indicatorHeight,
+                  child: child!,
+                ),
+              ],
+            );
+
+            if (!clipToScrollViewport) return indicator;
+            return ClipRect(
+              clipper: _TopClipper(viewportTop),
+              child: indicator,
+            );
+          },
+          child: AnimatedOpacity(
+            opacity: widget.visible ? 1 : 0,
+            duration: const Duration(milliseconds: 120),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: widget.color,
+                shape: AppShape.full,
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _TopClipper extends CustomClipper<Rect> {
+  const _TopClipper(this.top);
+
+  final double top;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(0, top, size.width, size.height);
+
+  @override
+  bool shouldReclip(covariant _TopClipper oldClipper) => oldClipper.top != top;
 }

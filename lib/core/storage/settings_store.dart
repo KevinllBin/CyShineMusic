@@ -1843,5 +1843,15 @@ List<MusicSource> normalizeDiscoverySourceOrder(Iterable<MusicSource> sources) {
 }
 
 final effectiveSearchSourcesProvider = Provider<Set<MusicSource>>((ref) {
-  return ref.watch(settingsProvider.select((s) => s.enabledSearchSources));
+  final enabled = ref.watch(
+    settingsProvider.select((s) => s.enabledSearchSources),
+  );
+  if (!_usesWindowsDefaultDirectories) return enabled;
+  final filtered = Set<MusicSource>.unmodifiable(
+    enabled.where((source) => source != MusicSource.am),
+  );
+  if (filtered.isNotEmpty) return filtered;
+  return Set<MusicSource>.unmodifiable(
+    kDefaultEnabledSearchSources.where((source) => source != MusicSource.am),
+  );
 });

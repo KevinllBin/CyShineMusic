@@ -136,7 +136,7 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
-                              const AppleMusicSettingsAction(),
+                              if (!isWindows) const AppleMusicSettingsAction(),
                               if (!isWindows)
                                 SettingsSwitchAction(
                                   key: const ValueKey(
@@ -202,27 +202,24 @@ class SettingsPage extends ConsumerWidget {
                                 multiSelect: true,
                                 options: [
                                   for (final source in kManageableSearchSources)
-                                    SettingsMenuOption(
-                                      id: source.code,
-                                      label: source.label,
-                                      selected: settings.enabledSearchSources
-                                          .contains(source),
-                                      enabled:
-                                          settings
-                                                  .enabledSearchSources
-                                                  .length !=
-                                              1 ||
-                                          !settings.enabledSearchSources
-                                              .contains(source),
-                                      onSelected: () => _setSearchSourceEnabled(
-                                        context,
-                                        ref,
-                                        source,
-                                        !settings.enabledSearchSources.contains(
-                                          source,
-                                        ),
+                                    if (!isWindows || source != MusicSource.am)
+                                      SettingsMenuOption(
+                                        id: source.code,
+                                        label: source.label,
+                                        selected: settings.enabledSearchSources
+                                            .contains(source),
+                                        enabled:
+                                            searchSources.length != 1 ||
+                                            !searchSources.contains(source),
+                                        onSelected: () =>
+                                            _setSearchSourceEnabled(
+                                              context,
+                                              ref,
+                                              source,
+                                              !settings.enabledSearchSources
+                                                  .contains(source),
+                                            ),
                                       ),
-                                    ),
                                 ],
                               ),
                               SettingsMenuAction(
@@ -234,19 +231,20 @@ class SettingsPage extends ConsumerWidget {
                                 title: '默认搜索平台',
                                 options: [
                                   for (final source in kSearchSources)
-                                    SettingsMenuOption(
-                                      id: source.code,
-                                      label: source == MusicSource.all
-                                          ? '全平台'
-                                          : source.label,
-                                      selected: source == defaultSearchSource,
-                                      enabled:
-                                          source == MusicSource.all ||
-                                          searchSources.contains(source),
-                                      onSelected: () => ref
-                                          .read(settingsProvider.notifier)
-                                          .setDefaultSearchSource(source),
-                                    ),
+                                    if (!isWindows || source != MusicSource.am)
+                                      SettingsMenuOption(
+                                        id: source.code,
+                                        label: source == MusicSource.all
+                                            ? '全平台'
+                                            : source.label,
+                                        selected: source == defaultSearchSource,
+                                        enabled:
+                                            source == MusicSource.all ||
+                                            searchSources.contains(source),
+                                        onSelected: () => ref
+                                            .read(settingsProvider.notifier)
+                                            .setDefaultSearchSource(source),
+                                      ),
                                 ],
                               ),
                               SettingsMenuAction(
