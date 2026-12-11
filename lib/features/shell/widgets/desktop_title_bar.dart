@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:prism_ui/icons/caption_icon.dart';
@@ -92,37 +93,30 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
           ),
           Row(
             children: [
-              if (widget.leading case final leading?)
-                Padding(
-                  padding: const EdgeInsets.only(left: 14),
-                  child: leading,
-                ),
+              ?widget.leading,
               const Spacer(),
-              if (widget.trailing != null) ...[
-                widget.trailing!,
-                const SizedBox(width: 6),
-              ],
+              ?widget.trailing,
               if (DesktopWindowService.isSupported) ...[
-                _WindowCaptionButton(
+                DesktopTitleBarButton(
                   tooltip: '最小化',
-                  glyph: CaptionGlyph.minimize,
                   foregroundColor: fg,
                   onPressed: () => unawaited(DesktopWindowService.minimize()),
+                  child: const CaptionIcon(CaptionGlyph.minimize),
                 ),
-                _WindowCaptionButton(
+                DesktopTitleBarButton(
                   tooltip: _maximized ? '还原' : '最大化',
-                  glyph: _maximized
-                      ? CaptionGlyph.restore
-                      : CaptionGlyph.maximize,
                   foregroundColor: fg,
                   onPressed: _toggleMaximize,
+                  child: CaptionIcon(
+                    _maximized ? CaptionGlyph.restore : CaptionGlyph.maximize,
+                  ),
                 ),
-                _WindowCaptionButton(
+                DesktopTitleBarButton(
                   tooltip: '关闭',
-                  glyph: CaptionGlyph.close,
                   foregroundColor: fg,
                   isClose: true,
                   onPressed: () => unawaited(DesktopWindowService.close()),
+                  child: const CaptionIcon(CaptionGlyph.close),
                 ),
               ],
             ],
@@ -147,68 +141,189 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
   }
 }
 
-class _WindowCaptionButton extends StatefulWidget {
-  const _WindowCaptionButton({
+/// Flush-to-edge Windows 11 title bar button matching the minimize / maximize /
+/// close caption buttons (46dp wide, full bar height, non-circular rectangular
+/// hover and press fill).
+class DesktopTitleBarButton extends StatefulWidget {
+  const DesktopTitleBarButton({
+    super.key,
     required this.tooltip,
-    required this.glyph,
-    required this.foregroundColor,
-    required this.onPressed,
+    required this.child,
+    this.foregroundColor,
+    this.onPressed,
     this.isClose = false,
+    this.width = _kCaptionButtonWidth,
   });
 
   final String tooltip;
-  final CaptionGlyph glyph;
-  final Color foregroundColor;
-  final VoidCallback onPressed;
+  final Widget child;
+  final Color? foregroundColor;
+  final VoidCallback? onPressed;
   final bool isClose;
+  final double width;
 
   @override
-  State<_WindowCaptionButton> createState() => _WindowCaptionButtonState();
+  State<DesktopTitleBarButton> createState() => _DesktopTitleBarButtonState();
 }
 
-class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
+class _DesktopTitleBarButtonState extends State<DesktopTitleBarButton> {
   bool _hovered = false;
   bool _pressed = false;
 
   @override
+  void didUpdateWidget(covariant DesktopTitleBarButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onPressed == null && _pressed) {
+      _pressed = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final fg = widget.foregroundColor ?? Theme.of(context).colorScheme.onSurface;
+    final interactive = widget.onPressed != null;
+    final active = interactive && (_hovered || _pressed);
     final activeBg = widget.isClose
         ? (_pressed ? const Color(0xFFC42B1C) : const Color(0xFFE81123))
-        : widget.foregroundColor.withValues(alpha: _pressed ? 0.12 : 0.08);
-    final iconColor = (_hovered || _pressed) && widget.isClose
+        : fg.withValues(alpha: _pressed ? 0.12 : 0.08);
+    final iconColor = active && widget.isClose
         ? Colors.white
-        : widget.foregroundColor.withValues(
-            alpha: (_hovered || _pressed) ? 1.0 : 0.82,
-          );
+        : fg.withValues(alpha: active ? 1.0 : 0.82);
 
     return Tooltip(
       message: widget.tooltip,
       waitDuration: const Duration(milliseconds: 500),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() {
-          _hovered = false;
-          _pressed = false;
-        }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.onPressed,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
-            width: _kCaptionButtonWidth,
-            height: double.infinity,
-            color: (_hovered || _pressed) ? activeBg : Colors.transparent,
-            alignment: Alignment.center,
-            child: IconTheme(
-              data: IconThemeData(color: iconColor),
-              child: CaptionIcon(widget.glyph),
+      child: Semantics(
+        button: true,
+        enabled: interactive,
+        label: widget.tooltip,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() {
+            _hovered = false;
+            _pressed = false;
+          }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: interactive
+                ? (_) => setState(() => _pressed = true)
+                : null,
+            onTapUp: interactive
+                ? (_) => setState(() => _pressed = false)
+                : null,
+            onTapCancel: interactive
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: widget.onPressed,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 90),
+              width: widget.width,
+              height: double.infinity,
+              color: active ? activeBg : Colors.transparent,
+              alignment: Alignment.center,
+              child: IconTheme(
+                data: IconThemeData(color: iconColor),
+                child: widget.child,
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Windows 11 / Segoe Fluent fine-stroke (1dp) glyphs for custom title bar
+/// actions, matched visually to [CaptionIcon].
+enum DesktopTitleBarGlyph { refresh, collapseDown }
+
+class DesktopTitleBarIcon extends StatelessWidget {
+  const DesktopTitleBarIcon(this.glyph, {super.key});
+
+  final DesktopTitleBarGlyph glyph;
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        IconTheme.of(context).color ?? Theme.of(context).colorScheme.onSurface;
+    final size = switch (glyph) {
+      // Optical sizing: a 12dp circle matches the perceived weight of a 10dp
+      // square CaptionIcon maximize box.
+      DesktopTitleBarGlyph.refresh => const Size.square(12.0),
+      DesktopTitleBarGlyph.collapseDown => const Size.square(captionGlyphSize),
+    };
+    return CustomPaint(
+      size: size,
+      painter: _DesktopTitleBarGlyphPainter(glyph: glyph, color: color),
+    );
+  }
+}
+
+class _DesktopTitleBarGlyphPainter extends CustomPainter {
+  const _DesktopTitleBarGlyphPainter({
+    required this.glyph,
+    required this.color,
+  });
+
+  final DesktopTitleBarGlyph glyph;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    switch (glyph) {
+      case DesktopTitleBarGlyph.refresh:
+        final cx = size.width / 2;
+        final cy = size.height / 2;
+        final radius = size.shortestSide * (4.4 / 12.0);
+        const startAngle = 24 * math.pi / 180;
+        const sweepAngle = 298 * math.pi / 180;
+        const endAngle = startAngle + sweepAngle; // -38 deg
+
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset(cx, cy), radius: radius),
+          startAngle,
+          sweepAngle,
+          false,
+          paint,
+        );
+
+        final tip = Offset(
+          cx + radius * math.cos(endAngle),
+          cy + radius * math.sin(endAngle),
+        );
+        final wingLen = size.shortestSide * (2.7 / 12.0);
+        const wing1Angle = -86 * math.pi / 180;
+        const wing2Angle = -170 * math.pi / 180;
+        final arrow = Path()
+          ..moveTo(
+            tip.dx + wingLen * math.cos(wing1Angle),
+            tip.dy + wingLen * math.sin(wing1Angle),
+          )
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo(
+            tip.dx + wingLen * math.cos(wing2Angle),
+            tip.dy + wingLen * math.sin(wing2Angle),
+          );
+        canvas.drawPath(arrow, paint);
+      case DesktopTitleBarGlyph.collapseDown:
+        final w = size.width;
+        final h = size.height;
+        final chevron = Path()
+          ..moveTo(w * 0.05, h * 0.30)
+          ..lineTo(w * 0.50, h * 0.75)
+          ..lineTo(w * 0.95, h * 0.30);
+        canvas.drawPath(chevron, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DesktopTitleBarGlyphPainter oldDelegate) =>
+      glyph != oldDelegate.glyph || color != oldDelegate.color;
 }

@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:prism_ui/icons/glyph_icon.dart';
-import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/app_info.dart';
@@ -1031,57 +1029,32 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                           DesktopTitleBar(
                                             height: _desktopTitleBarHeight,
                                             trailing: showLibraryRefresh
-                                                ? Tooltip(
-                                                    message: '刷新当前音乐库',
-                                                    waitDuration:
-                                                        const Duration(
-                                                          milliseconds: 500,
-                                                        ),
-                                                    child: IconButton(
-                                                      key: const ValueKey(
-                                                        'desktop-refresh-library-button',
-                                                      ),
-                                                      icon: _refreshingLibrary
-                                                          ? SizedBox(
-                                                              width: 14,
-                                                              height: 14,
-                                                              child: CircularProgressIndicator(
-                                                                strokeWidth:
-                                                                    1.8,
-                                                                color: Theme.of(
-                                                                  context,
-                                                                ).colorScheme.onSurface,
-                                                              ),
-                                                            )
-                                                          : GlyphIcon(
-                                                              prism_glyphs
-                                                                  .AppGlyphs
-                                                                  .refresh,
-                                                              size: 16,
-                                                              color:
-                                                                  Theme.of(
-                                                                        context,
-                                                                      )
-                                                                      .colorScheme
-                                                                      .onSurface
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            0.78,
-                                                                      ),
-                                                            ),
-                                                      constraints:
-                                                          const BoxConstraints.tightFor(
-                                                            width: 30,
-                                                            height: 30,
-                                                          ),
-                                                      padding: EdgeInsets.zero,
-                                                      onPressed:
-                                                          _refreshingLibrary
-                                                          ? null
-                                                          : () => unawaited(
-                                                              _refreshLocalLibrary(),
-                                                            ),
+                                                ? DesktopTitleBarButton(
+                                                    key: const ValueKey(
+                                                      'desktop-refresh-library-button',
                                                     ),
+                                                    tooltip: '刷新当前音乐库',
+                                                    onPressed:
+                                                        _refreshingLibrary
+                                                        ? null
+                                                        : () => unawaited(
+                                                            _refreshLocalLibrary(),
+                                                          ),
+                                                    child: _refreshingLibrary
+                                                        ? SizedBox(
+                                                            width: 12,
+                                                            height: 12,
+                                                            child: CircularProgressIndicator(
+                                                              strokeWidth: 1.3,
+                                                              color: Theme.of(
+                                                                context,
+                                                              ).colorScheme.onSurface,
+                                                            ),
+                                                          )
+                                                        : const DesktopTitleBarIcon(
+                                                            DesktopTitleBarGlyph
+                                                                .refresh,
+                                                          ),
                                                   )
                                                 : null,
                                           ),

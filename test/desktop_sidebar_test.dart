@@ -172,6 +172,24 @@ void main() {
         const ValueKey('desktop-refresh-library-button'),
       );
       expect(refreshButton, findsOneWidget);
+      final titleBarRect = tester.getRect(find.byType(DesktopTitleBar));
+      final refreshRect = tester.getRect(refreshButton);
+      final minimizeRect = tester.getRect(find.byTooltip('最小化'));
+      expect(refreshRect.top, closeTo(titleBarRect.top, 0.5));
+      expect(refreshRect.bottom, closeTo(titleBarRect.bottom, 0.5));
+      expect(refreshRect.width, closeTo(minimizeRect.width, 0.5));
+      expect(refreshRect.right, closeTo(minimizeRect.left, 0.5));
+      expect(
+        find.descendant(
+          of: refreshButton,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is DesktopTitleBarIcon &&
+                w.glyph == DesktopTitleBarGlyph.refresh,
+          ),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(refreshButton);
       await tester.pump();
       for (var i = 0; i < 40; i++) {
