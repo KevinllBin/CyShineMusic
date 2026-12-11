@@ -48,6 +48,27 @@ const _itemRadius = AppCorner.md;
 
 const _cardRadius = _itemRadius + _cardInset;
 
+const _desktopItemRadius = AppCorner.sm;
+
+const _desktopCardRadius = _desktopItemRadius + _cardInset;
+
+bool _isDesktopPopupPlatform(TargetPlatform platform) => switch (platform) {
+  TargetPlatform.macOS ||
+  TargetPlatform.windows ||
+  TargetPlatform.linux => true,
+  _ => false,
+};
+
+double _itemRadiusFor(BuildContext context) =>
+    _isDesktopPopupPlatform(Theme.of(context).platform)
+    ? _desktopItemRadius
+    : _itemRadius;
+
+double _cardRadiusFor(BuildContext context) =>
+    _isDesktopPopupPlatform(Theme.of(context).platform)
+    ? _desktopCardRadius
+    : _cardRadius;
+
 const _itemIconSize = 20.0;
 const _submenuArrowSize = 16.0;
 
@@ -364,6 +385,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
               surfaceColor: SurfaceLevel.floatingOf(
                 colorScheme,
               ).colorOf(colorScheme),
+              cardRadius: _cardRadiusFor(context),
               shadows: menuShadows(colorScheme),
               glass: glass
                   ? (
@@ -451,6 +473,7 @@ class _PopupMorph extends SingleChildRenderObjectWidget {
     required this.sourceImage,
     required this.bareSource,
     required this.surfaceColor,
+    required this.cardRadius,
     required this.shadows,
     required this.glass,
     super.child,
@@ -464,6 +487,7 @@ class _PopupMorph extends SingleChildRenderObjectWidget {
   final ValueListenable<ui.Image?>? sourceImage;
   final bool bareSource;
   final Color surfaceColor;
+  final double cardRadius;
   final List<BoxShadow> shadows;
 
   /// The platter's glass as it leaves the anchor and as it lands on the card,
@@ -481,6 +505,7 @@ class _PopupMorph extends SingleChildRenderObjectWidget {
       sourceImage: sourceImage,
       bareSource: bareSource,
       surfaceColor: surfaceColor,
+      cardRadius: cardRadius,
       shadows: shadows,
       glass: glass,
     );
@@ -500,6 +525,7 @@ class _PopupMorph extends SingleChildRenderObjectWidget {
       ..sourceImage = sourceImage
       ..bareSource = bareSource
       ..surfaceColor = surfaceColor
+      ..cardRadius = cardRadius
       ..shadows = shadows
       ..glass = glass;
   }
@@ -528,6 +554,7 @@ class _RenderPopupMorph extends RenderProxyBox {
     required ValueListenable<ui.Image?>? sourceImage,
     required this.bareSource,
     required Color surfaceColor,
+    required double cardRadius,
     required List<BoxShadow> shadows,
     required _PlatterGlass? glass,
   }) : _anchor = anchor,
@@ -536,6 +563,7 @@ class _RenderPopupMorph extends RenderProxyBox {
        _sourceColor = sourceColor,
        _sourceImage = sourceImage,
        _surfaceColor = surfaceColor,
+       _cardRadius = cardRadius,
        _shadows = shadows,
        _glass = glass;
 
@@ -639,6 +667,16 @@ class _RenderPopupMorph extends RenderProxyBox {
       return;
     }
     _surfaceColor = value;
+    markNeedsPaint();
+  }
+
+  double _cardRadius;
+
+  set cardRadius(double value) {
+    if (value == _cardRadius) {
+      return;
+    }
+    _cardRadius = value;
     markNeedsPaint();
   }
 
@@ -2106,11 +2144,11 @@ class _PopupMenuState extends State<PopupMenu>
       );
     }();
     return SizedBox(
-      width: _lazyWidthOf(context, items),
-      height: height,
+      width: _lazyWidthOf(context, items) + _cardInset * 2,
+      height: height + _cardInset * 2,
       child: ListView.builder(
         controller: controller,
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.all(_cardInset),
         physics: const ClampingScrollPhysics(),
         itemExtent: extent,
         itemCount: items.length,
@@ -2418,8 +2456,9 @@ class _PopupMenuState extends State<PopupMenu>
     }
     // A press is the menu's to follow across the rows, so the row's own ink
     // only shows hover and focus.
+    final itemRadius = _itemRadiusFor(context);
     final child = PressRegion(
-      shape: AppShape.all(_itemRadius),
+      shape: AppShape.all(itemRadius),
       onTap: onTap,
       overlay: item.danger
           ? WidgetStateProperty.resolveWith((states) {
@@ -2446,7 +2485,7 @@ class _PopupMenuState extends State<PopupMenu>
                           ? const Color(0x40CCCCCC)
                           : const Color(0x66BCBCBC))
               : null,
-          shape: AppShape.all(_itemRadius),
+          shape: AppShape.all(itemRadius),
         ),
         child: Padding(
           padding: arrow != null ? _itemArrowPadding : _itemPadding,
@@ -2719,22 +2758,20 @@ class _PopupMenuState extends State<PopupMenu>
               child: IgnorePointer(
                 ignoring: receding,
                 child: Surface.transparent(
-                  child: Padding(
-                    padding: const EdgeInsets.all(_cardInset),
-                    child: _buildsLazily(level)
-                        ? _buildLazyContent(context, level)
-                        : SingleChildScrollView(
-                            physics: const ClampingScrollPhysics(),
-                            child: IntrinsicWidth(
-                              child: _buildContent(
-                                context,
-                                level,
-                                active: !receding,
-                                covered: covered,
-                              ),
+                  child: _buildsLazily(level)
+                      ? _buildLazyContent(context, level)
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(_cardInset),
+                          physics: const ClampingScrollPhysics(),
+                          child: IntrinsicWidth(
+                            child: _buildContent(
+                              context,
+                              level,
+                              active: !receding,
+                              covered: covered,
                             ),
                           ),
-                  ),
+                        ),
                 ),
               ),
             ),
@@ -2890,6 +2927,45 @@ class _RowPressRecognizer extends OneSequenceGestureRecognizer {
   String get debugDescription => 'menu row press';
 }
 
+/// A floating popup card that shares the exact same liquid-glass surface,
+/// specular rim, platform corner radius, and open/close platter handoff as
+/// [PopupMenu].
+class PopupGlassCard extends StatelessWidget {
+  const PopupGlassCard({super.key, this.radius, required this.child});
+
+  final double? radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final glass = LiquidGlassScope.of(context)
+        ? LiquidGlassStyle.menu(colorScheme)
+        : null;
+    final rim = glass == null ? null : LiquidGlassRim.menu(colorScheme);
+    final fill = SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme);
+    final platter = _PopupScope.maybeOf(context)?.platter;
+    Widget buildCard(bool bare) => PopupMenuCard(
+      grow: 1,
+      origin: null,
+      cardRadius: radius ?? _cardRadiusFor(context),
+      itemRadius: _itemRadiusFor(context),
+      shadows: menuShadows(colorScheme),
+      fill: fill,
+      dim: Colors.transparent,
+      glass: glass,
+      rim: rim,
+      bare: bare,
+      child: Surface.transparent(child: child),
+    );
+    if (platter == null) return buildCard(false);
+    return ValueListenableBuilder<bool>(
+      valueListenable: platter,
+      builder: (_, bare, _) => buildCard(bare),
+    );
+  }
+}
+
 /// A menu card, which a sub menu grows out of the item that opens it: its
 /// surface and clip move from that item at [grow] 0 to its own bounds at 1,
 /// over content laid out at full height.
@@ -2905,6 +2981,8 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
     required this.glass,
     this.rim,
     required this.bare,
+    this.cardRadius,
+    this.itemRadius,
     super.child,
   });
 
@@ -2926,6 +3004,9 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
   /// Leaves the glass out while the popup's platter bends the backdrop.
   final bool bare;
 
+  final double? cardRadius;
+  final double? itemRadius;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return _RenderPopupMenuCard(
@@ -2937,6 +3018,8 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
       glass: glass,
       rim: rim,
       bare: bare,
+      cardRadius: cardRadius ?? _cardRadiusFor(context),
+      itemRadius: itemRadius ?? _itemRadiusFor(context),
     );
   }
 
@@ -2950,7 +3033,9 @@ class PopupMenuCard extends SingleChildRenderObjectWidget {
       ..dim = dim
       ..glass = glass
       ..rim = rim
-      ..bare = bare;
+      ..bare = bare
+      ..cardRadius = cardRadius ?? _cardRadiusFor(context)
+      ..itemRadius = itemRadius ?? _itemRadiusFor(context);
   }
 }
 
@@ -2964,6 +3049,8 @@ class _RenderPopupMenuCard extends RenderProxyBox {
     required LiquidGlassStyle? glass,
     required LiquidGlassRim? rim,
     required bool bare,
+    required double cardRadius,
+    required double itemRadius,
   }) : _grow = grow,
        _origin = origin,
        _shadows = shadows,
@@ -2971,7 +3058,9 @@ class _RenderPopupMenuCard extends RenderProxyBox {
        _dim = dim,
        _glass = glass,
        _rim = rim,
-       _bare = bare;
+       _bare = bare,
+       _cardRadius = cardRadius,
+       _itemRadius = itemRadius;
 
   late final _pane = LiquidGlassPane(markNeedsPaint);
   final _clip = LayerHandle<ClipPathLayer>();
@@ -3048,6 +3137,24 @@ class _RenderPopupMenuCard extends RenderProxyBox {
       return;
     }
     _bare = value;
+    markNeedsPaint();
+  }
+
+  double _cardRadius;
+  set cardRadius(double value) {
+    if (value == _cardRadius) {
+      return;
+    }
+    _cardRadius = value;
+    markNeedsPaint();
+  }
+
+  double _itemRadius;
+  set itemRadius(double value) {
+    if (value == _itemRadius) {
+      return;
+    }
+    _itemRadius = value;
     markNeedsPaint();
   }
 

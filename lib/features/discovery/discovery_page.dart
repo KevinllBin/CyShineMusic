@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
+import '../../theme/app_theme.dart';
 import 'discovery_controller.dart';
 import 'widgets/desktop_discovery_body.dart';
 import 'widgets/desktop_discovery_header.dart';
@@ -45,8 +46,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   Widget build(BuildContext context) {
     final source = ref.watch(selectedDiscoverySourceProvider);
     final baseTheme = Theme.of(context);
-    final isDark = baseTheme.brightness == Brightness.dark;
-    final canvasBg = isDark ? const Color(0xFF19191B) : const Color(0xFFFAFAFA);
+    final canvasBg = baseTheme.colorScheme.appDiscoverySurface;
 
     return Theme(
       data: baseTheme.copyWith(scaffoldBackgroundColor: canvasBg),

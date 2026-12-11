@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/storage/settings_store.dart';
+import 'package:cy_shine_music/core/ui/widgets/prism_environment.dart';
 import 'package:cy_shine_music/theme/app_theme.dart';
 import 'package:cy_shine_music/theme/liquid_glass_mode.dart';
 
@@ -225,6 +227,91 @@ void main() {
         'themePalette': [custom, custom],
       });
       expect(container.read(settingsProvider).themePalette, [custom]);
+    },
+  );
+
+  testWidgets(
+    'liquid glass mode updates synchronously and isolates prism theme/measure rebuilds',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      // Value equality on prism.ThemeData prevents spurious theme notifications
+      // without extra caching state.
+      final a = prism.ThemeData(
+        colorScheme: const prism.ColorScheme.light(),
+        fontFamilyFallback: AppTheme.fontFallback,
+      );
+      final b = prism.ThemeData(
+        colorScheme: const prism.ColorScheme.light(),
+        fontFamilyFallback: List<String>.of(AppTheme.fontFallback),
+      );
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+
+      var themeDependentBuilds = 0;
+      var glassDependentBuilds = 0;
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: PrismEnvironment(
+              wrapLiquidGlass: false,
+              child: Consumer(
+                builder: (context, ref, child) {
+                  final mode = ref.watch(
+                    settingsProvider.select((s) => s.liquidGlassMode),
+                  );
+                  return PrismLiquidGlassLayer(mode: mode, child: child!);
+                },
+                child: Column(
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        prism.Theme.of(context);
+                        prism.MeasureScope.of(context);
+                        themeDependentBuilds++;
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                    Builder(
+                      builder: (context) {
+                        prism.LiquidGlassScope.of(context);
+                        prism.LiquidGlassScope.qualityOf(context);
+                        glassDependentBuilds++;
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(themeDependentBuilds, 1);
+      expect(glassDependentBuilds, 1);
+
+      final pending = container
+          .read(settingsProvider.notifier)
+          .setLiquidGlassMode(LiquidGlassMode.ultra);
+      // In-memory state updates immediately without waiting on disk I/O.
+      expect(
+        container.read(settingsProvider).liquidGlassMode,
+        LiquidGlassMode.ultra,
+      );
+      await pending;
+      await tester.pump();
+
+      expect(themeDependentBuilds, 1);
+      expect(glassDependentBuilds, 2);
+      expect(tester.takeException(), isNull);
     },
   );
 }

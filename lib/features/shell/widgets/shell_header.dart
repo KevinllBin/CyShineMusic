@@ -143,7 +143,7 @@ class ShellHeader extends ConsumerWidget {
 
   String _titleFor(String location) {
     final settingsSection = SettingsSection.fromLocation(location);
-    if (settingsSection != null) return settingsSection.title;
+    if (settingsSection != null) return settingsSection.displayTitle;
     if (location == '/') return '发现';
     if (location.startsWith('/discover/playlists/')) return '歌单详情';
     if (location.startsWith('/discover/leaderboards/')) {

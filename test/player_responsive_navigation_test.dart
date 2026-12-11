@@ -838,6 +838,116 @@ void main() {
     expect(find.text('仅在手机播放封面页显示。'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'lyrics keep scrolling and sweeping when window loses focus (inactive)',
+    (tester) async {
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      final lyrics = KaraokeLyrics([
+        for (var index = 0; index < 14; index++)
+          KaraokeLyricLine(
+            startMs: index * 3000,
+            endMs: (index + 1) * 3000,
+            text: '第${index + 1}句逐字歌词用于失焦测试',
+            words: [
+              KaraokeWordTiming(
+                text: '第${index + 1}句逐字歌词用于失焦测试',
+                startMs: index * 3000,
+                endMs: index * 3000 + 2500,
+              ),
+            ],
+          ),
+      ]);
+      final controller = await _pumpLyricsPanel(
+        tester,
+        PlayerState(
+          lyrics: lyrics,
+          playing: true,
+          position: const Duration(milliseconds: 3000),
+        ),
+      );
+
+      final initialOffset = _lyricsScrollPosition(tester).pixels;
+      expect(_lyricFocusScale(tester, 3000), closeTo(1.0, 0.01));
+
+      // Losing window focus on desktop transitions lifecycle to `inactive`
+      // while the window remains visible on screen.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+
+      controller.setStateForTest(
+        controller.state.copyWith(position: const Duration(milliseconds: 24000)),
+      );
+      await _pumpUi(tester);
+
+      expect(_lyricFocusScale(tester, 24000), closeTo(1.0, 0.01));
+      expect(_lyricsScrollPosition(tester).pixels, greaterThan(initialOffset));
+
+      final progressBefore = _activeWordProgress(tester, 24000);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pump();
+      expect(_activeWordProgress(tester, 24000), greaterThan(progressBefore));
+
+      // Hiding/minimizing the window still pauses visual sync, and restoring
+      // immediately recenters to the current playback position.
+      final offsetBeforeHidden = _lyricsScrollPosition(tester).pixels;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+
+      controller.setStateForTest(
+        controller.state.copyWith(position: const Duration(milliseconds: 36000)),
+      );
+      await _pumpUi(tester);
+      expect(_lyricsScrollPosition(tester).pixels, offsetBeforeHidden);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _pumpUi(tester);
+      expect(_lyricFocusScale(tester, 36000), closeTo(1.0, 0.01));
+      expect(
+        _lyricsScrollPosition(tester).pixels,
+        greaterThan(offsetBeforeHidden),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'new track lyrics still sync when mounted while window is unfocused',
+    (tester) async {
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+
+      final lyrics = _timedLyrics(14);
+      final controller = await _pumpLyricsPanel(
+        tester,
+        PlayerState(
+          lyrics: lyrics,
+          playing: true,
+          position: const Duration(milliseconds: 3000),
+        ),
+      );
+      final initialOffset = _lyricsScrollPosition(tester).pixels;
+
+      controller.setStateForTest(
+        controller.state.copyWith(position: const Duration(milliseconds: 24000)),
+      );
+      await _pumpUi(tester);
+
+      expect(_lyricFocusScale(tester, 24000), closeTo(1.0, 0.01));
+      expect(_lyricsScrollPosition(tester).pixels, greaterThan(initialOffset));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _RouterHarness {
@@ -862,6 +972,9 @@ class _SeededPlayerController extends PlayerController {
   MusicInfo? get currentMusic => seededCurrentMusic ?? super.currentMusic;
 
   void setStateForTest(PlayerState next) => state = next;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {}
 
   @override
   Future<bool> switchQuality(Quality quality) async {

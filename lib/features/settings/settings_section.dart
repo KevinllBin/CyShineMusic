@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 enum SettingsSection {
@@ -33,6 +35,13 @@ enum SettingsSection {
   final String title;
   final String subtitle;
   final IconData icon;
+
+  String get displayTitle =>
+      this == downloads &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.windows
+      ? '下载与目录'
+      : title;
 
   String get location => '/settings/$name';
 

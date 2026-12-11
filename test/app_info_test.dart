@@ -18,6 +18,6 @@ void main() {
 
     await container.read(packageInfoProvider.future);
 
-    expect(container.read(appVersionLabelProvider), 'CyshineMusic 1.0.0');
+    expect(container.read(appVersionLabelProvider), 'CyShineMusic 1.0.0');
   });
 }

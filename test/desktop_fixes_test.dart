@@ -238,7 +238,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final cards = find.byType(SettingsCard);
-        expect(cards, findsNWidgets(2));
+        expect(cards, findsNWidgets(3));
         final firstCardRect = tester.getRect(cards.first);
         expect(firstCardRect.left, closeTo(16, 0.5));
         expect(firstCardRect.right, closeTo(1440 - 16, 0.5));

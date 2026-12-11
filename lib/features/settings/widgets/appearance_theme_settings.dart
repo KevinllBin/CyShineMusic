@@ -56,7 +56,7 @@ class AppearanceThemeSettings extends ConsumerWidget {
             SettingsMenuAction(
               key: const ValueKey('liquid-glass-menu'),
               menuId: 'liquid-glass-menu',
-              applyImmediately: true,
+              applyImmediately: false,
               icon: Icons.blur_on_rounded,
               title: '液态玻璃',
               options: [

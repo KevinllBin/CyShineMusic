@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cy_shine_music/core/api/dio_factory.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
+import 'package:cy_shine_music/core/services/desktop_window_service.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/search/widgets/source_filter_chips.dart';
 import 'package:cy_shine_music/features/settings/settings_page.dart';
@@ -821,6 +823,171 @@ void main() {
     expect(panel, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Windows settings hide Android/mobile/car-only options and drop minimize icon',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final prefs = await SharedPreferences.getInstance();
+      final container = _settingsContainer(prefs);
+      addTearDown(container.dispose);
+
+      Future<void> pumpSection(SettingsSection? section) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              builder: buildPrismTestEnvironment,
+              theme: AppTheme.light(),
+              home: SettingsPage(section: section),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Overview: downloads section drops the permission prefix and minimize
+      // toggle renders without a leading icon.
+      await pumpSection(null);
+      expect(find.text('下载与目录'), findsOneWidget);
+      expect(find.text('权限、下载与目录'), findsNothing);
+      final minimizeRow = find.byKey(
+        const ValueKey('desktop-minimize-on-exit-switch'),
+      );
+      expect(minimizeRow, findsOneWidget);
+      expect(
+        find.descendant(
+          of: minimizeRow,
+          matching: find.byType(SettingsSymbolBubble),
+        ),
+        findsNothing,
+      );
+
+      // Network: built-in Android picker and network adapter are hidden.
+      await pumpSection(SettingsSection.network);
+      expect(find.text('音源管理'), findsOneWidget);
+      expect(find.text('Apple Music'), findsOneWidget);
+      expect(find.text('WebDAV 同步'), findsOneWidget);
+      expect(find.text('发现页平台顺序'), findsOneWidget);
+      expect(find.text('音源内置文件选择器'), findsNothing);
+      expect(find.text('网络适配器'), findsNothing);
+
+      // Playback: Android-only DSP/audio-session/bluetooth options are hidden.
+      await pumpSection(SettingsSection.playback);
+      expect(find.text('搜索源管理'), findsOneWidget);
+      expect(find.text('默认搜索平台'), findsOneWidget);
+      expect(find.text('在线播放音质'), findsOneWidget);
+      expect(find.text('定时关闭音乐'), findsOneWidget);
+      expect(find.text('启动后自动播放'), findsOneWidget);
+      expect(find.text('均衡器'), findsNothing);
+      expect(find.text('智能过渡'), findsNothing);
+      expect(find.text('允许与其他 APP 共同播放'), findsNothing);
+      expect(find.text('显示蓝牙歌词'), findsNothing);
+      expect(find.text('显示完整蓝牙歌词'), findsNothing);
+
+      // Downloads: Android permissions and USB folder browser are hidden.
+      await pumpSection(SettingsSection.downloads);
+      expect(find.text('批量下载音质'), findsOneWidget);
+      expect(find.text('下载位置'), findsOneWidget);
+      expect(find.text('恢复默认'), findsOneWidget);
+      expect(find.text('仅扫描下载位置'), findsOneWidget);
+      expect(find.text('音乐和音频'), findsNothing);
+      expect(find.text('所有文件访问（兼容）'), findsNothing);
+      expect(find.text('浏览U盘'), findsNothing);
+      expect(find.text('添加 U 盘文件夹'), findsNothing);
+
+      // Appearance: mobile navigation, car/pad options, and mobile immersive
+      // player mode are hidden; desktop/shared options stay visible.
+      await pumpSection(SettingsSection.appearance);
+      expect(find.text('主题模式'), findsOneWidget);
+      expect(find.text('动态取色'), findsOneWidget);
+      expect(find.text('液态玻璃'), findsOneWidget);
+      expect(find.text('背景模糊'), findsOneWidget);
+      expect(find.text('跳过启动页'), findsOneWidget);
+      expect(find.text('歌单详情动态配色'), findsOneWidget);
+      expect(find.text('平台按钮位置'), findsOneWidget);
+      expect(find.text('动态流光'), findsOneWidget);
+      expect(find.text('关闭歌词视图模糊'), findsOneWidget);
+      expect(find.text('方形专辑封面'), findsOneWidget);
+      expect(find.text('应用图标'), findsNothing);
+      expect(find.text('导航模式'), findsNothing);
+      expect(find.text('车机/Pad 模式'), findsNothing);
+      expect(find.text('车机显示适配'), findsNothing);
+      expect(find.text('车机界面大小'), findsNothing);
+      expect(find.text('沉浸式播放效果'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Windows default download dir and reset button use Windows Music folder',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const desktopWindowChannel = MethodChannel(
+        'cy_shine_music/desktop_window',
+      );
+      const relocatedMusicDir = r'D:\Users\Win\Music';
+      DesktopWindowService.setCachedMusicDirectoryForTesting(null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(desktopWindowChannel, (call) async {
+            if (call.method == 'getMusicDirectory') return relocatedMusicDir;
+            return null;
+          });
+      addTearDown(() {
+        DesktopWindowService.setCachedMusicDirectoryForTesting(null);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopWindowChannel, null);
+      });
+
+      // Stale Android default saved on Windows migrates away from /storage/...
+      SharedPreferences.setMockInitialValues({
+        'download_dir': kDefaultDownloadDir,
+        'local_music_dirs': [kDefaultDownloadDir],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final container = _settingsContainer(prefs);
+      addTearDown(container.dispose);
+
+      final migrated = container.read(settingsProvider);
+      expect(migrated.downloadDir, isNot(kDefaultDownloadDir));
+      expect(migrated.downloadDir.toLowerCase(), endsWith(r'\music'));
+      expect(migrated.localMusicDirs, [migrated.downloadDir]);
+
+      // Change to a custom folder, then click 恢复默认 in Downloads settings.
+      await container
+          .read(settingsProvider.notifier)
+          .setDownloadDir(r'E:\TempDownloads');
+      expect(container.read(settingsProvider).downloadDir, r'E:\TempDownloads');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            theme: AppTheme.light(),
+            home: const SettingsPage(section: SettingsSection.downloads),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('恢复默认'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).downloadDir, relocatedMusicDir);
+      expect(container.read(settingsProvider).localMusicDirs, [
+        relocatedMusicDir,
+      ]);
+      expect(find.text(relocatedMusicDir), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
 }
 
 ProviderContainer _settingsContainer(SharedPreferences prefs) {

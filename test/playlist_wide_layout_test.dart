@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/api/music_api.dart';
@@ -270,6 +271,141 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Windows online detail automatically uses full-width Scheme A hero and table without CarPad mode',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _useViewport(tester, const Size(1440, 900));
+      final fake = _FakePlaylistApi();
+      final container = _newContainer(
+        await SharedPreferences.getInstance(),
+        musicApi: fake,
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            theme: _theme(),
+            home: const OnlinePlaylistDetailPage(
+              source: MusicSource.kw,
+              playlistId: '1',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-layout')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-banner')),
+        findsOneWidget,
+      );
+      expect(find.byKey(_wideLayoutKey), findsNothing);
+      expect(find.byKey(_headerKey), findsNothing);
+      // Table columns are rendered cleanly on desktop.
+      expect(find.text('#'), findsOneWidget);
+      expect(find.text('标题'), findsOneWidget);
+      expect(find.text('专辑'), findsOneWidget);
+      expect(find.text('时长'), findsOneWidget);
+      expect(find.text('Online track'), findsOneWidget);
+      expect(find.text('Test album'), findsOneWidget);
+      expect(find.text('03:30'), findsOneWidget);
+
+      // Track row stretches across the full desktop width (1440 - 28 * 2 = 1384)
+      // instead of being squeezed to 900px.
+      final trackRow = find.byKey(const ValueKey('kw:online-1'));
+      expect(trackRow, findsOneWidget);
+      expect(tester.getSize(trackRow).width, closeTo(1440 - 56, 1.0));
+
+      // Uses high-performance PrismUI components throughout (list, search,
+      // buttons, press surface) and omits hover inline action icons.
+      expect(find.byType(prism.SliverPrismList), findsOneWidget);
+      expect(find.byType(prism.SearchField), findsOneWidget);
+      expect(find.byType(prism.FilledButton), findsAtLeastNWidgets(2));
+      expect(find.byType(prism.PressSurface), findsAtLeastNWidgets(1));
+      expect(find.byIcon(Icons.queue_play_next_rounded), findsNothing);
+      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+
+      // Inline search filters tracks directly without opening a top-bar overlay.
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-playlist-inline-search')),
+        'no-such-song',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的歌曲'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      expect(find.text('Online track'), findsOneWidget);
+
+      // Inline batch mode uses PrismUI Checkbox and batch action pills.
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-playlist-batch-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(prism.Checkbox), findsOneWidget);
+      expect(find.text('已选 0 首'), findsOneWidget);
+      expect(find.text('批量下载'), findsOneWidget);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1 首'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Windows local playlist detail automatically uses Scheme A hero, multi-column table, and inline search',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _useViewport(tester, const Size(1440, 900));
+      await _pumpLocalDetail(
+        tester,
+        playlist: _localPlaylist(online: true),
+        carPadMode: false,
+      );
+
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-layout')),
+        findsOneWidget,
+      );
+      expect(find.byKey(_wideLayoutKey), findsNothing);
+      expect(find.byKey(_playAllKey), findsOneWidget);
+      expect(find.byKey(_favoriteKey), findsOneWidget);
+      expect(find.text('专辑'), findsOneWidget);
+      expect(find.text('时长'), findsOneWidget);
+      expect(find.text('First song'), findsOneWidget);
+      expect(find.text('第二首'), findsOneWidget);
+
+      final firstRow = find.byKey(
+        const ValueKey('desktop-local-track-music:kw:track-1'),
+      );
+      expect(firstRow, findsOneWidget);
+      expect(tester.getSize(firstRow).width, closeTo(1440 - 56, 1.0));
+
+      // Inline search filters local tracks live.
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-playlist-inline-search')),
+        '第二首',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('desktop-local-track-music:kw:track-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-local-track-music:kw:track-2')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 ThemeData _theme() {

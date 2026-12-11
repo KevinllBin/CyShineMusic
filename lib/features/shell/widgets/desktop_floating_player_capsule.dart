@@ -17,6 +17,7 @@ import 'desktop_playback_queue_popup.dart';
 
 const double _kCapsuleHeight = 64;
 const double _kCapsuleMaxWidth = 800;
+const double _kScrubberOuterMargin = 8;
 const double _kDiscInset = 8;
 const double _kCapsuleCoverSize = _kCapsuleHeight - _kDiscInset * 2; // 48
 // Every control owns one 48dp slot. Play sits on the capsule's centre line,
@@ -67,6 +68,7 @@ class DesktopFloatingPlayerCapsuleState
     extends ConsumerState<DesktopFloatingPlayerCapsule> {
   final _capsuleKey = GlobalKey();
   final _moreKey = GlobalKey();
+  final _qualityKey = GlobalKey();
   final _queueKey = GlobalKey();
   bool _hovered = false;
   int _activePopupCount = 0;
@@ -170,8 +172,12 @@ class DesktopFloatingPlayerCapsuleState
     return buildDesktopPlayerMenuItems(context: menuContext, ref: ref);
   }
 
-  void _openMoreMenu() {
-    final box = _moreKey.currentContext?.findRenderObject();
+  void _openAnchoredContextMenu(
+    GlobalKey anchorKey,
+    List<prism.PopupMenuItem> items,
+  ) {
+    if (items.isEmpty) return;
+    final box = anchorKey.currentContext?.findRenderObject();
     final navigator = Navigator.maybeOf(context, rootNavigator: true);
     final navigatorBox = navigator?.context.findRenderObject();
     if (box is! RenderBox ||
@@ -195,9 +201,27 @@ class DesktopFloatingPlayerCapsuleState
             globalPosition: anchorGlobal,
             avoid: avoidRect,
             useRootNavigator: true,
-            items: buildDesktopCapsuleMoreMenuItems(context: context, ref: ref),
+            items: items,
           )
           .whenComplete(() => _setPopupOpen(false)),
+    );
+  }
+
+  void _openMoreMenu() {
+    _openAnchoredContextMenu(
+      _moreKey,
+      buildDesktopCapsuleMoreMenuItems(context: context, ref: ref),
+    );
+  }
+
+  void _openQualityMenu(PlayerTrack track) {
+    _openAnchoredContextMenu(
+      _qualityKey,
+      buildDesktopCapsuleQualityMenuItems(
+        context: context,
+        ref: ref,
+        track: track,
+      ),
     );
   }
 
@@ -268,7 +292,13 @@ class DesktopFloatingPlayerCapsuleState
             return LayoutBuilder(
               builder: (context, constraints) {
                 final width = constraints.maxWidth.isFinite
-                    ? math.min(_kCapsuleMaxWidth, constraints.maxWidth)
+                    ? math.min(
+                        _kCapsuleMaxWidth,
+                        math.max(
+                          0.0,
+                          constraints.maxWidth - _kScrubberOuterMargin * 2,
+                        ),
+                      )
                     : _kCapsuleMaxWidth;
                 final transportLeft = width / 2 - _kSlot * 2.5;
                 final infoLeft = lerpDouble(
@@ -281,29 +311,40 @@ class DesktopFloatingPlayerCapsuleState
                   transportLeft - _kInfoGap - infoLeft,
                 );
                 return SizedBox(
-                  key: _capsuleKey,
-                  width: width,
-                  height: _kCapsuleHeight,
+                  width: width + _kScrubberOuterMargin * 2,
+                  height: _kCapsuleHeight + _kScrubberOuterMargin,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Positioned.fill(
-                        child: _DesktopCapsuleSurface(
-                          key: const ValueKey(
-                            'desktop-floating-player-capsule',
-                          ),
-                          palette: palette,
-                          immersion: immersion,
-                        ),
-                      ),
-                      // Anything that is not a control toggles the player.
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _togglePlayer,
+                      Positioned(
+                        left: _kScrubberOuterMargin,
+                        top: _kScrubberOuterMargin,
+                        width: width,
+                        height: _kCapsuleHeight,
+                        child: SizedBox(
+                          key: _capsuleKey,
+                          width: width,
+                          height: _kCapsuleHeight,
                           child: Stack(
                             clipBehavior: Clip.none,
                             children: [
+                              Positioned.fill(
+                                child: _DesktopCapsuleSurface(
+                                  key: const ValueKey(
+                                    'desktop-floating-player-capsule',
+                                  ),
+                                  palette: palette,
+                                  immersion: immersion,
+                                ),
+                              ),
+                              // Anything that is not a control toggles the player.
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _togglePlayer,
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
                               if (immersion < 1)
                                 Positioned(
                                   left: _kDiscInset,
@@ -459,24 +500,26 @@ class DesktopFloatingPlayerCapsuleState
                                       slot(
                                         qualityBadge.isEmpty
                                             ? const SizedBox.shrink()
-                                            : DesktopCapsuleLabeledButton(
-                                                tooltip: canSwitchQuality
-                                                    ? '音质：$qualityBadge · 点击切换'
-                                                    : '当前音质：$qualityBadge',
-                                                icon: Icons.graphic_eq_rounded,
-                                                label: qualityBadge,
-                                                color: fg,
-                                                labelColor: muted,
-                                                enabled: canSwitchQuality,
-                                                onPressed: canSwitchQuality
-                                                    ? () => unawaited(
-                                                        showPlaybackQualitySheet(
-                                                          context,
-                                                          ref,
-                                                          track: track,
-                                                        ),
-                                                      )
-                                                    : null,
+                                            : KeyedSubtree(
+                                                key: _qualityKey,
+                                                child: DesktopCapsuleLabeledButton(
+                                                  key: const ValueKey(
+                                                    'desktop-capsule-quality',
+                                                  ),
+                                                  tooltip: canSwitchQuality
+                                                      ? '音质：$qualityBadge · 点击切换'
+                                                      : '当前音质：$qualityBadge',
+                                                  icon: Icons.graphic_eq_rounded,
+                                                  label: qualityBadge,
+                                                  color: fg,
+                                                  labelColor: muted,
+                                                  enabled: canSwitchQuality,
+                                                  onPressed: canSwitchQuality
+                                                      ? () => _openQualityMenu(
+                                                          track,
+                                                        )
+                                                      : null,
+                                                ),
                                               ),
                                       ),
                                       slot(
@@ -495,17 +538,23 @@ class DesktopFloatingPlayerCapsuleState
                                   ),
                                 ),
                               ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
                       ),
                       // Progress follows the capsule's upper outline from the
-                      // left arc centre to the right arc centre.
+                      // left arc centre to the right arc centre, including
+                      // outer hit slop on the curved ends and top edge.
                       Positioned.fill(
                         child: DesktopCapsuleArcScrubber(
                           darkChrome: darkChrome,
                           capsuleHovered: revealed,
                           dragFraction: _dragFraction,
+                          outerHitMargin: _kScrubberOuterMargin,
                           onDragChanged: (v) =>
                               setState(() => _dragFraction = v),
                           onSeek: _seekToFraction,

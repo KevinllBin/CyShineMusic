@@ -13,12 +13,16 @@ class LyricsPanel extends ConsumerStatefulWidget {
     super.key,
     this.edgeFadeEnabled = true,
     this.horizontalPadding = playerContentInset,
+    this.scrollAnchor = kDefaultLyricScrollAnchor,
+    this.centerFirstLine = false,
     this.showTranslationOverride,
     this.showTranslationToggle = true,
   });
 
   final bool edgeFadeEnabled;
   final double horizontalPadding;
+  final double scrollAnchor;
+  final bool centerFirstLine;
   final bool? showTranslationOverride;
   final bool showTranslationToggle;
 
@@ -86,6 +90,8 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                 showTranslation: hasExtraLyrics && showTranslation,
                 edgeFadeEnabled: widget.edgeFadeEnabled,
                 horizontalPadding: widget.horizontalPadding,
+                scrollAnchor: widget.scrollAnchor,
+                centerFirstLine: widget.centerFirstLine,
               ),
             ),
           ),

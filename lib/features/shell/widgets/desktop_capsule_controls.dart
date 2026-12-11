@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 
 // Hit targets sit on the capsule's 48dp control grid with a little air left
-// between neighbouring circles.
+// between neighbouring rounded squares.
 const double kDesktopCapsuleButtonExtent = 40;
 const double kDesktopCapsulePlayButtonExtent = 44;
+const double kDesktopCapsuleButtonRadius = 12;
+// Capsule height is 64dp (buttons are centred 32dp below the top edge), so a
+// 40dp upward offset places tooltips 8dp clear of the capsule's upper outline.
+const double kDesktopCapsuleTooltipVerticalOffset = 34;
 const double _kLabeledButtonWidth = 46;
 const double _kLabeledButtonHeight = 44;
+
+final ShapeBorder _kCapsuleButtonShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.circular(kDesktopCapsuleButtonRadius),
+);
 
 enum DesktopTransportGlyph { play, pause, previous, next }
 
 Color _enabledColor(Color color, bool enabled) =>
     enabled ? color : color.withValues(alpha: 0.28);
 
-/// Flat round capsule button that renders either a Material [icon] or one of
-/// the capsule's own transport [glyph]s.
+/// Flat rounded-square capsule button that renders either a Material [icon] or
+/// one of the capsule's own transport [glyph]s.
 class DesktopCapsuleIconButton extends StatelessWidget {
   const DesktopCapsuleIconButton({
     super.key,
@@ -37,9 +45,11 @@ class DesktopCapsuleIconButton extends StatelessWidget {
     final fg = _enabledColor(color, onPressed != null);
     return Tooltip(
       message: tooltip,
+      preferBelow: false,
+      verticalOffset: kDesktopCapsuleTooltipVerticalOffset,
       child: _CapsuleInk(
         color: color,
-        shape: const CircleBorder(),
+        shape: _kCapsuleButtonShape,
         onPressed: onPressed,
         child: SizedBox.square(
           dimension: kDesktopCapsuleButtonExtent,
@@ -90,9 +100,11 @@ class DesktopCapsulePlayButton extends StatelessWidget {
     }
     return Tooltip(
       message: playing ? '暂停 (Space)' : '播放 (Space)',
+      preferBelow: false,
+      verticalOffset: kDesktopCapsuleTooltipVerticalOffset,
       child: _CapsuleInk(
         color: color,
-        shape: const CircleBorder(),
+        shape: _kCapsuleButtonShape,
         onPressed: onPressed,
         child: SizedBox.square(
           dimension: kDesktopCapsulePlayButtonExtent,
@@ -129,6 +141,8 @@ class DesktopCapsuleLabeledButton extends StatelessWidget {
     final fg = enabled ? color : color.withValues(alpha: 0.56);
     return Tooltip(
       message: tooltip,
+      preferBelow: false,
+      verticalOffset: kDesktopCapsuleTooltipVerticalOffset,
       child: DesktopCapsuleLabeledInk(
         color: color,
         onPressed: onPressed,
@@ -160,7 +174,7 @@ class DesktopCapsuleLabeledInk extends StatelessWidget {
   Widget build(BuildContext context) {
     return _CapsuleInk(
       color: color,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: _kCapsuleButtonShape,
       onPressed: onPressed,
       child: SizedBox(
         width: _kLabeledButtonWidth,

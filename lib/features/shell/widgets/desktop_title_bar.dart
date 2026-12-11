@@ -41,7 +41,23 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
   @override
   void initState() {
     super.initState();
+    _maximized = DesktopWindowService.maximizedListenable.value;
+    DesktopWindowService.maximizedListenable.addListener(_onMaximizedChanged);
     unawaited(_syncMaximized());
+  }
+
+  @override
+  void dispose() {
+    DesktopWindowService.maximizedListenable.removeListener(
+      _onMaximizedChanged,
+    );
+    super.dispose();
+  }
+
+  void _onMaximizedChanged() {
+    final maximized = DesktopWindowService.maximizedListenable.value;
+    if (!mounted || maximized == _maximized) return;
+    setState(() => _maximized = maximized);
   }
 
   Future<void> _syncMaximized() async {
