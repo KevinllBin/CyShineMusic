@@ -18,6 +18,7 @@ import 'package:cy_shine_music/features/player/lyric_parser.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
 import 'package:cy_shine_music/features/player/player_page.dart';
+import 'package:cy_shine_music/features/player/widgets/desktop_player_controls.dart';
 import 'package:cy_shine_music/features/search/widgets/search_result_tile.dart';
 import 'package:cy_shine_music/features/shell/desktop_volume_provider.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_floating_player_capsule.dart';
@@ -1099,6 +1100,146 @@ void main() {
         mutedRestart.read(desktopVolumeProvider).effectiveVolume,
         closeTo(0.35, 1e-6),
       );
+    },
+  );
+
+  testWidgets(
+    'Clicking desktop CD disc toggles lyrics with staged animation and hover applies 3D tilt + specular glare',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 720);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final preferences = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      addTearDown(() => unawaited(audioHandler.disposeHandler()));
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          playerControllerProvider.overrideWith(
+            (ref) => _FakePlayerController(
+              ref,
+              _sampleState().copyWith(position: Duration.zero),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: PlayerPage(
+              returnLocation: '/discover',
+              progress: const AlwaysStoppedAnimation(1),
+              active: true,
+              desktop: true,
+              onDismissRequested: ([_]) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final discFinder = find.byKey(const ValueKey('desktop-player-disc'));
+      final tiltFinder = find.byKey(const ValueKey('desktop-player-disc-tilt'));
+      final glareFinder = find.byKey(
+        const ValueKey('desktop-player-disc-glare'),
+      );
+      final lyricsOpacityFinder = find.byKey(
+        const ValueKey('desktop-player-lyrics-opacity'),
+      );
+
+      expect(glareFinder, findsOneWidget);
+      final discMouse = tester.widget<MouseRegion>(
+        find.byKey(const ValueKey('desktop-player-disc-interactive')),
+      );
+      expect(discMouse.cursor, SystemMouseCursors.click);
+
+      final initialDiscRect = tester.getRect(discFinder);
+      expect(initialDiscRect.center.dx, closeTo(1280 * 0.25, 2));
+      expect(tester.widget<Opacity>(lyricsOpacityFinder).opacity, 1.0);
+
+      // 1. Hover over the top-left of the CD disc: applies 3D perspective tilt
+      //    and subtle counter-parallax shift away from the cursor.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      final topLeftTarget = Offset(
+        initialDiscRect.left + initialDiscRect.width * 0.2,
+        initialDiscRect.top + initialDiscRect.height * 0.2,
+      );
+      await gesture.moveTo(topLeftTarget);
+      await tester.pumpAndSettle();
+
+      final tiltedMatrix = tester.widget<Transform>(tiltFinder).transform;
+      expect(tiltedMatrix.entry(3, 2), greaterThan(0));
+      // Counter-parallax pushes slightly right (+x) and down (+y) when cursor
+      // is on the top-left edge.
+      expect(tiltedMatrix.entry(0, 3), greaterThan(1.0));
+      expect(tiltedMatrix.entry(1, 3), greaterThan(1.0));
+
+      // Moving pointer away smoothly resets the tilt back to identity.
+      await gesture.moveTo(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      final neutralMatrix = tester.widget<Transform>(tiltFinder).transform;
+      expect(neutralMatrix.entry(0, 3), closeTo(0.0, 0.01));
+      expect(neutralMatrix.entry(1, 3), closeTo(0.0, 0.01));
+
+      // 2. Click the CD disc to hide lyrics: lyrics fade out early while the
+      //    disc glides smoothly to the 50% horizontal center.
+      await tester.tap(discFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 230));
+      expect(
+        tester.widget<Opacity>(lyricsOpacityFinder).opacity,
+        closeTo(0.0, 0.02),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(desktopPlayerHideLyricsProvider), isTrue);
+      final centeredDiscRect = tester.getRect(discFinder);
+      expect(centeredDiscRect.center.dx, closeTo(1280 * 0.5, 2));
+      expect(centeredDiscRect.width, closeTo(initialDiscRect.width, 0.5));
+      expect(tester.widget<Opacity>(lyricsOpacityFinder).opacity, 0.0);
+
+      // Right-clicking the centered disc still opens the context menu without
+      // toggling lyrics back on.
+      await tester.tapAt(
+        centeredDiscRect.center,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(prism.PopupMenu), findsOneWidget);
+      expect(container.read(desktopPlayerHideLyricsProvider), isTrue);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // 3. Click the centered CD disc again: disc slides back to 25% first
+      //    while lyrics stay hidden early, then fade back in cleanly.
+      await tester.tap(discFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(
+        tester.widget<Opacity>(lyricsOpacityFinder).opacity,
+        closeTo(0.0, 0.01),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(desktopPlayerHideLyricsProvider), isFalse);
+      final restoredDiscRect = tester.getRect(discFinder);
+      expect(restoredDiscRect.center.dx, closeTo(1280 * 0.25, 2));
+      expect(tester.widget<Opacity>(lyricsOpacityFinder).opacity, 1.0);
+      expect(tester.takeException(), isNull);
     },
   );
 }
