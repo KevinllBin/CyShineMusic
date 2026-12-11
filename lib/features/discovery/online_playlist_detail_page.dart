@@ -24,6 +24,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/app_refresh_indicator.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/cover_placeholder.dart';
+import '../../core/ui/cover_radius.dart';
 import '../../core/ui/car_display_layout.dart';
 import '../../core/ui/container_transform.dart';
 import '../../core/ui/route_settle.dart';
@@ -1720,9 +1721,11 @@ class _DetailTrackSkeleton extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
             child: Row(
               children: [
-                const ClipRRect(
-                  borderRadius: BorderRadius.all(Radius.circular(8)),
-                  child: SizedBox.square(
+                ClipRRect(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(CoverRadius.track(mobile: 8)),
+                  ),
+                  child: const SizedBox.square(
                     dimension: 44,
                     child: CoverLoadingSkeleton(),
                   ),

@@ -11,6 +11,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/embedded_artwork_cache.dart';
 import '../../../core/ui/cover_image_source.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../../downloads/download_progress.dart';
@@ -438,12 +439,13 @@ class _SongCoverState extends State<_SongCover> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final coverRadius = CoverRadius.track(mobile: _songCoverRadius);
     final placeholder = Container(
       width: _songRowCoverSize,
       height: _songRowCoverSize,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(_songCoverRadius),
+        borderRadius: BorderRadius.circular(coverRadius),
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.24),
         ),
@@ -458,7 +460,7 @@ class _SongCoverState extends State<_SongCover> {
     final artworkBytes = _artworkBytes;
     if (artworkBytes != null && artworkBytes.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(_songCoverRadius),
+        borderRadius: BorderRadius.circular(coverRadius),
         child: Image.memory(
           artworkBytes,
           width: _songRowCoverSize,
@@ -474,7 +476,7 @@ class _SongCoverState extends State<_SongCover> {
     }
     if (url == null || url.isEmpty) return placeholder;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(_songCoverRadius),
+      borderRadius: BorderRadius.circular(coverRadius),
       child: CachedNetworkImage(
         imageUrl: url,
         httpHeaders: CoverImageSource.headersFor(url),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/cover_placeholder.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../downloads/download_progress.dart';
 
 /// Shared column geometry between the pinned table header, data rows, and
@@ -18,6 +19,7 @@ class DesktopPlaylistTableMetrics {
   static const double albumBreakpoint = 720;
   static const double rowHeight = 58;
   static const double coverSize = 42;
+  static const double coverRadius = CoverRadius.desktopTrack;
 }
 
 class DesktopPlaylistTableHeader extends StatelessWidget {
@@ -201,7 +203,9 @@ class _DesktopPlaylistTrackRowState extends State<DesktopPlaylistTrackRow> {
                 child: Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(
+                        DesktopPlaylistTableMetrics.coverRadius,
+                      ),
                       child: SizedBox.square(
                         dimension: DesktopPlaylistTableMetrics.coverSize,
                         child: widget.cover,
@@ -418,7 +422,9 @@ class DesktopPlaylistTrackSkeleton extends StatelessWidget {
               child: Row(
                 children: [
                   const ClipRRect(
-                    borderRadius: BorderRadius.all(Radius.circular(9)),
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(DesktopPlaylistTableMetrics.coverRadius),
+                    ),
                     child: SizedBox.square(
                       dimension: DesktopPlaylistTableMetrics.coverSize,
                       child: CoverLoadingSkeleton(),

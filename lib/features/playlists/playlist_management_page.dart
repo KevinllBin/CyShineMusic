@@ -10,6 +10,7 @@ import '../../core/models/enums.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
+import '../../core/ui/cover_radius.dart';
 import '../../core/ui/music_action_glyphs.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
@@ -416,7 +417,7 @@ class _PlaylistCover extends StatelessWidget {
     return PlaylistCover(
       playlist: playlist,
       size: 58,
-      radius: 16,
+      radius: CoverRadius.medium(mobile: 16),
       placeholder: placeholder,
     );
   }

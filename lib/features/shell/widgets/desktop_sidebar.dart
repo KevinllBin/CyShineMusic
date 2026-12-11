@@ -5,6 +5,7 @@ import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/desktop_window_service.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../playlists/playlist_models.dart';
 import '../../playlists/widgets/playlist_artwork.dart';
@@ -328,10 +329,11 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
         color: scheme.onSecondaryContainer,
       ),
     );
+    const thumbnailRadius = CoverRadius.desktopCompact;
     final cover = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(thumbnailRadius),
         border: Border.all(
           color: scheme.onSurface.withValues(alpha: 0.08),
           width: 0.75,
@@ -340,7 +342,7 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
       child: PlaylistCover(
         playlist: playlist,
         size: 24,
-        radius: 6,
+        radius: thumbnailRadius,
         placeholder: placeholder,
       ),
     );
@@ -354,7 +356,7 @@ class _SidebarPlaylistThumbnail extends StatelessWidget {
           height: 24,
           decoration: BoxDecoration(
             color: scheme.surface.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(thumbnailRadius),
           ),
           alignment: Alignment.center,
           child: SizedBox(

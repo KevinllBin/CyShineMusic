@@ -10,6 +10,7 @@ import '../../../core/models/music_info.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/cover_placeholder.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../../theme/app_motion.dart';
 import '../../../theme/app_theme.dart';
 import '../../downloads/download_progress.dart';
@@ -219,12 +220,13 @@ class _Cover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final coverRadius = CoverRadius.track(mobile: 8);
     final placeholder = Container(
       width: _resultCoverSize,
       height: _resultCoverSize,
       decoration: BoxDecoration(
         color: scheme.appContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(coverRadius),
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.24),
         ),
@@ -238,7 +240,7 @@ class _Cover extends StatelessWidget {
     final imageUrl = _normalizedUrl;
     if (loading) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(coverRadius),
         child: const SizedBox.square(
           dimension: _resultCoverSize,
           child: CoverLoadingSkeleton(),
@@ -247,7 +249,7 @@ class _Cover extends StatelessWidget {
     }
     if (imageUrl == null || imageUrl.isEmpty) return placeholder;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(coverRadius),
       child: CachedNetworkImage(
         imageUrl: imageUrl,
         httpHeaders: _headers,

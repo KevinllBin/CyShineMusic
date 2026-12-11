@@ -72,7 +72,7 @@ class DesktopLocalPlaylistTrackRow extends ConsumerWidget {
         playlistId: playlistId,
         track: item.track,
         size: DesktopPlaylistTableMetrics.coverSize,
-        radius: 9,
+        radius: DesktopPlaylistTableMetrics.coverRadius,
         placeholder: Container(
           width: DesktopPlaylistTableMetrics.coverSize,
           height: DesktopPlaylistTableMetrics.coverSize,
