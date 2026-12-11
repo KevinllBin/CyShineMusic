@@ -284,17 +284,12 @@ class _PlayerCollapseButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: progress,
-      child: IconButton(
+      child: DesktopTitleBarButton(
         key: const ValueKey('desktop-player-collapse-button'),
         tooltip: '收起播放页 (Esc)',
-        icon: Icon(
-          Icons.keyboard_arrow_down_rounded,
-          size: 20,
-          color: Colors.white.withValues(alpha: 0.85),
-        ),
-        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-        padding: EdgeInsets.zero,
+        foregroundColor: Colors.white.withValues(alpha: 0.85),
         onPressed: onPressed,
+        child: const DesktopTitleBarIcon(DesktopTitleBarGlyph.collapseDown),
       ),
       builder: (context, child) {
         final t = PlayerMotion.interval(progress.value, 0.55, 0.96);

@@ -144,6 +144,9 @@ void main() {
         find.byKey(const ValueKey('desktop-player-collapse-button')),
       );
       expect(collapseBtnRect.top, lessThan(12));
+      expect(collapseBtnRect.left, closeTo(0, 0.5));
+      expect(collapseBtnRect.height, closeTo(36, 0.5));
+      expect(collapseBtnRect.width, closeTo(46, 0.5));
 
       // Lyrics stay completely hidden while the card & vinyl disc are still
       // expanding, and keep the exact same State instance across the whole
