@@ -23,6 +23,7 @@ class PlayerPage extends ConsumerStatefulWidget {
     required this.progress,
     required this.active,
     required this.onDismissRequested,
+    this.lyricsProgress,
     this.desktop = false,
     this.onToggleQueue,
     this.showBottomCapsule = true,
@@ -33,6 +34,11 @@ class PlayerPage extends ConsumerStatefulWidget {
   /// Shell-owned reveal progress: 0 is the capsule, 1 is the full player.
   /// Background and controls follow separate phases of this same progress.
   final Animation<double> progress;
+
+  /// Optional dedicated second-stage reveal progress for desktop lyrics so
+  /// they can glide upward after the canvas & vinyl settle and dissolve
+  /// immediately on close.
+  final Animation<double>? lyricsProgress;
 
   /// True only while `/player` is the active route. The page stays mounted
   /// below that (during a pull, or parked at progress 0), so anything with
@@ -117,7 +123,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                 Positioned.fill(
                   key: const ValueKey('player-backdrop'),
                   child: FadeTransition(
-                    opacity: widget.progress.drive(const PlayerPhase(0, 0.12)),
+                    opacity: widget.progress.drive(const PlayerPhase(0, 0.14)),
                     child: RepaintBoundary(
                       child: ImmersiveBackground(
                         revealProgress: widget.progress,
@@ -125,16 +131,21 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                     ),
                   ),
                 ),
-                FadeTransition(
-                  opacity: widget.progress.drive(const PlayerPhase(0.25, 0.85)),
-                  child: showEmpty
-                      ? const _EmptyPlayer()
-                      : DesktopPlayerView(
-                          onDismissRequested: widget.onDismissRequested,
-                          onToggleQueue: widget.onToggleQueue,
-                          showBottomCapsule: widget.showBottomCapsule,
-                        ),
-                ),
+                if (showEmpty)
+                  FadeTransition(
+                    opacity: widget.progress.drive(
+                      const PlayerPhase(0.25, 0.85),
+                    ),
+                    child: const _EmptyPlayer(),
+                  )
+                else
+                  DesktopPlayerView(
+                    onDismissRequested: widget.onDismissRequested,
+                    onToggleQueue: widget.onToggleQueue,
+                    showBottomCapsule: widget.showBottomCapsule,
+                    progress: widget.progress,
+                    lyricsProgress: widget.lyricsProgress,
+                  ),
               ],
             ),
           ),

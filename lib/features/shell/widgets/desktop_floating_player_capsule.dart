@@ -10,6 +10,8 @@ import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/desktop_player_controls.dart';
 import '../../player/widgets/player_quality_sheet.dart';
+import '../player_pull_scope.dart';
+import '../player_transition.dart';
 import 'desktop_capsule_controls.dart';
 import 'desktop_capsule_disc.dart';
 import 'desktop_capsule_progress_arc.dart';
@@ -249,7 +251,6 @@ class DesktopFloatingPlayerCapsuleState
       prism.Theme.of(context).colorScheme,
     );
     final inFullPlayer = widget.inFullPlayer;
-    final darkChrome = inFullPlayer || scheme.brightness == Brightness.dark;
     final revealed = _controlsRevealed;
     final controller = ref.read(playerControllerProvider.notifier);
     final track = vm.track;
@@ -266,306 +267,376 @@ class DesktopFloatingPlayerCapsuleState
       child: Center(child: child),
     );
 
-    return prism.ContextMenuArea(
-      key: const ValueKey('desktop-floating-capsule-context-menu'),
-      useRootNavigator: true,
-      onMenuOpened: () => _setPopupOpen(true),
-      onMenuClosed: () => _setPopupOpen(false),
-      itemsBuilder: _buildMenuItems,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        // 0 in the shell, 1 over the immersive player: colours, the record and
-        // the info inset all travel with the player overlay's fade.
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: inFullPlayer ? 1 : 0),
-          duration: AppMotion.medium,
-          curve: AppMotion.emphasized,
-          builder: (context, immersion, _) {
-            final palette = _CapsulePalette.lerp(
-              shellPalette,
-              _CapsulePalette.player(revealed: revealed),
-              immersion,
-            );
-            final fg = palette.foreground;
-            final muted = palette.muted;
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth.isFinite
-                    ? math.min(
-                        _kCapsuleMaxWidth,
-                        math.max(
-                          0.0,
-                          constraints.maxWidth - _kScrubberOuterMargin * 2,
-                        ),
-                      )
-                    : _kCapsuleMaxWidth;
-                final transportLeft = width / 2 - _kSlot * 2.5;
-                final infoLeft = lerpDouble(
-                  _kInfoLeft,
-                  _kInfoLeftInPlayer,
-                  immersion,
-                )!;
-                final infoWidth = math.max(
-                  0.0,
-                  transportLeft - _kInfoGap - infoLeft,
-                );
-                return SizedBox(
-                  width: width + _kScrubberOuterMargin * 2,
-                  height: _kCapsuleHeight + _kScrubberOuterMargin,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: _kScrubberOuterMargin,
-                        top: _kScrubberOuterMargin,
-                        width: width,
-                        height: _kCapsuleHeight,
-                        child: SizedBox(
-                          key: _capsuleKey,
-                          width: width,
-                          height: _kCapsuleHeight,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(
-                                child: _DesktopCapsuleSurface(
-                                  key: const ValueKey(
-                                    'desktop-floating-player-capsule',
-                                  ),
-                                  palette: palette,
-                                  immersion: immersion,
-                                ),
+    final transition = PlayerTransitionScope.maybeOf(context);
+    final pull = PlayerPullScope.maybeOf(context);
+
+    Widget buildCapsule(double immersion) {
+      final clampedImmersion = immersion.clamp(0.0, 1.0);
+      // Match the capsule chrome to the blooming flowing-light backdrop early
+      // on open and melt it smoothly back to shell colours as the closing card
+      // turns translucent around the pill.
+      final surfaceImmersion = transition != null
+          ? PlayerMotion.interval(clampedImmersion, 0.0, 0.32)
+          : clampedImmersion;
+      final palette = _CapsulePalette.lerp(
+        shellPalette,
+        _CapsulePalette.player(revealed: revealed),
+        surfaceImmersion,
+      );
+      final fg = palette.foreground;
+      final muted = palette.muted;
+      final infoProgress = PlayerMotion.interval(clampedImmersion, 0.0, 0.55);
+      final flying = transition?.flying ?? false;
+      final reflectionOpacity = flying
+          ? 0.0
+          : 1 - PlayerMotion.interval(clampedImmersion, 0.0, 0.14);
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth.isFinite
+              ? math.min(
+                  _kCapsuleMaxWidth,
+                  math.max(
+                    0.0,
+                    constraints.maxWidth - _kScrubberOuterMargin * 2,
+                  ),
+                )
+              : _kCapsuleMaxWidth;
+          final transportLeft = width / 2 - _kSlot * 2.5;
+          final infoLeft = lerpDouble(
+            _kInfoLeft,
+            _kInfoLeftInPlayer,
+            infoProgress,
+          )!;
+          final infoWidth = math.max(
+            0.0,
+            transportLeft - _kInfoGap - infoLeft,
+          );
+          return SizedBox(
+            width: width + _kScrubberOuterMargin * 2,
+            height: _kCapsuleHeight + _kScrubberOuterMargin,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: _kScrubberOuterMargin,
+                  top: _kScrubberOuterMargin,
+                  width: width,
+                  height: _kCapsuleHeight,
+                  child: KeyedSubtree(
+                    key: transition?.surfaceKey,
+                    child: SizedBox(
+                      key: _capsuleKey,
+                      width: width,
+                      height: _kCapsuleHeight,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(
+                            child: _DesktopCapsuleSurface(
+                              key: const ValueKey(
+                                'desktop-floating-player-capsule',
                               ),
-                              // Anything that is not a control toggles the player.
-                              Positioned.fill(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _togglePlayer,
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                              if (immersion < 1)
-                                Positioned(
-                                  left: _kDiscInset,
-                                  top: _kDiscInset,
-                                  child: Opacity(
-                                    opacity: 1 - immersion,
-                                    child: Transform.scale(
-                                      scale: 1 - 0.2 * immersion,
+                              palette: palette,
+                              immersion: surfaceImmersion,
+                            ),
+                          ),
+                          // Anything that is not a control toggles the player.
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _togglePlayer,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (transition != null)
+                                    Positioned(
+                                      left: _kDiscInset,
+                                      top: _kDiscInset,
+                                      width: _kCapsuleCoverSize,
+                                      height: _kCapsuleCoverSize,
+                                      child: KeyedSubtree(
+                                        key: transition.miniCoverKey,
+                                        child: clampedImmersion < 1
+                                            ? DesktopCapsuleDisc(
+                                                key: const ValueKey(
+                                                  'desktop-capsule-concentric-disc',
+                                                ),
+                                                track: track,
+                                                size: _kCapsuleCoverSize,
+                                                faceOpacity: flying
+                                                    ? 0
+                                                    : (1 - clampedImmersion),
+                                                faceScale: flying
+                                                    ? 1
+                                                    : (1 -
+                                                          0.2 *
+                                                              clampedImmersion),
+                                                reflectionOpacity:
+                                                    reflectionOpacity,
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    )
+                                  else if (clampedImmersion < 1)
+                                    Positioned(
+                                      left: _kDiscInset,
+                                      top: _kDiscInset,
                                       child: DesktopCapsuleDisc(
                                         key: const ValueKey(
                                           'desktop-capsule-concentric-disc',
                                         ),
                                         track: track,
                                         size: _kCapsuleCoverSize,
+                                        faceOpacity: 1 - clampedImmersion,
+                                        faceScale: 1 - 0.2 * clampedImmersion,
+                                        reflectionOpacity: reflectionOpacity,
                                       ),
+                                    ),
+                                  Positioned(
+                                    left: infoLeft,
+                                    top: 0,
+                                    bottom: 0,
+                                    width: infoWidth,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          track?.title ?? '正在加载...',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.2,
+                                            color: fg,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        _CapsuleSubtitle(
+                                          inFullPlayer: inFullPlayer,
+                                          artist: track?.artist ?? '',
+                                          dragFraction: _dragFraction,
+                                          color: muted,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ),
-                              Positioned(
-                                left: infoLeft,
-                                top: 0,
-                                bottom: 0,
-                                width: infoWidth,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      track?.title ?? '正在加载...',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        height: 1.2,
-                                        color: fg,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    _CapsuleSubtitle(
-                                      inFullPlayer: inFullPlayer,
-                                      artist: track?.artist ?? '',
-                                      dragFraction: _dragFraction,
-                                      color: muted,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Positioned(
-                                left: transportLeft,
-                                top: 0,
-                                bottom: 0,
-                                width: _kSlot * 5,
-                                child: _CapsuleReveal(
-                                  revealed: revealed,
-                                  child: Row(
-                                    children: [
-                                      slot(
-                                        DesktopCapsuleIconButton(
-                                          tooltip: vm.playbackMode.label,
-                                          icon: desktopPlaybackModeIcon(
-                                            vm.playbackMode,
-                                          ),
-                                          color: fg,
-                                          onPressed: track == null
-                                              ? null
-                                              : controller.cyclePlaybackMode,
-                                        ),
-                                      ),
-                                      slot(
-                                        DesktopCapsuleIconButton(
-                                          tooltip: '上一首 (Ctrl+←)',
-                                          glyph: DesktopTransportGlyph.previous,
-                                          color: fg,
-                                          onPressed: canControl
-                                              ? () => unawaited(
-                                                  controller.playPrevious(),
-                                                )
-                                              : null,
-                                        ),
-                                      ),
-                                      slot(
-                                        DesktopCapsulePlayButton(
-                                          playing: vm.playing,
-                                          loading: vm.loading || vm.buffering,
-                                          ended: vm.ended,
-                                          color: fg,
-                                          onPressed: canControl
-                                              ? () => unawaited(
-                                                  vm.ended
-                                                      ? controller.replay()
-                                                      : controller.toggle(),
-                                                )
-                                              : null,
-                                        ),
-                                      ),
-                                      slot(
-                                        DesktopCapsuleIconButton(
-                                          tooltip: '下一首 (Ctrl+→)',
-                                          glyph: DesktopTransportGlyph.next,
-                                          color: fg,
-                                          onPressed: canControl
-                                              ? () => unawaited(
-                                                  controller.playNext(),
-                                                )
-                                              : null,
-                                        ),
-                                      ),
-                                      slot(
-                                        KeyedSubtree(
-                                          key: _queueKey,
-                                          child: DesktopCapsuleIconButton(
-                                            key: const ValueKey(
-                                              'desktop-capsule-queue',
-                                            ),
-                                            tooltip: '播放队列 (Ctrl+L)',
-                                            icon: Icons
-                                                .format_list_bulleted_rounded,
-                                            color: fg,
-                                            size: 22,
-                                            onPressed: _openQueuePopup,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                right: _kDiscInset,
-                                top: 0,
-                                bottom: 0,
-                                width: _kSlot * 3,
-                                child: _CapsuleReveal(
-                                  revealed: revealed,
-                                  child: Row(
-                                    children: [
-                                      slot(
-                                        KeyedSubtree(
-                                          key: _moreKey,
-                                          child: DesktopCapsuleIconButton(
-                                            key: const ValueKey(
-                                              'desktop-capsule-more',
-                                            ),
-                                            tooltip: '更多操作',
-                                            icon: Icons.more_horiz_rounded,
-                                            color: fg,
-                                            size: 24,
-                                            onPressed: _openMoreMenu,
-                                          ),
-                                        ),
-                                      ),
-                                      slot(
-                                        qualityBadge.isEmpty
-                                            ? const SizedBox.shrink()
-                                            : KeyedSubtree(
-                                                key: _qualityKey,
-                                                child: DesktopCapsuleLabeledButton(
-                                                  key: const ValueKey(
-                                                    'desktop-capsule-quality',
-                                                  ),
-                                                  tooltip: canSwitchQuality
-                                                      ? '音质：$qualityBadge · 点击切换'
-                                                      : '当前音质：$qualityBadge',
-                                                  icon: Icons.graphic_eq_rounded,
-                                                  label: qualityBadge,
-                                                  color: fg,
-                                                  labelColor: muted,
-                                                  enabled: canSwitchQuality,
-                                                  onPressed: canSwitchQuality
-                                                      ? () => _openQualityMenu(
-                                                          track,
-                                                        )
-                                                      : null,
-                                                ),
+                                  Positioned(
+                                    left: transportLeft,
+                                    top: 0,
+                                    bottom: 0,
+                                    width: _kSlot * 5,
+                                    child: _CapsuleReveal(
+                                      revealed: revealed,
+                                      child: Row(
+                                        children: [
+                                          slot(
+                                            DesktopCapsuleIconButton(
+                                              tooltip: vm.playbackMode.label,
+                                              icon: desktopPlaybackModeIcon(
+                                                vm.playbackMode,
                                               ),
-                                      ),
-                                      slot(
-                                        DesktopVolumeButton(
-                                          key: const ValueKey(
-                                            'desktop-capsule-volume',
+                                              color: fg,
+                                              onPressed: track == null
+                                                  ? null
+                                                  : controller
+                                                        .cyclePlaybackMode,
+                                            ),
                                           ),
-                                          foregroundColor: fg,
-                                          labelColor: muted,
-                                          showPercentageBelow: true,
-                                          onOpenChanged: _setPopupOpen,
-                                          avoidRectOf: _capsuleRectIn,
-                                        ),
+                                          slot(
+                                            DesktopCapsuleIconButton(
+                                              tooltip: '上一首 (Ctrl+←)',
+                                              glyph: DesktopTransportGlyph
+                                                  .previous,
+                                              color: fg,
+                                              onPressed: canControl
+                                                  ? () => unawaited(
+                                                      controller.playPrevious(),
+                                                    )
+                                                  : null,
+                                            ),
+                                          ),
+                                          slot(
+                                            DesktopCapsulePlayButton(
+                                              playing: vm.playing,
+                                              loading:
+                                                  vm.loading || vm.buffering,
+                                              ended: vm.ended,
+                                              color: fg,
+                                              onPressed: canControl
+                                                  ? () => unawaited(
+                                                      vm.ended
+                                                          ? controller.replay()
+                                                          : controller.toggle(),
+                                                    )
+                                                  : null,
+                                            ),
+                                          ),
+                                          slot(
+                                            DesktopCapsuleIconButton(
+                                              tooltip: '下一首 (Ctrl+→)',
+                                              glyph: DesktopTransportGlyph.next,
+                                              color: fg,
+                                              onPressed: canControl
+                                                  ? () => unawaited(
+                                                      controller.playNext(),
+                                                    )
+                                                  : null,
+                                            ),
+                                          ),
+                                          slot(
+                                            KeyedSubtree(
+                                              key: _queueKey,
+                                              child: DesktopCapsuleIconButton(
+                                                key: const ValueKey(
+                                                  'desktop-capsule-queue',
+                                                ),
+                                                tooltip: '播放队列 (Ctrl+L)',
+                                                icon: Icons
+                                                    .format_list_bulleted_rounded,
+                                                color: fg,
+                                                size: 22,
+                                                onPressed: _openQueuePopup,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              ),
-                                    ],
+                                  Positioned(
+                                    right: _kDiscInset,
+                                    top: 0,
+                                    bottom: 0,
+                                    width: _kSlot * 3,
+                                    child: _CapsuleReveal(
+                                      revealed: revealed,
+                                      child: Row(
+                                        children: [
+                                          slot(
+                                            KeyedSubtree(
+                                              key: _moreKey,
+                                              child: DesktopCapsuleIconButton(
+                                                key: const ValueKey(
+                                                  'desktop-capsule-more',
+                                                ),
+                                                tooltip: '更多操作',
+                                                icon: Icons.more_horiz_rounded,
+                                                color: fg,
+                                                size: 24,
+                                                onPressed: _openMoreMenu,
+                                              ),
+                                            ),
+                                          ),
+                                          slot(
+                                            qualityBadge.isEmpty
+                                                ? const SizedBox.shrink()
+                                                : KeyedSubtree(
+                                                    key: _qualityKey,
+                                                    child:
+                                                        DesktopCapsuleLabeledButton(
+                                                          key: const ValueKey(
+                                                            'desktop-capsule-quality',
+                                                          ),
+                                                          tooltip:
+                                                              canSwitchQuality
+                                                              ? '音质：$qualityBadge · 点击切换'
+                                                              : '当前音质：$qualityBadge',
+                                                          icon: Icons
+                                                              .graphic_eq_rounded,
+                                                          label: qualityBadge,
+                                                          color: fg,
+                                                          labelColor: muted,
+                                                          enabled:
+                                                              canSwitchQuality,
+                                                          onPressed:
+                                                              canSwitchQuality
+                                                              ? () =>
+                                                                    _openQualityMenu(
+                                                                      track,
+                                                                    )
+                                                              : null,
+                                                        ),
+                                                  ),
+                                          ),
+                                          slot(
+                                            DesktopVolumeButton(
+                                              key: const ValueKey(
+                                                'desktop-capsule-volume',
+                                              ),
+                                              foregroundColor: fg,
+                                              labelColor: muted,
+                                              showPercentageBelow: true,
+                                              onOpenChanged: _setPopupOpen,
+                                              avoidRectOf: _capsuleRectIn,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      // Progress follows the capsule's upper outline from the
-                      // left arc centre to the right arc centre, including
-                      // outer hit slop on the curved ends and top edge.
-                      Positioned.fill(
-                        child: DesktopCapsuleArcScrubber(
-                          darkChrome: darkChrome,
-                          capsuleHovered: revealed,
-                          dragFraction: _dragFraction,
-                          outerHitMargin: _kScrubberOuterMargin,
-                          onDragChanged: (v) =>
-                              setState(() => _dragFraction = v),
-                          onSeek: _seekToFraction,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                );
-              },
-            );
-          },
+                ),
+                // Progress follows the capsule's upper outline from the
+                // left arc centre to the right arc centre, including
+                // outer hit slop on the curved ends and top edge.
+                Positioned.fill(
+                  child: DesktopCapsuleArcScrubber(
+                    darkChrome:
+                        (transition != null
+                            ? surfaceImmersion > 0.45
+                            : inFullPlayer) ||
+                        scheme.brightness == Brightness.dark,
+                    capsuleHovered: revealed,
+                    dragFraction: _dragFraction,
+                    outerHitMargin: _kScrubberOuterMargin,
+                    onDragChanged: (v) => setState(() => _dragFraction = v),
+                    onSeek: _seekToFraction,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    return prism.ContextMenuArea(
+      key: const ValueKey('desktop-floating-capsule-context-menu'),
+      useRootNavigator: true,
+      onMenuOpened: () => _setPopupOpen(true),
+      onMenuClosed: () => _setPopupOpen(false),
+      itemsBuilder: _buildMenuItems,
+      child: Listener(
+        onPointerDown: pull == null ? null : (_) => pull.onWarm(),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          // 0 in the shell, 1 over the immersive player: inside DesktopAppShell
+          // this locks directly onto the shared spring progress; standalone
+          // callers fall back to a local TweenAnimationBuilder.
+          child: transition != null
+              ? AnimatedBuilder(
+                  animation: transition,
+                  builder: (context, _) =>
+                      buildCapsule(transition.progress.value),
+                )
+              : TweenAnimationBuilder<double>(
+                  tween: Tween(end: inFullPlayer ? 1 : 0),
+                  duration: AppMotion.medium,
+                  curve: AppMotion.emphasized,
+                  builder: (context, immersion, _) => buildCapsule(immersion),
+                ),
         ),
       ),
     );
