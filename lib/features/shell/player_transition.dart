@@ -164,13 +164,22 @@ class PlayerSpringSimulation extends Simulation {
 /// Measurements belong to the shell. Keys sit outside track switchers, so
 /// outgoing artwork cannot register a second copy of an endpoint.
 class PlayerTransition extends ChangeNotifier {
-  PlayerTransition({required this.progress, required this.rotation}) {
+  PlayerTransition({
+    required this.progress,
+    required this.rotation,
+    this.translateMiniCoverWithProgress = true,
+  }) {
     progress.addListener(notifyListeners);
     screenCorners.addListener(notifyListeners);
   }
 
   final Animation<double> progress;
   final Animation<double> rotation;
+
+  /// True on mobile, where the mini capsule translates upward by `progress *
+  /// travel` during a pull so source capture must add that offset back. False
+  /// on desktop, where the unified bottom capsule stays anchored in place.
+  final bool translateMiniCoverWithProgress;
   final screenCorners = ScreenCorners();
   final rootKey = GlobalKey(debugLabel: 'player-transition-root');
   final surfaceKey = GlobalKey(debugLabel: 'player-capsule-anchor');
@@ -223,7 +232,9 @@ class PlayerTransition extends ChangeNotifier {
     if (root is! RenderBox || !root.hasSize) return;
     if (viewport.isEmpty) viewport = root.size;
     if (progress.value == 0 || refreshSource) {
-      final paintedTranslation = progress.value * travel;
+      final paintedTranslation = translateMiniCoverWithProgress
+          ? progress.value * travel
+          : 0.0;
       collapsedSurface = _rect(surfaceKey, root);
       miniCover = _rect(miniCoverKey, root)?.translate(0, paintedTranslation);
       if (collapsedSurface != null &&
