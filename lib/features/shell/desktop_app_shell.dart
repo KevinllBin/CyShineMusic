@@ -28,12 +28,20 @@ import 'shell_bottom_area.dart';
 import 'shell_navigation.dart';
 import 'shell_route_utils.dart';
 import 'widgets/desktop_floating_player_capsule.dart';
+import 'widgets/desktop_bottom_player_bar.dart';
 import 'widgets/desktop_player_transition_layer.dart';
 import 'widgets/desktop_sidebar.dart';
 import 'widgets/desktop_title_bar.dart';
+import 'widgets/desktop_window_visibility.dart';
+import 'widgets/periodic_turns_animation.dart';
 
 const _desktopTitleBarHeight = 36.0;
 const _taskbarProgressSteps = 400;
+const _kCapsuleDiscInterval = Duration(
+  milliseconds: 50,
+); // 20 FPS for 48dp disc
+const _kStageDiscInterval = Duration(milliseconds: 25); // 40 FPS for stage disc
+const _kFlightDiscInterval = Duration(milliseconds: 16); // 60 FPS during flight
 
 /// Minimalist FlClash-inspired Prism UI desktop shell for Windows / macOS /
 /// Linux.
@@ -43,8 +51,8 @@ const _taskbarProgressSteps = 400;
 /// strip, elastic selection indicator, animated vector glyphs, and
 /// compact-window overlay mode) paired side-by-side with a full-height
 /// `SurfaceLevel.page` content canvas whose seamless top bar hosts the Windows
-/// 11 caption glyphs, a centered floating bottom player capsule, and an
-/// immersive flowing light player overlay.
+/// 11 caption glyphs, a selectable bottom player bar, and an immersive flowing
+/// light player overlay.
 class DesktopAppShell extends ConsumerStatefulWidget {
   const DesktopAppShell({
     super.key,
@@ -64,10 +72,13 @@ class DesktopAppShell extends ConsumerStatefulWidget {
 }
 
 class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   bool? _sidebarUserExpanded;
   bool _canExpandSidebar = true;
   bool _playerLayerMounted = false;
+  bool _windowVisible = DesktopWindowService.isWindowVisibleSync;
+  bool _appLifecycleVisible = true;
+  bool _disableAnimations = false;
   bool _refreshingLibrary = false;
   bool _importingLx = false;
   String? _lxImportProgress;
@@ -82,26 +93,46 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   String? _lastWindowTitle;
   (bool, bool, bool, bool, int, int)? _lastTaskbarSignature;
   String _playerReturnLocation = '/songs';
-  final _desktopCapsuleKey = GlobalKey<DesktopFloatingPlayerCapsuleState>();
+  final _playerBarKey = GlobalKey<DesktopFloatingPlayerCapsuleState>();
   final _sidebarKey = GlobalKey<prism.NavigationSidebarState>();
 
   late final AnimationController _playerReveal;
   late final AnimationController _lyricsReveal;
-  late final AnimationController _coverRotation;
+  late final PeriodicTurnsAnimation _coverRotation;
   late final PlayerTransition _transition;
   late final PlayerPullGestures _pullGestures;
   bool _lyricsRevealPending = false;
   int _revealGeneration = 0;
   double? _settleTarget;
 
+  bool get _uiActive => _windowVisible && _appLifecycleVisible;
+
+  static bool _isLifecycleVisible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _appLifecycleVisible = _isLifecycleVisible(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    _windowVisible = DesktopWindowService.isWindowVisibleSync;
+    DesktopWindowService.windowVisibleListenable.addListener(
+      _handleWindowVisibilityChanged,
+    );
     unawaited(DesktopWindowService.enableFrameless());
+    unawaited(DesktopWindowService.isWindowVisible());
     DesktopWindowService.addTrayActionListener(_handleTrayAction);
     DesktopWindowService.addTaskbarActionListener(_handleTrayAction);
     final startsOnPlayer = widget.location == '/player';
-    _playerLayerMounted = startsOnPlayer;
+    // Keep the full player stage laid out from the first desktop frame. The
+    // startup gate keeps it offscreen while its artwork, lyrics and transition
+    // endpoints settle, so opening the capsule never mounts that tree on the
+    // click frame.
+    _playerLayerMounted = true;
     _playerReturnLocation = normalizedPlayerReturnLocation(
       startsOnPlayer ? widget.playerReturnLocation : widget.routeLocation,
       '/songs',
@@ -117,13 +148,12 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       duration: const Duration(milliseconds: 360),
       reverseDuration: const Duration(milliseconds: 120),
     );
-    _coverRotation = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 24),
+    _coverRotation = PeriodicTurnsAnimation(
+      period: const Duration(seconds: 24),
     );
     _transition = PlayerTransition(
       progress: _playerReveal,
-      rotation: _coverRotation,
+      rotation: _coverRotation.animation,
       translateMiniCoverWithProgress: false,
     );
     _syncCoverRotation();
@@ -132,10 +162,40 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       onStart: ({bool fromPlayer = false}) {},
       onUpdate: (_) {},
       onEnd: (_) {},
-      onCancel: () {},
+      onCancel: _cancelPlayerWarmup,
       onOpen: _openPlayer,
       onClose: _dismissPlayer,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (_disableAnimations != disableAnimations) {
+      _disableAnimations = disableAnimations;
+      _syncCoverRotation();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = _isLifecycleVisible(state);
+    if (_appLifecycleVisible == visible) return;
+    setState(() => _appLifecycleVisible = visible);
+    _syncCoverRotation();
+  }
+
+  void _handleWindowVisibilityChanged() {
+    final visible = DesktopWindowService.isWindowVisibleSync;
+    if (_windowVisible == visible) return;
+    if (!mounted) return;
+    setState(() => _windowVisible = visible);
+    _syncCoverRotation();
+    if (visible) {
+      _lastTaskbarSignature = null;
+      _syncTaskbarPlayback(ref.read(playerControllerProvider));
+    }
   }
 
   @override
@@ -165,6 +225,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    DesktopWindowService.windowVisibleListenable.removeListener(
+      _handleWindowVisibilityChanged,
+    );
     DesktopWindowService.removeTrayActionListener(_handleTrayAction);
     DesktopWindowService.removeTaskbarActionListener(_handleTrayAction);
     _playerReveal.removeListener(_handlePlayerRevealChanged);
@@ -189,10 +253,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     setState(() => _refreshingLibrary = true);
     try {
       final cache = ref.read(localSongScanCacheProvider);
-      await cache.refresh(
-        directories: directories,
-        forceReloadMetadata: true,
-      );
+      await cache.refresh(directories: directories, forceReloadMetadata: true);
       if (!mounted) return;
       final snapshot = cache.snapshot;
       final scanError = snapshot?.error?.trim();
@@ -204,11 +265,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
           type: count == 0 ? AppToastType.error : AppToastType.warning,
         );
       } else {
-        showAppToast(
-          context,
-          '音乐库已刷新（共 $count 首）',
-          type: AppToastType.success,
-        );
+        showAppToast(context, '音乐库已刷新（共 $count 首）', type: AppToastType.success);
       }
     } catch (e) {
       if (mounted) {
@@ -223,24 +280,35 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
 
   void _syncCoverRotation() {
     final rotate =
+        _uiActive &&
+        !_disableAnimations &&
         ref.read(playerControllerProvider).playing &&
         !ref.read(settingsProvider).squareAlbumCoverEnabled;
-    if (rotate) {
-      if (!_coverRotation.isAnimating) _coverRotation.repeat();
+    final reveal = _playerReveal.value;
+    final Duration interval;
+    if (reveal > 0 && reveal < 1) {
+      interval = _kFlightDiscInterval;
+    } else if (reveal >= 1) {
+      interval = _kStageDiscInterval;
     } else {
-      _coverRotation.stop(canceled: false);
+      interval = _kCapsuleDiscInterval;
     }
+    _coverRotation.sync(active: rotate, interval: interval);
   }
 
   void _warmPlayerLayer() {
-    if (_settleTarget == 0) return;
-    _transition.capture(refreshSource: true);
-    if (!_playerLayerMounted) {
-      setState(() => _playerLayerMounted = true);
+    if (_playerLayerMounted || !_uiActive || _settleTarget != null) return;
+    // Only the capsule's open target requests this. Its press gives the
+    // hidden, ticker-disabled stage a head start before the click completes.
+    setState(() => _playerLayerMounted = true);
+  }
+
+  void _cancelPlayerWarmup() {
+    if (_playerLayerMounted &&
+        _settleTarget == null &&
+        _playerReveal.isDismissed) {
+      setState(() => _playerLayerMounted = false);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _transition.capture(refreshSource: true);
-    });
   }
 
   void _openPlayer() {
@@ -252,6 +320,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   }
 
   void _handlePlayerRevealChanged() {
+    _syncCoverRotation();
     if (!_lyricsRevealPending || _settleTarget != 1) return;
     if (_playerReveal.value >= 0.96) {
       _launchLyricsReveal();
@@ -285,13 +354,17 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         _settleTarget = 1;
       });
     }
-    // Lay out the real stage destination before the first visible shared-disc
-    // frame so the vinyl lifts off directly toward its measured landing spot.
-    if (needsMount || _transition.fullCover == null) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || generation != _revealGeneration) return;
+    // For a click shorter than a frame, measure after the spring's initial
+    // zero-progress layout. The first moving frame will have both endpoints.
+    if (needsMount || _transition.fullCoverKey.currentContext == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && generation == _revealGeneration) {
+          _transition.capture(refreshSource: true);
+        }
+      });
+    } else {
+      _transition.capture(refreshSource: true);
     }
-    _transition.capture(refreshSource: true);
     if (widget.location != '/player') {
       _playerReturnLocation = widget.routeLocation;
       unawaited(context.push<void>('/player', extra: _playerReturnLocation));
@@ -359,7 +432,11 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         _playerReveal.value != 0) {
       return;
     }
-    setState(() => _settleTarget = null);
+    setState(() {
+      _playerLayerMounted = false;
+      _settleTarget = null;
+    });
+    _syncCoverRotation();
   }
 
   TickerFuture _animateRevealTo(double target, {double velocity = 0}) {
@@ -730,7 +807,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   }
 
   void _syncTaskbarPlayback(PlayerState playerState) {
-    if (!DesktopWindowService.isSupported) return;
+    if (!DesktopWindowService.isSupported || !_windowVisible) return;
     final selected = _selectTaskbarPlayback(playerState);
     final signature = (
       selected.hasTrack,
@@ -820,6 +897,17 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final showPlayerBar = ref.watch(
       playerControllerProvider.select((s) => s.hasTrack || s.loading),
     );
+    final useDesktopBottomPlayerBar = ref.watch(
+      settingsProvider.select(
+        (settings) => settings.navigationMode == AppNavigationMode.native,
+      ),
+    );
+    final barInset = useDesktopBottomPlayerBar ? 0.0 : 24.0;
+    final bottomExtent = !showPlayerBar
+        ? 20.0
+        : useDesktopBottomPlayerBar
+        ? kDesktopBottomPlayerBarHeight
+        : 104.0;
     final sidebarBlur = ref.watch(
       settingsProvider.select((s) => s.desktopSidebarBlur),
     );
@@ -913,91 +1001,98 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
           }
         },
         const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
-          _desktopCapsuleKey.currentState?.toggleQueuePopup();
+          _playerBarKey.currentState?.toggleQueuePopup();
         },
       },
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: _handleKeyEvent,
-        child: PlayerTransitionScope(
-          transition: _transition,
-          child: PlayerPullScope(
-            gestures: _pullGestures,
-            child: ShellBottomArea(
-              navigationMode: AppNavigationMode.floatingCapsule,
-              extent: showPlayerBar ? 104 : 20,
-              floatingExtent: showPlayerBar ? 104 : 20,
-              child: Scaffold(
-                backgroundColor: effectiveBackdropOpacity != null
-                    ? Colors.transparent
-                    : pageBg,
-                body: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final canExpand =
-                        constraints.maxWidth >= kDesktopSidebarExpandBreakpoint;
-                    _canExpandSidebar = canExpand;
-                    final sidebarExpanded =
-                        canExpand && (_sidebarUserExpanded ?? true);
-                    return Stack(
-                      key: _transition.rootKey,
-                      fit: StackFit.expand,
-                      children: [
-                        Row(
+      child: DesktopWindowVisibility(
+        visible: _uiActive,
+        child: TickerMode(
+          enabled: _uiActive,
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: _handleKeyEvent,
+            child: PlayerTransitionScope(
+              transition: _transition,
+              child: PlayerPullScope(
+                gestures: _pullGestures,
+                child: ShellBottomArea(
+                  navigationMode: useDesktopBottomPlayerBar
+                      ? AppNavigationMode.native
+                      : AppNavigationMode.floatingCapsule,
+                  extent: bottomExtent,
+                  floatingExtent: bottomExtent,
+                  child: Scaffold(
+                    backgroundColor: effectiveBackdropOpacity != null
+                        ? Colors.transparent
+                        : pageBg,
+                    body: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final canExpand =
+                            constraints.maxWidth >=
+                            kDesktopSidebarExpandBreakpoint;
+                        _canExpandSidebar = canExpand;
+                        final sidebarExpanded =
+                            canExpand && (_sidebarUserExpanded ?? true);
+                        final workspace = Row(
                           key: const ValueKey('desktop-shell-workspace'),
                           children: [
-                          DesktopSidebar(
-                            sidebarKey: _sidebarKey,
-                            topHeaderHeight: _desktopTitleBarHeight,
-                            topHeaderLeading: IgnorePointer(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(5),
-                                child: Image.asset(
-                                  'logo.png',
-                                  width: 20,
-                                  height: 20,
+                            DesktopSidebar(
+                              sidebarKey: _sidebarKey,
+                              topHeaderHeight: _desktopTitleBarHeight,
+                              topHeaderLeading: IgnorePointer(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(5),
+                                  child: Image.asset(
+                                    'logo.png',
+                                    width: 20,
+                                    height: 20,
+                                  ),
                                 ),
                               ),
+                              expanded: sidebarExpanded,
+                              location: widget.location,
+                              playlists: playlists,
+                              backdropOpacity: effectiveBackdropOpacity,
+                              bottomPadding: !showPlayerBar
+                                  ? 0
+                                  : useDesktopBottomPlayerBar
+                                  ? kDesktopBottomPlayerBarHeight
+                                  : 96,
+                              onToggle: canExpand
+                                  ? () => setState(
+                                      () => _sidebarUserExpanded =
+                                          !sidebarExpanded,
+                                    )
+                                  : null,
+                              onNavigate: _navigateTo,
+                              onCreatePlaylist: () =>
+                                  unawaited(_createPlaylist()),
+                              onImportOnlinePlaylist: () =>
+                                  _navigateTo('/playlists/import'),
+                              onImportLxPlaylist: _importingLx
+                                  ? null
+                                  : () => unawaited(_importLxPlaylist()),
+                              lxImportLabel: _importingLx
+                                  ? _lxImportProgress ?? '正在导入'
+                                  : '洛雪导入',
+                              onUpdatePlaylist: (playlist) =>
+                                  unawaited(_updatePlaylist(playlist)),
+                              updatingPlaylistIds: _updatingPlaylistIds,
+                              onRenamePlaylist: (playlist) =>
+                                  unawaited(_renamePlaylist(playlist)),
+                              onDeletePlaylist: (playlist) =>
+                                  unawaited(_deletePlaylist(playlist)),
+                              onReorderPlaylists: (oldIndex, newIndex) =>
+                                  unawaited(
+                                    ref
+                                        .read(localPlaylistsProvider.notifier)
+                                        .reorder(oldIndex, newIndex),
+                                  ),
                             ),
-                            expanded: sidebarExpanded,
-                            location: widget.location,
-                            playlists: playlists,
-                            backdropOpacity: effectiveBackdropOpacity,
-                            bottomPadding: showPlayerBar ? 96 : 0,
-                            onToggle: canExpand
-                                ? () => setState(
-                                    () => _sidebarUserExpanded =
-                                        !sidebarExpanded,
-                                  )
-                                : null,
-                            onNavigate: _navigateTo,
-                            onCreatePlaylist: () =>
-                                unawaited(_createPlaylist()),
-                            onImportOnlinePlaylist: () =>
-                                _navigateTo('/playlists/import'),
-                            onImportLxPlaylist: _importingLx
-                                ? null
-                                : () => unawaited(_importLxPlaylist()),
-                            lxImportLabel: _importingLx
-                                ? _lxImportProgress ?? '正在导入'
-                                : '洛雪导入',
-                            onUpdatePlaylist: (playlist) =>
-                                unawaited(_updatePlaylist(playlist)),
-                            updatingPlaylistIds: _updatingPlaylistIds,
-                            onRenamePlaylist: (playlist) =>
-                                unawaited(_renamePlaylist(playlist)),
-                            onDeletePlaylist: (playlist) =>
-                                unawaited(_deletePlaylist(playlist)),
-                            onReorderPlaylists: (oldIndex, newIndex) =>
-                                unawaited(
-                                  ref
-                                      .read(localPlaylistsProvider.notifier)
-                                      .reorder(oldIndex, newIndex),
-                                ),
-                          ),
-                          Expanded(
-                            child: ColoredBox(
-                              key: const ValueKey('desktop-content-surface'),
-                              color: contentSurfaceBg,
+                            Expanded(
+                              child: ColoredBox(
+                                key: const ValueKey('desktop-content-surface'),
+                                color: contentSurfaceBg,
                                 child: immersiveDetailTopBar
                                     ? Stack(
                                         fit: StackFit.expand,
@@ -1046,9 +1141,12 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                                             height: 12,
                                                             child: CircularProgressIndicator(
                                                               strokeWidth: 1.3,
-                                                              color: Theme.of(
-                                                                context,
-                                                              ).colorScheme.onSurface,
+                                                              color:
+                                                                  Theme.of(
+                                                                        context,
+                                                                      )
+                                                                      .colorScheme
+                                                                      .onSurface,
                                                             ),
                                                           )
                                                         : const DesktopTitleBarIcon(
@@ -1073,43 +1171,73 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                               ),
                             ),
                           ],
-                        ),
-                        DesktopShellDepthScrim(
-                          progress: _playerReveal,
-                          dark: prismScheme.brightness == Brightness.dark,
-                        ),
-                        DesktopPlayerSurfaceOverlay(
-                          mounted: _playerLayerMounted,
-                          transition: _transition,
-                          lyricsProgress: _lyricsReveal,
-                          isPlayer: isPlayer,
-                          settlingClosed: _settleTarget == 0,
-                          returnLocation: _playerReturnLocation,
-                          titleBarHeight: _desktopTitleBarHeight,
-                          capsuleFillColor: capsuleFillColor,
-                          onDismissRequested: _dismissPlayer,
-                        ),
-                        // Single unified floating bottom player capsule shared
-                        // by both the main shell and the immersive full player.
-                        if (showPlayerBar)
-                          Positioned(
-                            key: const ValueKey('desktop-shell-capsule'),
-                            left: 24,
-                            right: 24,
-                            bottom: 24,
-                            child: Center(
-                              child: DesktopFloatingPlayerCapsule(
-                                key: _desktopCapsuleKey,
-                                inFullPlayer: isPlayer,
-                                onOpenPlayer: _openPlayer,
-                                onDismissPlayer: _dismissPlayer,
-                              ),
+                        );
+                        return Stack(
+                          key: _transition.rootKey,
+                          fit: StackFit.expand,
+                          children: [
+                            AnimatedBuilder(
+                              animation: _playerReveal,
+                              child: workspace,
+                              builder: (context, child) {
+                                final covered = _playerReveal.value >= 1.0;
+                                return TickerMode(
+                                  enabled: _uiActive && !covered,
+                                  child: IgnorePointer(
+                                    ignoring: covered,
+                                    child: Opacity(
+                                      opacity: covered ? 0.0 : 1.0,
+                                      child: child,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
-                        DesktopPlayerSharedDiscLayer(transition: _transition),
-                      ],
-                    );
-                  },
+                            DesktopShellDepthScrim(
+                              progress: _playerReveal,
+                              dark: prismScheme.brightness == Brightness.dark,
+                            ),
+                            DesktopPlayerSurfaceOverlay(
+                              mounted: _playerLayerMounted,
+                              transition: _transition,
+                              lyricsProgress: _lyricsReveal,
+                              isPlayer: isPlayer,
+                              settlingClosed: _settleTarget == 0,
+                              returnLocation: _playerReturnLocation,
+                              titleBarHeight: _desktopTitleBarHeight,
+                              capsuleFillColor: capsuleFillColor,
+                              onDismissRequested: _dismissPlayer,
+                            ),
+                            if (showPlayerBar)
+                              Positioned(
+                                key: ValueKey(
+                                  useDesktopBottomPlayerBar
+                                      ? 'desktop-shell-bottom-player-bar'
+                                      : 'desktop-shell-capsule',
+                                ),
+                                left: barInset,
+                                right: barInset,
+                                bottom: barInset,
+                                child: Center(
+                                  child: RepaintBoundary(
+                                    child: DesktopFloatingPlayerCapsule(
+                                      key: _playerBarKey,
+                                      docked: useDesktopBottomPlayerBar,
+                                      inFullPlayer: isPlayer,
+                                      onOpenPlayer: _openPlayer,
+                                      onDismissPlayer: _dismissPlayer,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            DesktopPlayerSharedDiscLayer(
+                              transition: _transition,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),

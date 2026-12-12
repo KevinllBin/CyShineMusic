@@ -8,6 +8,7 @@ import '../../../core/storage/settings_store.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../player/player_controller.dart';
 import '../../player/player_page.dart';
+import '../../player/widgets/desktop_disc_rhythm_waves.dart';
 import '../../player/widgets/spinning_cover_art.dart';
 import '../player_transition.dart';
 import 'desktop_title_bar.dart';
@@ -42,7 +43,11 @@ abstract final class DesktopPlayerMotion {
     final p = progress.clamp(0.0, 1.0);
     final end = Offset.zero & viewport;
     final rect = Rect.lerp(start, end, p)!;
-    if (p >= 1 || start.isEmpty || viewport.isEmpty) {
+    // A docked player fills the bottom edge and has square corners.
+    if (p >= 1 ||
+        start.isEmpty ||
+        viewport.isEmpty ||
+        start.width >= viewport.width - 0.5) {
       return RRect.fromRectAndRadius(rect, Radius.zero);
     }
     final startRadius = start.shortestSide / 2;
@@ -227,37 +232,40 @@ class DesktopPlayerSurfaceOverlay extends StatelessWidget {
           final rimOpacity = p > 0 && p < 1
               ? (1 - PlayerMotion.interval(p, 0.74, 0.96)) * surfaceOpacity
               : 0.0;
-          return IgnorePointer(
-            ignoring: !interactive,
-            child: ExcludeSemantics(
-              excluding: !interactive,
-              child: TickerMode(
-                enabled: visible,
-                child: Opacity(
-                  opacity: surfaceOpacity,
-                  child: CustomPaint(
-                    painter: rimOpacity > 0
-                        ? _DesktopSurfaceShadowPainter(
-                            surface: surface,
-                            opacity: rimOpacity,
-                          )
-                        : null,
-                    foregroundPainter: rimOpacity > 0
-                        ? _DesktopSurfaceRimPainter(
-                            surface: surface,
-                            opacity: rimOpacity,
-                          )
-                        : null,
-                    child: ClipPath(
-                      key: const ValueKey('desktop-player-surface-clip'),
-                      clipBehavior: p >= 1 ? Clip.none : Clip.antiAlias,
-                      clipper: PlayerSurfaceClipper(surface, null, 0),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ColoredBox(color: capsuleFillColor),
-                          child!,
-                        ],
+          return Offstage(
+            offstage: !visible,
+            child: IgnorePointer(
+              ignoring: !interactive,
+              child: ExcludeSemantics(
+                excluding: !interactive,
+                child: TickerMode(
+                  enabled: visible,
+                  child: Opacity(
+                    opacity: surfaceOpacity,
+                    child: CustomPaint(
+                      painter: rimOpacity > 0
+                          ? _DesktopSurfaceShadowPainter(
+                              surface: surface,
+                              opacity: rimOpacity,
+                            )
+                          : null,
+                      foregroundPainter: rimOpacity > 0
+                          ? _DesktopSurfaceRimPainter(
+                              surface: surface,
+                              opacity: rimOpacity,
+                            )
+                          : null,
+                      child: ClipPath(
+                        key: const ValueKey('desktop-player-surface-clip'),
+                        clipBehavior: p >= 1 ? Clip.none : Clip.antiAlias,
+                        clipper: PlayerSurfaceClipper(surface, null, 0),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(color: capsuleFillColor),
+                            child!,
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -400,25 +408,30 @@ class DesktopPlayerSharedDiscLayer extends ConsumerWidget {
               shape: BoxShape.circle,
               gradient: const RadialGradient(
                 colors: [
-                  Color(0xFF0A0A0C),
-                  Color(0xFF141418),
-                  Color(0xFF09090B),
-                  Color(0xFF050507),
+                  Color(0xFF141416),
+                  Color(0xFF101012),
+                  Color(0xFF070709),
+                  Color(0xFF040406),
                 ],
-                stops: [0.62, 0.76, 0.90, 1.0],
+                stops: [0.64, 0.78, 0.90, 1.0],
               ),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.05),
+                color: Colors.white.withValues(alpha: 0.06),
                 width: 1.0,
               ),
             ),
-            child: Center(
-              child: FractionallySizedBox(
-                widthFactor: _kVinylLabelFactor,
-                heightFactor: _kVinylLabelFactor,
-                child: RotationTransition(
-                  turns: transition.rotation,
-                  child: ClipOval(child: artwork),
+            child: CustomPaint(
+              painter: const DesktopVinylGroovesPainter(
+                innerRatio: _kVinylLabelFactor,
+              ),
+              child: Center(
+                child: FractionallySizedBox(
+                  widthFactor: _kVinylLabelFactor,
+                  heightFactor: _kVinylLabelFactor,
+                  child: RotationTransition(
+                    turns: transition.rotation,
+                    child: ClipOval(child: artwork),
+                  ),
                 ),
               ),
             ),
@@ -467,7 +480,8 @@ class DesktopPlayerSharedDiscLayer extends ConsumerWidget {
                     child: Offstage(
                       offstage: !visible,
                       child: TickerMode(
-                        enabled: true,
+                        enabled:
+                            visible && TickerMode.valuesOf(context).enabled,
                         child: Transform.translate(
                           offset: visible
                               ? flight!.topLeft - artworkRect.topLeft

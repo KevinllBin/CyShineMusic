@@ -10,6 +10,29 @@ class PressSparkles extends ChangeNotifier {
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
 
+  /// Compiles the optional press sparkle shader during application startup.
+  /// Desktop surfaces do not use it, but warming it here keeps the first
+  /// Android card press off the interaction frame as well.
+  static Future<void> prewarm() async {
+    if (_program != null) return;
+    final loading = _loading;
+    if (loading != null) {
+      await loading;
+      return;
+    }
+    final future = _loading = ui.FragmentProgram.fromAsset(_shaderAsset).then(
+      (program) => _program = program,
+      onError: (Object error, StackTrace stack) => FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'prism_ui',
+        ),
+      ),
+    );
+    await future;
+  }
+
   final _random = math.Random();
   final _sparkles = <_Sparkle>[];
 

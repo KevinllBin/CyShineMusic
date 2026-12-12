@@ -4,8 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
+import '../../core/services/desktop_window_service.dart';
 import '../../core/ui/artwork_colors.dart';
 import 'flowing_light_pipeline.dart';
 import 'flowing_light_spec.dart';
@@ -39,12 +39,15 @@ class FlowingLightBackground extends StatefulWidget {
 }
 
 class _FlowingLightBackgroundState extends State<FlowingLightBackground>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   /// Drives painting without rebuilding: a new frame lands ~24 times a second
   /// and only the painter needs to hear about it.
   final ValueNotifier<_Frames> _frames = ValueNotifier(const _Frames());
 
-  late final Ticker _ticker = createTicker(_onTick);
+  /// Drives composition at the exact 24 FPS target cadence rather than waking
+  /// Flutter's per-VSync ticker at 120–240 Hz on high-refresh desktop monitors.
+  Timer? _frameTimer;
+  final Stopwatch _frameStopwatch = Stopwatch();
   late final AnimationController _fade = AnimationController(
     vsync: this,
     duration: kFlowingLightArtworkFade,
@@ -65,15 +68,33 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
 
   FlowingLightSpec? _spec;
   Duration _clock = Duration.zero;
-  Duration? _lastTick;
-  Duration? _lastCompose;
+  int _lastTickMicros = 0;
   int _artworkGeneration = 0;
   bool _needsCompose = false;
   bool _reduceMotion = false;
+  bool _windowVisible = DesktopWindowService.isWindowVisibleSync;
+  bool _appLifecycleVisible = true;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+  bool _tickerModeEnabled = true;
+
+  static bool _isLifecycleVisible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  bool get _surfaceVisible => _windowVisible && _appLifecycleVisible;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _appLifecycleVisible = _isLifecycleVisible(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    _windowVisible = DesktopWindowService.isWindowVisibleSync;
+    DesktopWindowService.windowVisibleListenable.addListener(
+      _handleWindowVisibilityChanged,
+    );
     _fade.addStatusListener(_onFadeStatus);
     widget.revealProgress?.addListener(_onRevealChanged);
   }
@@ -82,7 +103,44 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final nextTickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(_tickerModeNotifier, nextTickerMode)) {
+      _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
+      _tickerModeNotifier = nextTickerMode;
+      nextTickerMode.addListener(_handleTickerModeChanged);
+    }
+    _tickerModeEnabled = nextTickerMode.value.enabled;
     _subscribeToArtwork();
+    _syncTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = _isLifecycleVisible(state);
+    if (_appLifecycleVisible == visible) return;
+    _appLifecycleVisible = visible;
+    _onVisibilityStateChanged();
+  }
+
+  void _handleWindowVisibilityChanged() {
+    final visible = DesktopWindowService.isWindowVisibleSync;
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    _onVisibilityStateChanged();
+  }
+
+  void _handleTickerModeChanged() {
+    final enabled = _tickerModeNotifier?.value.enabled ?? true;
+    if (_tickerModeEnabled == enabled) return;
+    _tickerModeEnabled = enabled;
+    _onVisibilityStateChanged();
+  }
+
+  void _onVisibilityStateChanged() {
+    if (!mounted) return;
+    if (_surfaceVisible && _needsCompose && _artwork != null && _spec != null) {
+      _compose();
+    }
     _syncTicker();
   }
 
@@ -165,7 +223,11 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
     final outgoingSpec = displayed != null
         ? _frames.value.spec
         : _frames.value.outgoingSpec ?? _frames.value.spec;
-    final animate = outgoing != null && _compositionAllowed && !_reduceMotion;
+    final animate =
+        outgoing != null &&
+        _surfaceVisible &&
+        _compositionAllowed &&
+        !_reduceMotion;
 
     _artwork?.dispose();
     _artwork = image;
@@ -174,7 +236,6 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
     // outgoing layer and is released when the fade ends.
     _history = null;
     _clock = Duration.zero;
-    _lastCompose = null;
     _needsCompose = true;
     _frames.value = _Frames(
       outgoing: animate ? outgoing : null,
@@ -182,9 +243,12 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
       spec: _frames.value.spec,
     );
 
-    // One prepared still frame is cheap enough to compose on a cover change.
-    // It must not depend on the ticker: AppShell mutes it while hidden.
-    _compose();
+    // One prepared still frame is cheap enough to compose on a cover change
+    // while the window is visible, but defer GPU blur work while hidden to
+    // tray or backgrounded and compose immediately upon restore.
+    if (_surfaceVisible) {
+      _compose();
+    }
     if (!animate) {
       _fade.value = 1;
       _disposeLater(outgoing);
@@ -205,14 +269,22 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
   }
 
   bool get _motionAllowed =>
+      _surfaceVisible &&
+      _tickerModeEnabled &&
       _compositionAllowed &&
       widget.running &&
       !_reduceMotion &&
       _fade.isCompleted;
 
-  /// The reveal listener wakes the ticker after the transition has finished.
+  /// The reveal listener wakes the frame timer after the transition finishes.
   bool get _tickerWanted {
-    if (!_compositionAllowed || _artwork == null || _spec == null) return false;
+    if (!_surfaceVisible ||
+        !_tickerModeEnabled ||
+        !_compositionAllowed ||
+        _artwork == null ||
+        _spec == null) {
+      return false;
+    }
     // Compose the incoming cover once, then cross-fade two static frames.
     // Resume drifting after the handoff instead of blurring throughout it.
     return _needsCompose || _motionAllowed;
@@ -220,41 +292,39 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
 
   void _syncTicker() {
     if (_tickerWanted) {
-      if (!_ticker.isActive) {
-        _lastTick = null;
-        _ticker.start();
+      if (_frameTimer == null) {
+        _frameStopwatch
+          ..reset()
+          ..start();
+        _lastTickMicros = 0;
+        _frameTimer = Timer.periodic(kFlowingLightFrameInterval, _onTimerStep);
       }
-    } else if (_ticker.isActive) {
-      _ticker.stop();
-      _lastTick = null;
+    } else if (_frameTimer != null) {
+      _frameTimer?.cancel();
+      _frameTimer = null;
+      _frameStopwatch.stop();
     }
   }
 
-  void _onTick(Duration elapsed) {
-    if (!_compositionAllowed) return;
-    final last = _lastTick;
-    _lastTick = elapsed;
+  void _onTimerStep(Timer _) {
+    if (!mounted || !_surfaceVisible || !_compositionAllowed) {
+      _syncTicker();
+      return;
+    }
+    final nowMicros = _frameStopwatch.elapsedMicroseconds;
+    final rawDeltaMicros = nowMicros - _lastTickMicros;
+    _lastTickMicros = nowMicros;
 
-    if (_motionAllowed && last != null) {
-      final delta = elapsed - last;
-      // `TickerMode` mutes a ticker without resetting its clock, so the first
-      // tick after the player is pulled back open reports the whole time it was
-      // closed. Advancing by that would spin the artwork through a random
-      // angle; treat any implausible gap as a resume instead.
-      if (delta > _kResumeGap) {
-        _lastCompose = _clock;
-      } else {
+    if (_motionAllowed) {
+      final delta = rawDeltaMicros <= 0
+          ? kFlowingLightFrameInterval
+          : Duration(microseconds: rawDeltaMicros);
+      if (delta <= _kResumeGap) {
         _clock += delta;
       }
     }
 
-    final lastCompose = _lastCompose;
-    final due =
-        _motionAllowed &&
-        (lastCompose == null ||
-            _clock - lastCompose >= kFlowingLightFrameInterval);
-    if (_needsCompose || due) {
-      _lastCompose = _clock;
+    if (_needsCompose || _motionAllowed) {
       _compose();
       _syncTicker();
     }
@@ -302,10 +372,17 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
   @override
   void dispose() {
     _artworkGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
+    DesktopWindowService.windowVisibleListenable.removeListener(
+      _handleWindowVisibilityChanged,
+    );
+    _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
     final listener = _imageListener;
     if (listener != null) _imageStream?.removeListener(listener);
     widget.revealProgress?.removeListener(_onRevealChanged);
-    _ticker.dispose();
+    _frameTimer?.cancel();
+    _frameTimer = null;
+    _frameStopwatch.stop();
     _fade.removeStatusListener(_onFadeStatus);
     _fadeCurve.dispose();
     _fade.dispose();
@@ -340,10 +417,9 @@ class _FlowingLightBackgroundState extends State<FlowingLightBackground>
           _spec = spec;
           _history = null;
           _needsCompose = true;
-          _lastCompose = null;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            if (_needsCompose) _compose();
+            if (_surfaceVisible && _needsCompose) _compose();
             _syncTicker();
           });
         }

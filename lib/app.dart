@@ -121,7 +121,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
       await ref.read(settingsProvider.notifier).setLocalMusicDirs(directories);
     }
     await cache.ensureScan(directories: directories);
-    if (!mounted) return;
+    if (!mounted || cache.snapshot?.pathsLinked == true) return;
     await cache.linkKnownPaths([
       for (final entry in ref.read(downloadHistoryProvider))
         if (entry.savedPath != null) entry.savedPath!,
@@ -417,6 +417,10 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                             ready: _sourceUpdatePromptsReady,
                             child: StartupGate(
                               skipStartupScreen: settings.skipStartupScreen,
+                              prewarmRouteTree:
+                                  Platform.isWindows ||
+                                  Platform.isLinux ||
+                                  Platform.isMacOS,
                               onReady: _onStartupReady,
                               child: child ?? const SizedBox.shrink(),
                             ),

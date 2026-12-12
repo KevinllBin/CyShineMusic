@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,12 +25,16 @@ class PlaylistStoreException implements Exception {
 
 class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
   late SharedPreferences _prefs;
+  List<LocalPlaylist>? _preloaded;
   int _idSequence = 0;
 
   @override
   List<LocalPlaylist> build() {
     _prefs = ref.read(sharedPreferencesProvider);
-    return _decodeStoredPlaylists(_prefs.get(localPlaylistsStorageKey));
+    final preloaded = _preloaded;
+    _preloaded = null;
+    return preloaded ??
+        _decodeStoredPlaylists(_prefs.get(localPlaylistsStorageKey));
   }
 
   LocalPlaylist? byId(String id) {
@@ -529,6 +534,20 @@ final localPlaylistsProvider =
     );
 
 final playlistStoreProvider = localPlaylistsProvider;
+
+/// Decode the desktop sidebar's library while the audio service starts. Only
+/// the first provider build consumes this snapshot; later builds read current data.
+Future<Override> preloadDesktopPlaylists(SharedPreferences prefs) async {
+  final raw = prefs.get(localPlaylistsStorageKey);
+  List<LocalPlaylist>? playlists = raw == null
+      ? const []
+      : await compute(_decodeStoredPlaylists, raw);
+  return localPlaylistsProvider.overrideWith(() {
+    final notifier = LocalPlaylistNotifier().._preloaded = playlists;
+    playlists = null;
+    return notifier;
+  });
+}
 
 List<LocalPlaylist> _decodeStoredPlaylists(Object? stored) {
   final values = <Object?>[];

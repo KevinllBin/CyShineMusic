@@ -235,7 +235,7 @@ class _DesktopPlaybackQueuePopupState
   }
 }
 
-class _QueuePopupRow extends StatelessWidget {
+class _QueuePopupRow extends StatefulWidget {
   const _QueuePopupRow({
     required this.rowKey,
     required this.title,
@@ -253,69 +253,86 @@ class _QueuePopupRow extends StatelessWidget {
   final VoidCallback? onRemove;
 
   @override
+  State<_QueuePopupRow> createState() => _QueuePopupRowState();
+}
+
+class _QueuePopupRowState extends State<_QueuePopupRow> {
+  bool _hovered = false;
+
+  void _setHovered(bool hovered) {
+    if (_hovered == hovered) return;
+    setState(() => _hovered = hovered);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final glass = prism.LiquidGlassScope.of(context);
     final isDark = scheme.brightness == Brightness.dark;
-    final rowColor = glass
-        ? (active
-              ? scheme.primary.withValues(alpha: isDark ? 0.20 : 0.14)
+    final rowColor = _hovered
+        ? (widget.active
+              ? scheme.primary.withValues(alpha: isDark ? 0.14 : 0.09)
               : (isDark
                     ? Colors.white.withValues(alpha: 0.06)
-                    : Colors.black.withValues(alpha: 0.04)))
-        : null;
-    return prism.Card(
-      key: ValueKey('desktop-queue-row-$rowKey'),
-      isSelected: active,
-      onPressed: onTap,
-      radius: 10,
-      color: rowColor,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active ? scheme.primary : scheme.onSurface,
-                    fontSize: 14,
-                    height: 1.2,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                if (subtitle.trim().isNotEmpty) ...[
-                  const SizedBox(height: 3),
+                    : Colors.black.withValues(alpha: 0.05)))
+        : Colors.transparent;
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: prism.Card(
+        key: ValueKey('desktop-queue-row-${widget.rowKey}'),
+        isSelected: widget.active,
+        onPressed: widget.onTap,
+        radius: 10,
+        color: rowColor,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    subtitle,
+                    widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 11.5,
+                      color: widget.active ? scheme.primary : scheme.onSurface,
+                      fontSize: 14,
                       height: 1.2,
+                      fontWeight: widget.active
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                   ),
+                  if (widget.subtitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: scheme.onSurfaceVariant,
+                        fontSize: 11.5,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          IconButton(
-            key: ValueKey('desktop-queue-remove-$rowKey'),
-            tooltip: '从队列移除',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-            padding: EdgeInsets.zero,
-            onPressed: onRemove,
-            icon: const Icon(Icons.remove_rounded, size: 18),
-          ),
-        ],
+            IconButton(
+              key: ValueKey('desktop-queue-remove-${widget.rowKey}'),
+              tooltip: '从队列移除',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+              padding: EdgeInsets.zero,
+              onPressed: widget.onRemove,
+              icon: const Icon(Icons.remove_rounded, size: 18),
+            ),
+          ],
+        ),
       ),
     );
   }

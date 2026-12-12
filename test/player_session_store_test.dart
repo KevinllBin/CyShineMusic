@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,6 +38,38 @@ void main() {
       expect(restored?.track.id, snapshot.track.id);
       expect(restored?.position, const Duration(seconds: 42));
       expect(restored?.duration, const Duration(minutes: 3));
+    },
+  );
+
+  test(
+    'Windows session restores legacy data and saves independently',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('cyshine-session-');
+      addTearDown(() => folder.delete(recursive: true));
+      final prefs = await SharedPreferences.getInstance();
+      final legacy = _snapshot(position: const Duration(seconds: 7));
+      final legacyJson = jsonEncode(legacy.toJson());
+      await prefs.setString(playerSessionSnapshotStorageKey, legacyJson);
+      Future<PlayerSessionStore> reopen() =>
+          PlayerSessionStore.openWindows(prefs, directory: folder);
+
+      final store = await reopen();
+      expect(store.read()?.position, const Duration(seconds: 7));
+      await store.writeCheckpoint(
+        PlayerSessionCheckpoint(
+          trackId: legacy.track.id,
+          position: const Duration(seconds: 42),
+        ),
+      );
+      expect((await reopen()).read()?.position, const Duration(seconds: 42));
+      await store.writeSnapshot(
+        _snapshot(position: const Duration(seconds: 3)),
+      );
+      expect((await reopen()).read()?.position, const Duration(seconds: 3));
+      await store.clear();
+      expect((await reopen()).read(), isNull);
+      expect(prefs.getString(playerSessionSnapshotStorageKey), legacyJson);
+      expect(prefs.containsKey(playerSessionCheckpointStorageKey), isFalse);
     },
   );
 

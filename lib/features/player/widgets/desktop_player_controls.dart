@@ -154,9 +154,13 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
 
   @override
   Widget build(BuildContext context) {
-    final volState = ref.watch(desktopVolumeProvider);
-    final effective = volState.effectiveVolume;
-    final percent = (effective * 100).round();
+    final (muted, percent, icon) = ref.watch(
+      desktopVolumeProvider.select((s) => (
+        s.muted,
+        (s.effectiveVolume * 100).round(),
+        desktopVolumeIcon(s.effectiveVolume),
+      )),
+    );
     final scheme = Theme.of(context).colorScheme;
     final fg = widget.foregroundColor ?? scheme.onSurface;
 
@@ -168,7 +172,7 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
         }
       },
       child: Tooltip(
-        message: volState.muted ? '已静音 · 点击调节音量' : '音量 $percent% · 点击调节',
+        message: muted ? '已静音 · 点击调节音量' : '音量 $percent% · 点击调节',
         preferBelow: false,
         verticalOffset: widget.showPercentageBelow
             ? kDesktopCapsuleTooltipVerticalOffset
@@ -179,7 +183,7 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
                 color: fg,
                 onPressed: _togglePopover,
                 child: DesktopCapsuleLabeledGlyph(
-                  icon: Icon(desktopVolumeIcon(effective), size: 19, color: fg),
+                  icon: Icon(icon, size: 19, color: fg),
                   label: '$percent',
                   labelColor: widget.labelColor ?? fg.withValues(alpha: 0.72),
                 ),
@@ -198,11 +202,7 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            desktopVolumeIcon(effective),
-                            size: 19,
-                            color: fg,
-                          ),
+                          Icon(icon, size: 19, color: fg),
                           const SizedBox(width: 4),
                           Text(
                             '$percent',
@@ -310,8 +310,11 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
               value: effective,
               onChanged: (v) =>
                   ref.read(desktopVolumeProvider.notifier).setVolume(v),
-              onChangeEnd: (_) =>
-                  ref.read(desktopVolumeProvider.notifier).commitPersistence(),
+              onChangeEnd: (value) {
+                final volume = ref.read(desktopVolumeProvider.notifier);
+                volume.setVolume(value);
+                unawaited(volume.commitPersistence());
+              },
             ),
           ],
         ),
@@ -323,16 +326,32 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
 /// Compact PrismUI menu items for the desktop capsule's `...` button.
 ///
 /// Transport, mode, queue, quality, and volume already sit directly on the
-/// capsule bar, so this menu only exposes the sleep timer and song options &
-/// appearance sheet.
+/// capsule bar, so this menu exposes the lyric translation toggle (in the full
+/// player), sleep timer, and song options & appearance sheet.
 List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
   required BuildContext context,
   required WidgetRef ref,
+  bool inFullPlayer = false,
 }) {
   final track = ref.read(playerControllerProvider).track;
   final sleepRemaining = ref.read(sleepTimerProvider);
+  final showTranslation = inFullPlayer
+      ? ref.read(desktopPlayerShowTranslationProvider)
+      : null;
 
   return [
+    if (showTranslation != null)
+      prism.PopupMenuItem(
+        label: showTranslation ? '隐藏歌词翻译' : '显示歌词翻译',
+        leading: const Icon(Icons.translate_rounded, size: 18),
+        executeImmediately: true,
+        onPressed: () {
+          final notifier = ref.read(
+            desktopPlayerShowTranslationProvider.notifier,
+          );
+          notifier.state = !notifier.state;
+        },
+      ),
     prism.PopupMenuItem(
       label: '定时关闭',
       subtitle: sleepRemaining == null

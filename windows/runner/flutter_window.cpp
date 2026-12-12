@@ -511,6 +511,7 @@ bool FlutterWindow::OnCreate() {
                               sizeof(corner_pref));
       }
       NotifyMaximizedChanged(IsZoomed(hwnd) != 0);
+      NotifyWindowVisibilityChanged(IsWindowRenderVisible(hwnd));
       InitializeTaskbarList(hwnd);
       ApplyTaskbarPlayback(hwnd);
     }
@@ -602,6 +603,9 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
           const bool maximized =
               IsZoomed(hwnd) != 0 || (!shown_ && restore_maximized_);
           result->Success(flutter::EncodableValue(maximized));
+        } else if (method == "isWindowVisible") {
+          const bool visible = !shown_ || IsWindowRenderVisible(hwnd);
+          result->Success(flutter::EncodableValue(visible));
         } else if (method == "close") {
           PostMessage(hwnd, WM_CLOSE, 0, 0);
           result->Success();
@@ -1001,6 +1005,7 @@ void FlutterWindow::HideToTray(HWND hwnd) {
   }
   ShowWindow(hwnd, SW_HIDE);
   thumb_buttons_added_ = false;
+  NotifyWindowVisibilityChanged(false);
 }
 
 void FlutterWindow::ShowAndFocusWindow(HWND hwnd) {
@@ -1026,6 +1031,7 @@ void FlutterWindow::ShowAndFocusWindow(HWND hwnd) {
     InitializeTaskbarList(hwnd);
     ApplyTaskbarPlayback(hwnd);
   }
+  NotifyWindowVisibilityChanged(IsWindowRenderVisible(hwnd));
   if (flutter_controller_) {
     flutter_controller_->ForceRedraw();
   }
@@ -1203,6 +1209,29 @@ void FlutterWindow::NotifyMaximizedChanged(bool maximized) {
       std::make_unique<flutter::EncodableValue>(maximized));
 }
 
+bool FlutterWindow::IsWindowRenderVisible(HWND hwnd) const {
+  return hwnd != nullptr && IsWindowVisible(hwnd) != FALSE &&
+         IsIconic(hwnd) == FALSE;
+}
+
+void FlutterWindow::NotifyWindowVisibilityChanged(bool visible) {
+  const bool was_hidden = last_notified_window_visible_.has_value() &&
+                          !*last_notified_window_visible_;
+  if (last_notified_window_visible_.has_value() &&
+      *last_notified_window_visible_ == visible) {
+    return;
+  }
+  last_notified_window_visible_ = visible;
+  if (window_channel_) {
+    window_channel_->InvokeMethod(
+        "windowVisibilityChanged",
+        std::make_unique<flutter::EncodableValue>(visible));
+  }
+  if (visible && was_hidden && flutter_controller_) {
+    flutter_controller_->ForceRedraw();
+  }
+}
+
 void FlutterWindow::InitializeTaskbarList(HWND hwnd) {
   if (!hwnd || taskbar_list_ != nullptr) return;
   ITaskbarList3* taskbar = nullptr;
@@ -1266,7 +1295,7 @@ bool FlutterWindow::EnsureThumbButtonIcons(HWND hwnd, UINT dpi_override) {
 }
 
 void FlutterWindow::UpdateTaskbarButtons(HWND hwnd, UINT dpi_override) {
-  if (!hwnd || taskbar_list_ == nullptr) return;
+  if (!hwnd || taskbar_list_ == nullptr || !IsWindowVisible(hwnd)) return;
   if (!EnsureThumbButtonIcons(hwnd, dpi_override)) return;
 
   THUMBBUTTON buttons[3] = {};
@@ -1301,7 +1330,7 @@ void FlutterWindow::UpdateTaskbarButtons(HWND hwnd, UINT dpi_override) {
 }
 
 void FlutterWindow::UpdateTaskbarProgress(HWND hwnd) {
-  if (!hwnd || taskbar_list_ == nullptr) return;
+  if (!hwnd || taskbar_list_ == nullptr || !IsWindowVisible(hwnd)) return;
   if (!taskbar_has_track_ || taskbar_duration_ms_ <= 0) {
     taskbar_list_->SetProgressState(hwnd, TBPF_NOPROGRESS);
     return;
@@ -1485,21 +1514,31 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     RemoveTrayIcon();
   }
 
-  if (message == WM_SIZE &&
-      (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
-    const bool maximized = wparam == SIZE_MAXIMIZED;
-    if (frameless_ && IsWindows11()) {
-      const int32_t corner_pref =
-          maximized ? kDwmwcpDoNotRound : kDwmwcpRound;
-      DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
-                            sizeof(corner_pref));
-    }
-    if (shown_) {
-      if (!maximized) {
-        UpdateNormalRect(hwnd);
+  if (message == WM_SHOWWINDOW && shown_) {
+    NotifyWindowVisibilityChanged(wparam != FALSE && !IsIconic(hwnd));
+  }
+
+  if (message == WM_SIZE) {
+    if (wparam == SIZE_MINIMIZED) {
+      if (shown_) {
+        NotifyWindowVisibilityChanged(false);
       }
-      SaveWindowBounds(hwnd);
-      NotifyMaximizedChanged(maximized);
+    } else if (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED) {
+      const bool maximized = wparam == SIZE_MAXIMIZED;
+      if (frameless_ && IsWindows11()) {
+        const int32_t corner_pref =
+            maximized ? kDwmwcpDoNotRound : kDwmwcpRound;
+        DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
+                              sizeof(corner_pref));
+      }
+      if (shown_) {
+        if (!maximized) {
+          UpdateNormalRect(hwnd);
+        }
+        SaveWindowBounds(hwnd);
+        NotifyMaximizedChanged(maximized);
+        NotifyWindowVisibilityChanged(IsWindowRenderVisible(hwnd));
+      }
     }
   }
 

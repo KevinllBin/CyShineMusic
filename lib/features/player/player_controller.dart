@@ -6,7 +6,8 @@ import 'package:audio_service/audio_service.dart'
     show AudioServiceRepeatMode, AudioServiceShuffleMode, MediaItem;
 import 'package:bass_player/bass_player.dart'
     show BassPlaybackSnapshot, BassPlayerException, BassProcessingState;
-import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show compute, defaultTargetPlatform, TargetPlatform, visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +17,7 @@ import '../../core/models/lyric_info.dart';
 import '../../core/models/music_info.dart';
 import '../../core/music_sources/music_url_resolver.dart';
 import '../../core/services/app_logger.dart';
+import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/local_audio_source.dart';
 import '../../core/services/tagger.dart';
 import '../../core/storage/settings_store.dart';
@@ -120,7 +122,7 @@ class PlayerController extends StateNotifier<PlayerState>
     with WidgetsBindingObserver {
   PlayerController(this._ref)
     : _audioHandler = _ref.read(playerAudioHandlerProvider),
-      _sessionStore = PlayerSessionStore(_ref.read(sharedPreferencesProvider)),
+      _sessionStore = _ref.read(playerSessionStoreProvider),
       _stallRecoveryDelay = _ref.read(playbackStallRecoveryDelayProvider),
       _networkStallPauseAfter = _ref.read(
         playbackNetworkStallPauseDelayProvider,
@@ -351,14 +353,14 @@ class PlayerController extends StateNotifier<PlayerState>
       _currentMusic = entry.musicInfo;
       _currentQuality = Quality.tryFromCode(entry.qualityCode);
       _completionHandledForTrackId = null;
-      final track = PlayerTrack.fromHistory(entry);
+      final track = _trackFromHistory(entry);
       _audioHandler.adoptGrooveShiftTrack(_buildMediaItem(track), index);
       state = state
           .beginTrackLoading(
             nextTrack: track,
             canPlayPrevious: _canPlayPrevious,
             canPlayNext: _canPlayNext,
-            queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+            queue: _queue,
             queueIndex: index,
           )
           .copyWith(
@@ -434,13 +436,19 @@ class PlayerController extends StateNotifier<PlayerState>
   Timer? _stallRecoveryTimer;
   Timer? _networkRetryTimer;
   Future<void> _persistChain = Future<void>.value();
+  int _snapshotRevision = 0;
   Object? _requestToken;
   Object? _transportSuppressionToken;
   PlayerSessionSnapshot? _pendingRestoredSession;
   Future<void>? _sessionRestoreFuture;
   MusicInfo? _currentMusic;
   Quality? _currentQuality;
-  List<DownloadHistoryEntry> _queue = const [];
+  List<DownloadHistoryEntry> _queueEntries = const [];
+  List<DownloadHistoryEntry> get _queue => _queueEntries;
+  set _queue(List<DownloadHistoryEntry> entries) =>
+      _queueEntries = List<DownloadHistoryEntry>.unmodifiable(entries);
+  List<DownloadHistoryEntry>? _publishedQueue;
+  PlayerPlaybackMode? _publishedQueueMode;
   int _queueIndex = -1;
   String? _queuePlaylistId;
   List<int> _playOrder = const [];
@@ -539,7 +547,7 @@ class PlayerController extends StateNotifier<PlayerState>
         processingState: PlayerProcessingState.loading,
         canPlayPrevious: _canPlayPrevious,
         canPlayNext: _canPlayNext,
-        queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+        queue: _queue,
         queueIndex: _queueIndex,
         error: null,
       );
@@ -548,7 +556,7 @@ class PlayerController extends StateNotifier<PlayerState>
         nextTrack: restoredTrack ?? transitionTrack,
         canPlayPrevious: _canPlayPrevious,
         canPlayNext: _canPlayNext,
-        queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+        queue: _queue,
         queueIndex: _queueIndex,
       );
     }
@@ -1157,9 +1165,19 @@ class PlayerController extends StateNotifier<PlayerState>
     _resetFailureBudget();
     _pendingRestoredSession = null;
     _setQueueForEntry(entry);
-    await _playLocal(
-      PlayerTrack.fromHistory(entry),
-      fallbackMusic: entry.musicInfo,
+    await _playLocal(_trackFromHistory(entry), fallbackMusic: entry.musicInfo);
+  }
+
+  /// Library rows often already have a thumbnail in the shared embedded-art
+  /// cache. Reuse it at the moment the transition starts so the Windows vinyl
+  /// handoff never waits for a second disk read and image decode.
+  PlayerTrack _trackFromHistory(DownloadHistoryEntry entry) {
+    final path = entry.savedPath?.trim();
+    return PlayerTrack.fromHistory(
+      entry,
+      coverBytes: path == null || path.isEmpty
+          ? null
+          : EmbeddedArtworkCache.peek(path),
     );
   }
 
@@ -1441,9 +1459,7 @@ class PlayerController extends StateNotifier<PlayerState>
       nextQueue.add(_queue[i]);
     }
     _queue = nextQueue;
-    _playOrder = [
-      for (final oldIndex in _playOrder) ?oldToNew[oldIndex],
-    ];
+    _playOrder = [for (final oldIndex in _playOrder) ?oldToNew[oldIndex]];
     if (_queue.isEmpty) _queuePlaylistId = null;
 
     if (!removingCurrent) {
@@ -1499,8 +1515,14 @@ class PlayerController extends StateNotifier<PlayerState>
     _endTransportSuppression(token);
   }
 
+  bool get _queueNavigationBlocked =>
+      (state.loading || _transportSuppressionToken != null) &&
+      (defaultTargetPlatform != TargetPlatform.windows ||
+          !_hasCurrentQueueTrack ||
+          _queue.length < 2);
+
   Future<void> playPrevious() {
-    if (state.loading || _transportSuppressionToken != null) {
+    if (_queueNavigationBlocked) {
       return Future<void>.value();
     }
     _resetFailureBudget();
@@ -1514,7 +1536,7 @@ class PlayerController extends StateNotifier<PlayerState>
   }
 
   Future<void> playNext() {
-    if (state.loading || _transportSuppressionToken != null) {
+    if (_queueNavigationBlocked) {
       return Future<void>.value();
     }
     _resetFailureBudget();
@@ -1528,7 +1550,7 @@ class PlayerController extends StateNotifier<PlayerState>
   }
 
   Future<void> playQueueItem(int index) {
-    if (state.loading || _transportSuppressionToken != null) {
+    if (_queueNavigationBlocked || (state.loading && index == _queueIndex)) {
       return Future<void>.value();
     }
     _resetFailureBudget();
@@ -1567,7 +1589,7 @@ class PlayerController extends StateNotifier<PlayerState>
       nextTrack: track,
       canPlayPrevious: _canPlayPrevious,
       canPlayNext: _canPlayNext,
-      queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+      queue: _queue,
       queueIndex: _queueIndex,
     );
     _completionHandledForTrackId = null;
@@ -1579,11 +1601,11 @@ class PlayerController extends StateNotifier<PlayerState>
     if (!identical(_requestToken, token)) return false;
 
     try {
-      // Reading embedded tags on a large lossless file can burn the whole
-      // 8 s budget before the audio pipeline is even touched. Start the read
-      // here but let the player load in parallel, then fold the tags in once
-      // playback is already under way.
-      final tagsFuture = _readEmbeddedTagsForLocal(path);
+      // Windows can skip again while audio is opening. Defer its artwork and
+      // lyric read until this choice has survived the load.
+      final tagsFuture = defaultTargetPlatform == TargetPlatform.windows
+          ? null
+          : _readEmbeddedTagsForLocal(path);
 
       await _audioHandler.load(
         item: _buildMediaItem(
@@ -1620,7 +1642,7 @@ class PlayerController extends StateNotifier<PlayerState>
         if (!identical(_requestToken, token)) return false;
       }
 
-      final embedded = await tagsFuture;
+      final embedded = await (tagsFuture ?? _readEmbeddedTagsForLocal(path));
       if (!identical(_requestToken, token)) return false;
       var resolvedTrack = track;
       if (embedded != null) {
@@ -1820,7 +1842,7 @@ class PlayerController extends StateNotifier<PlayerState>
         return _restartCurrentTrack();
       }
       return _playLocal(
-        PlayerTrack.fromHistory(entry),
+        _trackFromHistory(entry),
         fallbackMusic: entry.musicInfo,
         autoPlay: autoPlay,
       );
@@ -2045,14 +2067,22 @@ class PlayerController extends StateNotifier<PlayerState>
   void _syncQueueAvailability() {
     if (!mounted) return;
     _invalidateGrooveShift();
-    _audioHandler.publishQueue(
-      _queue.map(_mediaItemForHistoryEntry).toList(growable: false),
-      currentIndex: _hasCurrentQueueTrack ? _queueIndex : null,
-    );
+    final index = _hasCurrentQueueTrack ? _queueIndex : null;
+    if (!identical(_publishedQueue, _queue) ||
+        _publishedQueueMode != state.playbackMode) {
+      _publishedQueue = _queue;
+      _publishedQueueMode = state.playbackMode;
+      _audioHandler.publishQueue(
+        _queue.map(_mediaItemForHistoryEntry).toList(growable: false),
+        currentIndex: index,
+      );
+    } else {
+      _audioHandler.updateQueueIndex(index);
+    }
     state = state.copyWith(
       canPlayPrevious: _canPlayPrevious,
       canPlayNext: _canPlayNext,
-      queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+      queue: _queue,
       queueIndex: _queueIndex,
     );
   }
@@ -2283,7 +2313,7 @@ class PlayerController extends StateNotifier<PlayerState>
       position: restoredPosition,
       duration: restoredDuration,
       processingState: PlayerProcessingState.loading,
-      queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+      queue: _queue,
       queueIndex: _queueIndex,
       playbackMode: playbackMode,
     );
@@ -2407,6 +2437,7 @@ class PlayerController extends StateNotifier<PlayerState>
   void _persistFullSession() {
     final track = state.track;
     if (track == null) return;
+    final revision = ++_snapshotRevision;
     final snapshot = PlayerSessionSnapshot(
       track: _persistedTrackFromPlayer(track),
       music: _currentMusic,
@@ -2415,16 +2446,15 @@ class PlayerController extends StateNotifier<PlayerState>
           Quality.tryFromCode(track.qualityLabel)?.code,
       position: state.position,
       duration: state.duration,
-      queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
+      queue: _queue,
       queueIndex: _queueIndex,
       queuePlaylistId: _queuePlaylistId,
       playbackModeCode: state.playbackMode.name,
     );
-    final checkpoint = _checkpointForCurrentTrack();
+    // The structural snapshot already includes the current position and duration.
     _queueStoreOperation(() async {
-      await _sessionStore.writeSnapshot(snapshot);
-      if (checkpoint != null) {
-        await _sessionStore.writeCheckpoint(checkpoint);
+      if (revision == _snapshotRevision) {
+        await _sessionStore.writeSnapshot(snapshot);
       }
     });
   }

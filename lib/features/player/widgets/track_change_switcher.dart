@@ -10,6 +10,7 @@ class TrackChangeSwitcher extends StatelessWidget {
     this.alignment = Alignment.center,
     this.incomingOffset = const Offset(0.16, 0),
     this.scaleBegin = 1,
+    this.outgoingScaleEnd,
     this.expand = false,
     this.duration,
     this.fade = true,
@@ -20,6 +21,7 @@ class TrackChangeSwitcher extends StatelessWidget {
   final AlignmentGeometry alignment;
   final Offset incomingOffset;
   final double scaleBegin;
+  final double? outgoingScaleEnd;
   final bool expand;
   final Duration? duration;
   final bool fade;
@@ -56,8 +58,11 @@ class TrackChangeSwitcher extends StatelessWidget {
           child: transitionChild,
         );
         if (scaleBegin != 1) {
+          final scaleStart = incoming
+              ? scaleBegin
+              : outgoingScaleEnd ?? scaleBegin;
           animated = ScaleTransition(
-            scale: Tween<double>(begin: scaleBegin, end: 1).animate(animation),
+            scale: Tween<double>(begin: scaleStart, end: 1).animate(animation),
             child: animated,
           );
         }

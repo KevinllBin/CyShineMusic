@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
 import 'package:cy_shine_music/features/player/player_page.dart';
 import 'package:cy_shine_music/features/player/widgets/desktop_player_controls.dart';
+import 'package:cy_shine_music/features/player/widgets/karaoke_line_text.dart';
 import 'package:cy_shine_music/features/search/widgets/search_result_tile.dart';
 import 'package:cy_shine_music/features/shell/desktop_volume_provider.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_floating_player_capsule.dart';
@@ -771,9 +773,9 @@ void main() {
       );
 
       // Left half centers the CD disc at ~25% window width; right half starts
-      // cleanly at the 50% midline.
+      // cleanly past the 50% midline with its 8dp breathing inset.
       expect(discRect.center.dx, closeTo(1280 * 0.25, 2));
-      expect(lyricsRect.left, closeTo(1280 * 0.5, 2));
+      expect(lyricsRect.left, closeTo(1280 * 0.5 + 8, 2));
 
       // The first lyric line starts centered vertically with the CD disc rather
       // than pinned near the top of the viewport.
@@ -1026,80 +1028,211 @@ void main() {
   test(
     'DesktopVolumeNotifier persists volume and mute state across restarts',
     () async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        'desktop_volume': 0.6,
+        'desktop_volume_muted': true,
+        'desktop_volume_last_non_zero': 0.6,
+      });
       final prefs = await SharedPreferences.getInstance();
+      final directory = await Directory.systemTemp.createTemp('cyshine-volume-');
+      addTearDown(() => directory.delete(recursive: true));
+      final audioHandler = _VolumeAudioHandler();
+      addTearDown(() => unawaited(audioHandler.disposeHandler()));
+
+      Future<ProviderContainer> restart() async {
+        final container = ProviderContainer(
+          overrides: [
+            playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container
+            .read(desktopVolumeProvider.notifier)
+            .restore(prefs, directory: directory);
+        return container;
+      }
+
+      final first = await restart();
+      expect(first.read(desktopVolumeProvider).lastNonZeroVolume, 0.6);
+      expect(audioHandler.volumeTargets, [0.0]);
+
+      // Mouse samples still coalesce when the native call completes immediately.
+      final volume = first.read(desktopVolumeProvider.notifier);
+      volume.setVolume(0.2);
+      await Future<void>.value();
+      volume.setVolume(0.3);
+      await Future<void>.value();
+      volume.setVolume(0.35);
+      expect(first.read(desktopVolumeProvider).volume, 0.35);
+      expect(audioHandler.volumeTargets, [0.0, 0.2]);
+      await volume.commitPersistence();
+      expect(audioHandler.volumeTargets, [0.0, 0.2, 0.35]);
+      expect(prefs.getDouble('desktop_volume'), 0.6);
+      expect(prefs.getBool('desktop_volume_muted'), isTrue);
+
+      final restored = await restart();
+      expect(restored.read(desktopVolumeProvider).effectiveVolume, 0.35);
+      expect(audioHandler.volumeTargets.last, 0.35);
+      final restoredVolume = restored.read(desktopVolumeProvider.notifier);
+      restoredVolume.setVolume(0.4);
+      restoredVolume.setVolume(0.45);
+      restoredVolume.toggleMute();
+      await restoredVolume.commitPersistence();
+      expect(audioHandler.volumeTargets.last, 0.0);
+
+      final muted = await restart();
+      expect(muted.read(desktopVolumeProvider).muted, isTrue);
+      expect(muted.read(desktopVolumeProvider).lastNonZeroVolume, 0.45);
+      final unmute = muted.read(desktopVolumeProvider.notifier);
+      unmute.toggleMute();
+      await unmute.commitPersistence();
+      expect(audioHandler.volumeTargets.last, 0.45);
+    },
+  );
+
+  testWidgets(
+    'Desktop lyric lines show click cursor, highlight pill, unblur, and brighten on mouse hover without reflow',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final preferences = await SharedPreferences.getInstance();
       final audioHandler = PlayerAudioHandler();
       addTearDown(() => unawaited(audioHandler.disposeHandler()));
-      late _FakePlayerController firstController;
-      final firstContainer = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          playerAudioHandlerProvider.overrideWithValue(audioHandler),
-          playerControllerProvider.overrideWith(
-            (ref) =>
-                firstController = _FakePlayerController(ref, _sampleState()),
-          ),
-        ],
-      );
-      addTearDown(firstContainer.dispose);
+      late _FakePlayerController fakeController;
+      const lyrics = KaraokeLyrics([
+        KaraokeLyricLine(
+          startMs: 0,
+          endMs: 4000,
+          text: 'Active first lyric line',
+          translation: '第一句活跃歌词',
+        ),
+        KaraokeLyricLine(
+          startMs: 4000,
+          endMs: 8000,
+          text: 'Inactive plain lyric line for hover check',
+          translation: '第二句普通歌词悬停测试',
+        ),
+        KaraokeLyricLine(
+          startMs: 8000,
+          endMs: 12000,
+          text: 'Word timed karaoke lyric line',
+          words: [
+            KaraokeWordTiming(text: 'Word ', startMs: 8000, endMs: 9000),
+            KaraokeWordTiming(text: 'timed ', startMs: 9000, endMs: 10000),
+            KaraokeWordTiming(text: 'karaoke ', startMs: 10000, endMs: 11000),
+            KaraokeWordTiming(text: 'lyric line', startMs: 11000, endMs: 12000),
+          ],
+          translation: '第三句逐字歌词悬停测试',
+        ),
+      ]);
 
-      firstContainer.read(desktopVolumeProvider.notifier)
-        ..setVolume(0.35)
-        // Writes are debounced; flush like slider onChangeEnd / dispose does.
-        ..commitPersistence();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            playerAudioHandlerProvider.overrideWithValue(audioHandler),
+            playerControllerProvider.overrideWith((ref) {
+              fakeController = _FakePlayerController(
+                ref,
+                _sampleState().copyWith(
+                  position: Duration.zero,
+                  lyrics: lyrics,
+                ),
+              );
+              return fakeController;
+            }),
+          ],
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: PlayerPage(
+              returnLocation: '/discover',
+              progress: const AlwaysStoppedAnimation(1),
+              active: true,
+              desktop: true,
+              onDismissRequested: ([_]) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Color tileColor(int startMs) {
+        final container = tester.widget<AnimatedContainer>(
+          find.byKey(ValueKey('lyric-line-tile-$startMs')),
+        );
+        return (container.decoration! as BoxDecoration).color!;
+      }
+
+      bool blurEnabled(int startMs) => tester
+          .widget<ImageFiltered>(
+            find.byKey(ValueKey('lyric-line-blur-$startMs')),
+          )
+          .enabled;
+
+      final plainMouse = tester.widget<MouseRegion>(
+        find.byKey(const ValueKey('lyric-line-mouse-4000')),
+      );
+      expect(plainMouse.cursor, SystemMouseCursors.click);
+      expect(tileColor(4000).a, closeTo(0.0, 0.001));
+      expect(blurEnabled(4000), isTrue);
+
+      final plainTileFinder = find.byKey(const ValueKey('lyric-line-tile-4000'));
+      final plainSizeBefore = tester.getSize(plainTileFinder);
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      // Hover over the inactive plain line: pill appears, blur clears, text brightens, no reflow.
+      await gesture.moveTo(tester.getCenter(plainTileFinder));
+      await tester.pumpAndSettle();
+
+      expect(tileColor(4000).a, greaterThan(0.05));
+      expect(blurEnabled(4000), isFalse);
+      expect(tester.getSize(plainTileFinder), plainSizeBefore);
+      final plainTextStyle = DefaultTextStyle.of(
+        tester.element(find.text('Inactive plain lyric line for hover check')),
+      ).style;
+      expect(plainTextStyle.color!.a, greaterThan(0.7));
+
+      // Move to the word-timed karaoke line: previous line resets, karaoke line gets hovered.
+      final karaokeTileFinder = find.byKey(
+        const ValueKey('lyric-line-tile-8000'),
+      );
+      await gesture.moveTo(tester.getCenter(karaokeTileFinder));
+      await tester.pumpAndSettle();
+
+      expect(tileColor(4000).a, closeTo(0.0, 0.001));
+      expect(blurEnabled(4000), isTrue);
+      expect(tileColor(8000).a, greaterThan(0.05));
+      expect(blurEnabled(8000), isFalse);
       expect(
-        firstContainer.read(desktopVolumeProvider).volume,
-        closeTo(0.35, 1e-6),
+        tester.widget<KaraokeLineText>(find.byType(KaraokeLineText)).hovered,
+        isTrue,
       );
-      expect(firstController.volumeTargets.last, closeTo(0.35, 1e-6));
 
-      // Fresh container simulating next launch restores 35% and syncs player.
-      late _FakePlayerController restoredController;
-      final restoredContainer = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          playerAudioHandlerProvider.overrideWithValue(audioHandler),
-          playerControllerProvider.overrideWith(
-            (ref) =>
-                restoredController = _FakePlayerController(ref, _sampleState()),
-          ),
-        ],
-      );
-      addTearDown(restoredContainer.dispose);
-
-      final restored = restoredContainer.read(desktopVolumeProvider);
-      expect(restored.volume, closeTo(0.35, 1e-6));
-      expect(restored.muted, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(restoredController.volumeTargets.last, closeTo(0.35, 1e-6));
-
-      // Muting persists muted=true and lastNonZeroVolume=0.35 across restarts.
-      restoredContainer.read(desktopVolumeProvider.notifier)
-        ..toggleMute()
-        ..commitPersistence();
-      expect(restoredContainer.read(desktopVolumeProvider).muted, isTrue);
-
-      final mutedRestart = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          playerAudioHandlerProvider.overrideWithValue(audioHandler),
-          playerControllerProvider.overrideWith(
-            (ref) => _FakePlayerController(ref, _sampleState()),
-          ),
-        ],
-      );
-      addTearDown(mutedRestart.dispose);
-      final afterRestart = mutedRestart.read(desktopVolumeProvider);
-      expect(afterRestart.muted, isTrue);
-      expect(afterRestart.effectiveVolume, 0.0);
-      expect(afterRestart.lastNonZeroVolume, closeTo(0.35, 1e-6));
-
-      mutedRestart.read(desktopVolumeProvider.notifier).toggleMute();
-      expect(mutedRestart.read(desktopVolumeProvider).muted, isFalse);
+      // Clicking the hovered line seeks to its timestamp.
+      await tester.tap(karaokeTileFinder);
+      await tester.pump();
       expect(
-        mutedRestart.read(desktopVolumeProvider).effectiveVolume,
-        closeTo(0.35, 1e-6),
+        fakeController.seekTargets,
+        contains(const Duration(milliseconds: 8000)),
       );
+
+      // Moving pointer away clears hover state.
+      await gesture.moveTo(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<KaraokeLineText>(find.byType(KaraokeLineText)).hovered,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1242,6 +1375,99 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Desktop full-player capsule more menu restores and toggles lyric translation',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final state = _sampleState().copyWith(
+        position: const Duration(seconds: 2),
+        lyrics: const KaraokeLyrics([
+          KaraokeLyricLine(
+            startMs: 0,
+            endMs: 6000,
+            text: 'But you came around',
+            translation: '但你来到我身边',
+          ),
+        ]),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          playerControllerProvider.overrideWith(
+            (ref) => _FakePlayerController(ref, state),
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: PlayerPage(
+              returnLocation: '/discover',
+              progress: const AlwaysStoppedAnimation(1),
+              active: true,
+              desktop: true,
+              onDismissRequested: ([_]) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(desktopPlayerShowTranslationProvider), isTrue);
+      expect(find.text('但你来到我身边'), findsOneWidget);
+
+      final capsuleRect = tester.getRect(
+        find.byKey(const ValueKey('desktop-floating-player-capsule')),
+      );
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+      await gesture.moveTo(capsuleRect.center);
+      await tester.pumpAndSettle();
+
+      // Open `...` more menu inside the full player -> shows 隐藏歌词翻译.
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('隐藏歌词翻译'), findsOneWidget);
+      expect(find.text('定时关闭'), findsOneWidget);
+      expect(find.text('歌曲选项与外观'), findsOneWidget);
+
+      await tester.tap(find.text('隐藏歌词翻译'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopPlayerShowTranslationProvider), isFalse);
+
+      // Reopen `...` more menu -> label flips to 显示歌词翻译 and toggles back.
+      await gesture.moveTo(capsuleRect.center);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('desktop-capsule-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('显示歌词翻译'), findsOneWidget);
+
+      await tester.tap(find.text('显示歌词翻译'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopPlayerShowTranslationProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 PlayerState _sampleState() => const PlayerState(
@@ -1272,6 +1498,15 @@ PlayerState _sampleState() => const PlayerState(
   ]),
 );
 
+class _VolumeAudioHandler extends PlayerAudioHandler {
+  final volumeTargets = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumeTargets.add(volume);
+  }
+}
+
 class _FakePlayerController extends PlayerController {
   _FakePlayerController(super.ref, PlayerState initial, {MusicInfo? music})
     : _music = music ?? _sampleMusic() {
@@ -1281,7 +1516,6 @@ class _FakePlayerController extends PlayerController {
   final MusicInfo? _music;
   final List<DownloadHistoryEntry> removedEntries = [];
   final List<Duration> seekTargets = [];
-  final List<double> volumeTargets = [];
   int clearQueueCalls = 0;
 
   @override
@@ -1291,11 +1525,6 @@ class _FakePlayerController extends PlayerController {
   Future<void> seek(Duration position) async {
     seekTargets.add(position);
     state = state.copyWith(position: position);
-  }
-
-  @override
-  Future<void> setVolume(double volume) async {
-    volumeTargets.add(volume);
   }
 
   @override

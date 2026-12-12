@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -6,11 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../player/player_controller.dart';
 import '../../player/widgets/desktop_player_controls.dart';
+import 'desktop_window_visibility.dart';
 
 const double _kArcInset = 0.75;
 const double _kArcTopInnerSlop = 10.0;
 const double _kArcCurveInnerSlop = 9.0;
 const double _kArcEndYSlop = 6.0;
+const int _kProgressBuckets = 1000;
 
 /// Progress that follows the capsule's upper outline from the left arc centre
 /// to the right arc centre, with a hover pointer, seek tooltip and drag-seek.
@@ -47,16 +50,36 @@ class _DesktopCapsuleArcScrubberState
 
   @override
   Widget build(BuildContext context) {
-    final position = ref.watch(
-      playerControllerProvider.select((s) => s.position),
-    );
-    final duration = ref.watch(
-      playerControllerProvider.select((s) => s.duration),
-    );
+    final windowVisible = DesktopWindowVisibility.of(context);
+    final Duration duration;
+    final double liveFraction;
+    if (windowVisible) {
+      final snapshot = ref.watch(
+        playerControllerProvider.select((s) {
+          final durationMs = s.duration.inMilliseconds;
+          final bucket = durationMs > 0
+              ? ((s.position.inMilliseconds.clamp(0, durationMs) *
+                        _kProgressBuckets) ~/
+                    durationMs)
+              : 0;
+          return (duration: s.duration, bucket: bucket);
+        }),
+      );
+      duration = snapshot.duration;
+      liveFraction = duration.inMilliseconds > 0
+          ? (snapshot.bucket / _kProgressBuckets).clamp(0.0, 1.0)
+          : 0.0;
+    } else {
+      final current = ref.read(playerControllerProvider);
+      duration = current.duration;
+      liveFraction = duration.inMilliseconds > 0
+          ? (current.position.inMilliseconds / duration.inMilliseconds).clamp(
+              0.0,
+              1.0,
+            )
+          : 0.0;
+    }
     final scheme = Theme.of(context).colorScheme;
-    final liveFraction = duration.inMilliseconds > 0
-        ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-        : 0.0;
     final progressFraction = widget.dragFraction ?? liveFraction;
     final pointerFraction = widget.dragFraction ?? _hoverFraction;
     final canSeek = duration > Duration.zero;
@@ -98,16 +121,18 @@ class _DesktopCapsuleArcScrubberState
               width: width,
               height: height,
               child: IgnorePointer(
-                child: CustomPaint(
-                  size: capsuleSize,
-                  painter: _CapsuleArcPainter(
-                    progress: progressFraction,
-                    darkChrome: widget.darkChrome,
-                    hovered: widget.capsuleHovered || showPointer,
-                    fillColor: fillColor,
-                    trackColor: widget.darkChrome
-                        ? Colors.white.withValues(alpha: 0.14)
-                        : scheme.outlineVariant.withValues(alpha: 0.32),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: capsuleSize,
+                    painter: _CapsuleArcPainter(
+                      progress: progressFraction,
+                      darkChrome: widget.darkChrome,
+                      hovered: widget.capsuleHovered || showPointer,
+                      fillColor: fillColor,
+                      trackColor: widget.darkChrome
+                          ? Colors.white.withValues(alpha: 0.14)
+                          : scheme.outlineVariant.withValues(alpha: 0.32),
+                    ),
                   ),
                 ),
               ),
@@ -371,9 +396,21 @@ Path _capsuleArcPath(Size size) {
     );
 }
 
+Size? _cachedArcSize;
+PathMetric? _cachedArcMetric;
+
+PathMetric _capsuleArcMetric(Size size) {
+  if (_cachedArcSize == size && _cachedArcMetric != null) {
+    return _cachedArcMetric!;
+  }
+  final metric = _capsuleArcPath(size).computeMetrics().first;
+  _cachedArcSize = size;
+  _cachedArcMetric = metric;
+  return metric;
+}
+
 Offset _capsuleArcPoint(double fraction, double width, double height) {
-  final path = _capsuleArcPath(Size(width, height));
-  final metric = path.computeMetrics().first;
+  final metric = _capsuleArcMetric(Size(width, height));
   return metric
           .getTangentForOffset(metric.length * fraction.clamp(0.0, 1.0))
           ?.position ??
@@ -399,8 +436,7 @@ class _CapsuleArcPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= size.height) return;
     if (progress <= 0) return;
-    final path = _capsuleArcPath(size);
-    final metric = path.computeMetrics().first;
+    final metric = _capsuleArcMetric(size);
     final active = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round

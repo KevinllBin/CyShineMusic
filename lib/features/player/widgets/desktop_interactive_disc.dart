@@ -11,7 +11,9 @@ const double _kPerspectiveDepth = 0.0011;
 const double _kMaxParallaxPx = 6.0;
 const double _kPressScaleDelta = 0.025;
 const double _kTrackingRate = 26;
-const double _kReleaseRate = 20;
+const double _kReleaseRate = 11;
+const double _kHoverRiseRate = 5.5;
+const double _kHoverFallRate = 6.5;
 const double _kSettleEpsilon = 0.0005;
 
 /// Tilts the desktop cover around its center while tracking the pointer in the
@@ -50,6 +52,7 @@ class _DesktopInteractiveDiscState extends State<DesktopInteractiveDisc>
   Offset _tilt = Offset.zero;
   Offset _tiltVelocity = Offset.zero;
   Matrix4 _transform = Matrix4.identity();
+  double _hoverAmount = 0;
   double _intensity = 0;
   double _press = 0;
 
@@ -74,6 +77,7 @@ class _DesktopInteractiveDiscState extends State<DesktopInteractiveDisc>
     _ticker.stop();
     _hovered = _pressed = false;
     _targetTilt = _tilt = _tiltVelocity = Offset.zero;
+    _hoverAmount = 0;
     _intensity = _press = 0;
     _transform = Matrix4.identity();
     // The reflection is a sibling and may already have built this frame.
@@ -104,29 +108,40 @@ class _DesktopInteractiveDiscState extends State<DesktopInteractiveDisc>
     _lastElapsed = elapsed;
     if (dt <= 0) return;
 
+    // Let the visual amplitude arrive after the pointer. Entering the disc at
+    // its edge can produce a full-size target in one event, so this envelope
+    // keeps the first frames quiet and carries its current value across quick
+    // enter/exit cycles.
+    final hoverTarget = _hovered ? 1.0 : 0.0;
+    final hoverRate = _hovered ? _kHoverRiseRate : _kHoverFallRate;
+    final hoverDecay = math.exp(-hoverRate * dt);
+    _hoverAmount = hoverTarget + (_hoverAmount - hoverTarget) * hoverDecay;
+
     // A critically damped step keeps velocity continuous when the mouse changes
     // direction. Use the frame's actual duration, independent of mouse poll rate.
     final rate = (_hovered || _pressed) ? _kTrackingRate : _kReleaseRate;
     final decay = math.exp(-rate * dt);
-    final delta = _tilt - _targetTilt;
+    final targetTilt = _targetTilt * _hoverAmount;
+    final delta = _tilt - targetTilt;
     final carry = _tiltVelocity + delta * rate;
-    _tilt = _targetTilt + (delta + carry * dt) * decay;
+    _tilt = targetTilt + (delta + carry * dt) * decay;
     _tiltVelocity = (_tiltVelocity - carry * (rate * dt)) * decay;
 
-    final targetIntensity = _hovered ? 1.0 : 0.0;
+    final targetIntensity = _hoverAmount;
     final targetPress = _pressed ? 1.0 : 0.0;
-    _intensity += (targetIntensity - _intensity) * (1 - decay);
+    _intensity = targetIntensity;
     _press += (targetPress - _press) * (1 - decay);
 
     final settled =
-        (_targetTilt - _tilt).distance < _kSettleEpsilon &&
+        (targetTilt - _tilt).distance < _kSettleEpsilon &&
         _tiltVelocity.distance < rate * _kSettleEpsilon &&
-        (targetIntensity - _intensity).abs() < _kSettleEpsilon &&
+        (hoverTarget - _hoverAmount).abs() < _kSettleEpsilon &&
         (targetPress - _press).abs() < _kSettleEpsilon;
     if (settled) {
-      _tilt = _targetTilt;
+      _hoverAmount = hoverTarget;
+      _tilt = _targetTilt * _hoverAmount;
       _tiltVelocity = Offset.zero;
-      _intensity = targetIntensity;
+      _intensity = _hoverAmount;
       _press = targetPress;
       _ticker.stop();
     }

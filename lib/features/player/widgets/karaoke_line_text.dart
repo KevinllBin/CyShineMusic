@@ -8,9 +8,11 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
+import '../../../theme/app_motion.dart';
 import '../lyric_parser.dart';
 
 const _dimAlpha = 0.3;
+const _hoverDimAlpha = 0.75;
 const _clockCorrectionMs = 200.0;
 const _clockDiscontinuityMs = 160.0;
 const _colorDuration = Duration(milliseconds: 700);
@@ -25,6 +27,7 @@ class KaraokeLineText extends StatefulWidget {
     required this.playing,
     required this.buffering,
     required this.active,
+    this.hovered = false,
   });
 
   final KaraokeLyricLine line;
@@ -32,6 +35,7 @@ class KaraokeLineText extends StatefulWidget {
   final ValueListenable<bool> playing;
   final ValueListenable<bool> buffering;
   final bool active;
+  final bool hovered;
 
   @override
   KaraokeLineTextState createState() => KaraokeLineTextState();
@@ -45,6 +49,7 @@ class KaraokeLineTextState extends State<KaraokeLineText>
   late double _anchorPositionMs;
   double _anchorErrorMs = 0;
   late final AnimationController _emphasis;
+  late final AnimationController _hover;
   late final Listenable _repaint;
   _LyricParagraph? _paragraph;
   bool _reduceMotion = false;
@@ -63,7 +68,12 @@ class KaraokeLineTextState extends State<KaraokeLineText>
       value: widget.active ? 1 : 0,
       duration: _colorDuration,
     );
-    _repaint = Listenable.merge([_position, _emphasis]);
+    _hover = AnimationController(
+      vsync: this,
+      value: widget.hovered ? 1 : 0,
+      duration: AppMotion.short,
+    );
+    _repaint = Listenable.merge([_position, _emphasis, _hover]);
     _ticker = createTicker((_) => _publish());
     _emphasis.addStatusListener((_) => _syncClock());
     widget.anchorMs.addListener(_handleAnchor);
@@ -76,7 +86,10 @@ class KaraokeLineTextState extends State<KaraokeLineText>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    if (_reduceMotion) _emphasis.value = widget.active ? 1 : 0;
+    if (_reduceMotion) {
+      _emphasis.value = widget.active ? 1 : 0;
+      _hover.value = widget.hovered ? 1 : 0;
+    }
   }
 
   @override
@@ -101,6 +114,14 @@ class KaraokeLineTextState extends State<KaraokeLineText>
         _emphasis.value = target;
       } else {
         unawaited(_emphasis.animateTo(target, curve: _colorCurve));
+      }
+    }
+    if (widget.hovered != oldWidget.hovered) {
+      final target = widget.hovered ? 1.0 : 0.0;
+      if (_reduceMotion) {
+        _hover.value = target;
+      } else {
+        unawaited(_hover.animateTo(target, curve: AppMotion.emphasized));
       }
     }
     _syncClock();
@@ -180,6 +201,7 @@ class KaraokeLineTextState extends State<KaraokeLineText>
     widget.buffering.removeListener(_handlePlayback);
     _ticker.dispose();
     _emphasis.dispose();
+    _hover.dispose();
     _position.dispose();
     _paragraph?.dispose();
     super.dispose();
@@ -229,12 +251,11 @@ class KaraokeLineTextState extends State<KaraokeLineText>
               constraints.maxWidth,
             );
           }
-          if (!_reduceMotion) {
-            if (widget.active) {
-              paragraph.prepareGlyphAtlas();
-            } else {
-              paragraph.prepareStaticImage();
-            }
+          if (widget.active) {
+            paragraph.prepareSweep();
+            if (!_reduceMotion) paragraph.prepareGlyphAtlas();
+          } else if (!_reduceMotion) {
+            paragraph.prepareStaticImage();
           }
           return CustomPaint(
             size: Size(paragraph.width, paragraph.text.height + paragraph.lift),
@@ -242,6 +263,7 @@ class KaraokeLineTextState extends State<KaraokeLineText>
               paragraph,
               _position,
               _emphasis,
+              _hover,
               _repaint,
               ink: ink,
               tintMask: tintMask,
@@ -291,18 +313,24 @@ class _LyricParagraph {
     this.width,
   ) {
     final raw = line.words.map((word) => word.text).join();
-    final content = raw.trim();
-    final trimOffset = raw.length - raw.trimLeft().length;
+    _trimOffset = raw.length - raw.trimLeft().length;
     final fontSize = scaler.scale(style.fontSize ?? 32);
     lift = (fontSize * pixelRatio * 0.1).roundToDouble() / pixelRatio;
     feather = fontSize * 0.25;
     liftRange = fontSize * 3;
     text = TextPainter(
-      text: TextSpan(text: content, style: style),
+      text: TextSpan(text: raw.trim(), style: style),
       textDirection: direction,
       textScaler: scaler,
       locale: locale,
     )..layout(maxWidth: width);
+  }
+
+  // Only the active line needs grapheme boxes and word-to-pixel mapping.
+  // Cached rows and rows skipped during the initial seek only need text layout.
+  void prepareSweep() {
+    if (visualLines.isNotEmpty) return;
+    final content = text.text!.toPlainText();
     var start = 0.0;
     for (final metrics in text.computeLineMetrics()) {
       final top = metrics.baseline - metrics.ascent;
@@ -348,7 +376,7 @@ class _LyricParagraph {
         glyphs.add(glyph);
       }
     }
-    var offset = -trimOffset;
+    var offset = -_trimOffset;
     for (final word in line.words) {
       final next = offset + word.text.length;
       final from = offset.clamp(0, content.length);
@@ -394,6 +422,7 @@ class _LyricParagraph {
   final TextDirection direction;
   final Locale? locale;
   final double width;
+  late final int _trimOffset;
   late final TextPainter text;
   late final double lift;
   late final double feather;
@@ -580,6 +609,7 @@ class _KaraokePainter extends CustomPainter {
     this.paragraph,
     this.position,
     this.emphasis,
+    this.hover,
     Listenable repaint, {
     required this.ink,
     required this.tintMask,
@@ -590,6 +620,7 @@ class _KaraokePainter extends CustomPainter {
   final _LyricParagraph paragraph;
   final ValueListenable<double> position;
   final Animation<double> emphasis;
+  final Animation<double> hover;
   final Color ink;
   final bool tintMask;
   final bool active;
@@ -602,7 +633,8 @@ class _KaraokePainter extends CustomPainter {
     if (size.width <= 0) return;
     final p = paragraph;
     final ms = position.value;
-    final peak = _dimAlpha + (1 - _dimAlpha) * emphasis.value;
+    final baseAlpha = _dimAlpha + (_hoverDimAlpha - _dimAlpha) * hover.value;
+    final peak = baseAlpha + (1 - baseAlpha) * emphasis.value;
     final tint = tintMask ? _inkFilter : null;
     if (!active) {
       final dy = !reduceMotion && ms < p.line.startMs ? p.lift : 0.0;
@@ -698,6 +730,7 @@ class _KaraokePainter extends CustomPainter {
       paragraph != oldDelegate.paragraph ||
       position != oldDelegate.position ||
       emphasis != oldDelegate.emphasis ||
+      hover != oldDelegate.hover ||
       ink != oldDelegate.ink ||
       tintMask != oldDelegate.tintMask ||
       active != oldDelegate.active ||

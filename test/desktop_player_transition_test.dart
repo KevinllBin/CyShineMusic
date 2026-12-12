@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
+import 'package:cy_shine_music/core/services/desktop_window_service.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/player/lyric_parser.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
@@ -16,6 +18,7 @@ import 'package:cy_shine_music/features/player/player_controller.dart';
 import 'package:cy_shine_music/features/player/widgets/lyrics_panel.dart';
 import 'package:cy_shine_music/features/shell/desktop_app_shell.dart';
 import 'package:cy_shine_music/features/shell/player_pull_scope.dart';
+import 'package:cy_shine_music/features/shell/player_transition.dart';
 import 'package:cy_shine_music/features/shell/widgets/desktop_player_transition_layer.dart';
 import 'package:cy_shine_music/features/shell/widgets/player_surface_clipper.dart';
 
@@ -109,6 +112,15 @@ void main() {
         find.byKey(const ValueKey('desktop-player-shared-disc')),
         findsNothing,
       );
+
+      await tester.tapAt(capsuleRect.center, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.text('定时关闭'), findsOneWidget);
+      // Startup prewarms the player layer offstage, so right-clicking keeps it
+      // hidden rather than revealing it.
+      expect(find.byKey(const ValueKey('desktop-player-view')), findsNothing);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
 
       // Tap the capsule to expand the player.
       await tester.tapAt(capsuleRect.center);
@@ -211,7 +223,26 @@ void main() {
         findsOneWidget,
       );
 
-      // Settle fully closed.
+      // Settle fully closed: player overlay unmounts to free off-player GPU
+      // textures and lyric listeners.
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('desktop-player-view'), skipOffstage: false),
+        findsNothing,
+      );
+      // Once unmounted, right-clicking the capsule opens the menu without
+      // warming or mounting the player view.
+      await tester.tapAt(
+        resizedCapsuleRect.center,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('定时关闭'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('desktop-player-view'), skipOffstage: false),
+        findsNothing,
+      );
+      await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('desktop-capsule-concentric-disc')),
@@ -230,6 +261,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(
+        find.byKey(const ValueKey('desktop-player-view'), skipOffstage: false),
+        findsNothing,
+      );
+      expect(
         find.byKey(const ValueKey('desktop-capsule-concentric-disc')),
         findsOneWidget,
       );
@@ -240,11 +275,106 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'DesktopAppShell pauses animations and live position renders while hidden to tray and refreshes on restore',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        DesktopWindowService.setWindowVisibleForTesting(true);
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      final audioHandler = PlayerAudioHandler();
+      final router = _buildTestRouter(initialLocation: '/player');
+      addTearDown(router.dispose);
+
+      late _FakePlayerController controller;
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          playerAudioHandlerProvider.overrideWithValue(audioHandler),
+          playerControllerProvider.overrideWith((ref) {
+            controller = _FakePlayerController(
+              ref,
+              _sampleState().copyWith(playing: true),
+            );
+            return controller;
+          }),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        unawaited(audioHandler.disposeHandler());
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            builder: buildPrismTestEnvironment,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final transition = PlayerTransitionScope.maybeOf(
+        tester.element(find.byKey(const ValueKey('desktop-player-view'))),
+      )!;
+      final turnsBefore = transition.rotation.value;
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(transition.rotation.value, greaterThan(turnsBefore));
+      expect(find.text('00:42 / 03:07'), findsOneWidget);
+
+      // Hide window to tray: tickers disable, rotation stops, and live position
+      // updates stop scheduling frames (pumpAndSettle completes cleanly even
+      // while playing == true).
+      DesktopWindowService.setWindowVisibleForTesting(false);
+      await tester.pumpAndSettle();
+
+      final hiddenTurns = transition.rotation.value;
+      controller.setPosition(const Duration(minutes: 1, seconds: 25));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(transition.rotation.value, hiddenTurns);
+      expect(
+        TickerMode.valuesOf(
+          tester.element(find.byKey(const ValueKey('desktop-player-view'))),
+        ).enabled,
+        isFalse,
+      );
+      // Capsule time stays frozen while hidden instead of repainting in tray.
+      expect(find.text('00:42 / 03:07'), findsOneWidget);
+
+      // Restore window from tray: UI immediately re-renders fresh playback time
+      // and resumes rotation.
+      DesktopWindowService.setWindowVisibleForTesting(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(
+        TickerMode.valuesOf(
+          tester.element(find.byKey(const ValueKey('desktop-player-view'))),
+        ).enabled,
+        isTrue,
+      );
+      expect(find.text('01:25 / 03:07'), findsOneWidget);
+      expect(transition.rotation.value, greaterThan(hiddenTurns));
+
+      // Pause playback before teardown so no timers remain active.
+      controller.setPlaying(false);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
-GoRouter _buildTestRouter() {
+GoRouter _buildTestRouter({String initialLocation = '/songs'}) {
   return GoRouter(
-    initialLocation: '/songs',
+    initialLocation: initialLocation,
     routes: [
       ShellRoute(
         builder: (context, state, child) => DesktopAppShell(
@@ -313,6 +443,14 @@ PlayerState _sampleState() => const PlayerState(
 class _FakePlayerController extends PlayerController {
   _FakePlayerController(super.ref, PlayerState initial) {
     state = initial;
+  }
+
+  void setPosition(Duration position) {
+    state = state.copyWith(position: position);
+  }
+
+  void setPlaying(bool playing) {
+    state = state.copyWith(playing: playing);
   }
 
   @override

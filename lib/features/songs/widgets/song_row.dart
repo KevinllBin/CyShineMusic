@@ -4,11 +4,12 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/services/desktop_window_service.dart';
 import '../../../core/services/embedded_artwork_cache.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/cover_radius.dart';
@@ -284,27 +285,40 @@ class _PlayingEqualizer extends StatefulWidget {
   State<_PlayingEqualizer> createState() => _PlayingEqualizerState();
 }
 
-class _PlayingEqualizerState extends State<_PlayingEqualizer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 920),
-  );
+class _PlayingEqualizerState extends State<_PlayingEqualizer> {
+  static const _kPeriodMicros = 920000;
+  static const _kInterval = Duration(milliseconds: 50); // 20 FPS
+
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0.32);
+  final Stopwatch _stopwatch = Stopwatch();
+  Timer? _timer;
+  int _lastMicros = 0;
   bool _motionDisabled = false;
+  bool _windowVisible = DesktopWindowService.isWindowVisibleSync;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+  bool _tickerModeEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    _windowVisible = DesktopWindowService.isWindowVisibleSync;
+    DesktopWindowService.windowVisibleListenable.addListener(
+      _handleWindowVisibilityChanged,
+    );
     _syncAnimation();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disabled = MediaQuery.disableAnimationsOf(context);
-    if (_motionDisabled != disabled) {
-      _motionDisabled = disabled;
+    _motionDisabled = MediaQuery.disableAnimationsOf(context);
+    final nextTickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(_tickerModeNotifier, nextTickerMode)) {
+      _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
+      _tickerModeNotifier = nextTickerMode;
+      nextTickerMode.addListener(_handleTickerModeChanged);
     }
+    _tickerModeEnabled = nextTickerMode.value.enabled;
     _syncAnimation();
   }
 
@@ -314,56 +328,101 @@ class _PlayingEqualizerState extends State<_PlayingEqualizer>
     if (oldWidget.active != widget.active) _syncAnimation();
   }
 
+  void _handleWindowVisibilityChanged() {
+    final visible = DesktopWindowService.isWindowVisibleSync;
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    _syncAnimation();
+  }
+
+  void _handleTickerModeChanged() {
+    final enabled = _tickerModeNotifier?.value.enabled ?? true;
+    if (_tickerModeEnabled == enabled) return;
+    _tickerModeEnabled = enabled;
+    _syncAnimation();
+  }
+
   void _syncAnimation() {
-    if (widget.active && !_motionDisabled) {
-      if (!_controller.isAnimating) _controller.repeat();
+    final run =
+        widget.active &&
+        !_motionDisabled &&
+        _tickerModeEnabled &&
+        _windowVisible;
+    if (run) {
+      if (_timer == null) {
+        _stopwatch.start();
+        _lastMicros = _stopwatch.elapsedMicroseconds;
+        _timer = Timer.periodic(_kInterval, _onStep);
+      }
     } else {
-      _controller
-        ..stop()
-        ..value = 0.32;
+      _timer?.cancel();
+      _timer = null;
+      _stopwatch.stop();
+      if (!widget.active || _motionDisabled) {
+        _progress.value = 0.32;
+      }
     }
+  }
+
+  void _onStep(Timer _) {
+    final now = _stopwatch.elapsedMicroseconds;
+    final rawDelta = now - _lastMicros;
+    _lastMicros = now;
+    final step = rawDelta <= 0 || rawDelta > 200000
+        ? _kInterval.inMicroseconds
+        : rawDelta;
+    _progress.value = (_progress.value + step / _kPeriodMicros) % 1.0;
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    DesktopWindowService.windowVisibleListenable.removeListener(
+      _handleWindowVisibilityChanged,
+    );
+    _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
+    _timer?.cancel();
+    _timer = null;
+    _stopwatch.stop();
+    _progress.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.primary;
-    return ExcludeSemantics(
-      child: SizedBox(
-        width: 14,
-        height: 16,
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final phase = _controller.value * math.pi * 2;
-            final heights = _motionDisabled
-                ? const [7.0, 13.0, 9.0]
-                : [
-                    6 + 5 * (0.5 + 0.5 * math.sin(phase)),
-                    7 + 7 * (0.5 + 0.5 * math.sin(phase + 2.1)),
-                    5 + 6 * (0.5 + 0.5 * math.sin(phase + 4.2)),
-                  ];
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final height in heights)
-                  Container(
-                    width: 2.6,
-                    height: height,
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(999),
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: SizedBox(
+          width: 14,
+          height: 16,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _progress,
+            builder: (context, value, _) {
+              final phase = value * math.pi * 2;
+              final heights = _motionDisabled
+                  ? const [7.0, 13.0, 9.0]
+                  : [
+                      6 + 5 * (0.5 + 0.5 * math.sin(phase)),
+                      7 + 7 * (0.5 + 0.5 * math.sin(phase + 2.1)),
+                      5 + 6 * (0.5 + 0.5 * math.sin(phase + 4.2)),
+                    ];
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final height in heights)
+                    Container(
+                      width: 2.6,
+                      height: height,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
-                  ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

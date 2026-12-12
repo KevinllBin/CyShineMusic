@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -9,12 +8,16 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/settings_store.dart';
 import '../../shell/player_transition.dart';
+import '../../shell/widgets/desktop_bottom_player_bar.dart';
 import '../../shell/widgets/desktop_floating_player_capsule.dart';
+import '../../shell/widgets/desktop_window_visibility.dart';
 import '../player_controller.dart';
+import 'desktop_disc_rhythm_waves.dart';
 import 'desktop_interactive_disc.dart';
 import 'desktop_player_controls.dart';
 import 'lyrics_panel.dart';
 import 'spinning_cover_art.dart';
+import 'track_change_switcher.dart';
 
 const double _kDesktopStageAnchor = 0.50;
 const SpringDescription _kLyricsToggleSpring = SpringDescription(
@@ -34,8 +37,9 @@ const Duration _kLyricsShowDuration = Duration(milliseconds: 620);
 ///   clicking again returns the disc to 25% before revealing the lyrics.
 /// - Hovering the disc applies a smooth 3D perspective tilt, counter-parallax,
 ///   and soft specular highlight glare.
-/// - Bottom: uses the single unified [DesktopFloatingPlayerCapsule] (mounted
-///   once in [DesktopAppShell] when inside the shell, or inline when standalone).
+/// - Bottom: uses the selected desktop playback bar. The capsule remains the
+///   default, while the optional full-width bar is mounted inline here when
+///   this view owns the bottom controls.
 class DesktopPlayerView extends ConsumerStatefulWidget {
   const DesktopPlayerView({
     super.key,
@@ -144,13 +148,21 @@ class _DesktopPlayerViewState extends ConsumerState<DesktopPlayerView>
     );
     final showTranslation = ref.watch(desktopPlayerShowTranslationProvider);
     final hideLyrics = ref.watch(desktopPlayerHideLyricsProvider);
+    final docked = ref.watch(
+      settingsProvider.select(
+        (s) => s.navigationMode == AppNavigationMode.native,
+      ),
+    );
 
     return Stack(
       key: const ValueKey('desktop-player-view'),
       fit: StackFit.expand,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(0, 48, 0, 104),
+          padding: EdgeInsets.only(
+            top: docked ? 40 : 48,
+            bottom: docked ? kDesktopBottomPlayerBarHeight : 104,
+          ),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final stageWidth = constraints.maxWidth;
@@ -181,88 +193,104 @@ class _DesktopPlayerViewState extends ConsumerState<DesktopPlayerView>
                     ),
                   ),
                   Positioned(
-                    left: stageWidth * 0.5,
+                    // Keep the lyric column visually lighter than the vinyl
+                    // stage. The max width prevents a wide monitor from
+                    // turning the right half into an oversized text canvas.
+                    left: stageWidth * 0.5 + 8,
                     right: 52,
-                    top: 0,
-                    bottom: 0,
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([
-                        widget.lyricsProgress ?? widget.progress,
-                        _lyricsFadeController,
-                      ]),
-                      child: KeyedSubtree(
-                        key: const ValueKey('desktop-player-lyrics'),
-                        child: LyricsPanel(
-                          horizontalPadding: 16,
-                          scrollAnchor: _kDesktopStageAnchor,
-                          centerFirstLine: true,
-                          showTranslationOverride: showTranslation,
-                          showTranslationToggle: false,
-                        ),
-                      ),
-                      builder: (context, child) {
-                        final staged = widget.lyricsProgress;
-                        final double stageOpacity;
-                        final double stageOffsetY;
-                        if (staged != null) {
-                          final t = staged.value.clamp(0.0, 1.0);
-                          stageOpacity = PlayerMotion.interval(t, 0.0, 0.78);
-                          final travel =
-                              staged.status == AnimationStatus.reverse
-                              ? 14.0
-                              : 64.0;
-                          stageOffsetY = (1 - t) * travel;
-                        } else {
-                          final t = PlayerMotion.interval(
-                            widget.progress.value,
-                            0.26,
-                            0.88,
-                          );
-                          stageOpacity = t;
-                          stageOffsetY = (1 - t) * 18.0;
-                        }
-
-                        final fadeValue = _lyricsFadeController.value.clamp(
-                          0.0,
-                          1.0,
-                        );
-                        final hiding =
-                            _lyricsFadeController.status ==
-                            AnimationStatus.reverse;
-                        final double toggleOpacity;
-                        final double toggleOffsetX;
-                        if (hiding) {
-                          toggleOpacity = fadeValue;
-                          toggleOffsetX = (1 - fadeValue) * 22.0;
-                        } else {
-                          final reveal = PlayerMotion.interval(
-                            fadeValue,
-                            0.44,
-                            1.0,
-                          );
-                          final eased = Curves.easeOutCubic.transform(reveal);
-                          toggleOpacity = eased;
-                          toggleOffsetX = (1 - eased) * 18.0;
-                        }
-
-                        final combinedOpacity = (stageOpacity * toggleOpacity)
-                            .clamp(0.0, 1.0);
-                        // Keep IgnorePointer + Opacity + Transform permanently
-                        // mounted with identical tree shape so reaching t == 1
-                        // or toggling visibility never destroys and remounts
-                        // LyricsPanel / scroll state.
-                        return IgnorePointer(
-                          ignoring: combinedOpacity <= 0.01,
-                          child: Opacity(
-                            key: const ValueKey('desktop-player-lyrics-opacity'),
-                            opacity: combinedOpacity,
-                            child: Transform.translate(
-                              offset: Offset(toggleOffsetX, stageOffsetY),
-                              child: child,
+                    top: 24,
+                    bottom: 38,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            widget.lyricsProgress ?? widget.progress,
+                            _lyricsFadeController,
+                          ]),
+                          child: KeyedSubtree(
+                            key: const ValueKey('desktop-player-lyrics'),
+                            child: LyricsPanel(
+                              horizontalPadding: 16,
+                              scrollAnchor: _kDesktopStageAnchor,
+                              centerFirstLine: true,
+                              showTranslationOverride: showTranslation,
+                              showTranslationToggle: false,
                             ),
                           ),
-                        );
-                      },
+                          builder: (context, child) {
+                            final staged = widget.lyricsProgress;
+                            final double stageOpacity;
+                            final double stageOffsetY;
+                            if (staged != null) {
+                              final t = staged.value.clamp(0.0, 1.0);
+                              stageOpacity = PlayerMotion.interval(
+                                t,
+                                0.0,
+                                0.78,
+                              );
+                              final travel =
+                                  staged.status == AnimationStatus.reverse
+                                  ? 14.0
+                                  : 64.0;
+                              stageOffsetY = (1 - t) * travel;
+                            } else {
+                              final t = PlayerMotion.interval(
+                                widget.progress.value,
+                                0.26,
+                                0.88,
+                              );
+                              stageOpacity = t;
+                              stageOffsetY = (1 - t) * 18.0;
+                            }
+
+                            final fadeValue = _lyricsFadeController.value.clamp(
+                              0.0,
+                              1.0,
+                            );
+                            final hiding =
+                                _lyricsFadeController.status ==
+                                AnimationStatus.reverse;
+                            final double toggleOpacity;
+                            final double toggleOffsetX;
+                            if (hiding) {
+                              toggleOpacity = fadeValue;
+                              toggleOffsetX = (1 - fadeValue) * 22.0;
+                            } else {
+                              final reveal = PlayerMotion.interval(
+                                fadeValue,
+                                0.44,
+                                1.0,
+                              );
+                              final eased = Curves.easeOutCubic.transform(
+                                reveal,
+                              );
+                              toggleOpacity = eased;
+                              toggleOffsetX = (1 - eased) * 18.0;
+                            }
+
+                            final combinedOpacity =
+                                (stageOpacity * toggleOpacity).clamp(0.0, 1.0);
+                            // Keep IgnorePointer + Opacity + Transform
+                            // permanently mounted so the lyric scroll state
+                            // survives the reveal and hide animations.
+                            return IgnorePointer(
+                              ignoring: combinedOpacity <= 0.01,
+                              child: Opacity(
+                                key: const ValueKey(
+                                  'desktop-player-lyrics-opacity',
+                                ),
+                                opacity: combinedOpacity,
+                                child: Transform.translate(
+                                  offset: Offset(toggleOffsetX, stageOffsetY),
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -270,17 +298,44 @@ class _DesktopPlayerViewState extends ConsumerState<DesktopPlayerView>
             },
           ),
         ),
+        if (!docked)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: kDesktopBottomWaveHeight,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: widget.progress,
+                builder: (context, _) {
+                  if (widget.progress.value < 1 ||
+                      !DesktopWindowVisibility.of(context)) {
+                    return const SizedBox.shrink();
+                  }
+                  return const RepaintBoundary(
+                    child: DesktopBottomSpectrum(
+                      waveformKey: ValueKey('desktop-capsule-player-waveform'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         if (widget.showBottomCapsule)
           Positioned(
-            left: 24,
-            right: 24,
-            bottom: 24,
-            child: Center(
-              child: DesktopFloatingPlayerCapsule(
-                inFullPlayer: true,
-                onOpenPlayer: () {},
-                onDismissPlayer: () => widget.onDismissRequested(),
-                onToggleQueue: widget.onToggleQueue,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: docked ? 0 : 24),
+              child: Center(
+                child: DesktopFloatingPlayerCapsule(
+                  docked: docked,
+                  inFullPlayer: true,
+                  onOpenPlayer: () {},
+                  onDismissPlayer: () => widget.onDismissRequested(),
+                  onToggleQueue: widget.onToggleQueue,
+                ),
               ),
             ),
           ),
@@ -319,55 +374,74 @@ class _DesktopVinylStage extends StatelessWidget {
         final colWidth = stageWidth * 0.5;
         final discSize = math
             .min(colWidth * 0.52, stageHeight * 0.58)
-            .clamp(220.0, 460.0);
+            .clamp(220.0, 480.0);
         final discTop = (stageHeight * _kDesktopStageAnchor - discSize / 2)
             .clamp(0.0, math.max(0.0, stageHeight - discSize))
             .toDouble();
+        final trackKey = track?.id ?? 'empty';
         // Shadows are rendered by DesktopInteractiveDisc so they track the 3D
         // tilt angle cleanly without doubling up.
-        final discFace = _buildDisc(discSize);
-        final reflectionDisc = _buildDisc(discSize);
+        final discFace = TrackChangeSwitcher(
+          transitionKey: 'desktop-stage-disc:$trackKey',
+          alignment: Alignment.center,
+          incomingOffset: const Offset(0, 0.14),
+          // The incoming record starts oversized and rises from below. The
+          // outgoing record keeps its first frame at rest, then eases upward
+          // while settling to 80% before its fade completes.
+          scaleBegin: 1.5,
+          outgoingScaleEnd: 0.8,
+          expand: true,
+          duration: const Duration(milliseconds: 300),
+          child: _buildDisc(discSize, animateRings: true),
+        );
+        // Apply the isotropic blur inside SpinningCoverArt's cached artwork
+        // boundary so rotating frames never rerun a 332x332 Gaussian blur pass.
+        final reflectionDisc = TrackChangeSwitcher(
+          transitionKey: 'desktop-stage-disc-reflection:$trackKey',
+          alignment: Alignment.topCenter,
+          incomingOffset: const Offset(0, 0.14),
+          scaleBegin: 1.5,
+          outgoingScaleEnd: 0.8,
+          expand: true,
+          duration: const Duration(milliseconds: 300),
+          child: _buildDisc(discSize, blurSigma: 0.8, animateRings: false),
+        );
         const reflectionGap = 2.0;
         final reflectionHeight = (discSize * 0.62).floorToDouble();
 
         final reflectionContent = IgnorePointer(
-          child: ValueListenableBuilder<Matrix4>(
-            valueListenable: discTransform,
-            child: _StageReflectionVisibility(
-              progress: progress,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.0, 0.28, 0.62, 0.88, 1.0],
-                  colors: [
-                    Color(0x5CFFFFFF),
-                    Color(0x30FFFFFF),
-                    Color(0x0EFFFFFF),
-                    Color(0x00FFFFFF),
-                    Color(0x00FFFFFF),
-                  ],
-                ).createShader(bounds),
-                // Inset the inner clip from the bottom edge of the
-                // ShaderMask layer while the gradient reaches 0 by stop
-                // 0.88, so fractional-DPI rounding can never leave an
-                // unmasked 1px row.
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.topCenter,
-                      minWidth: discSize,
-                      maxWidth: discSize,
-                      minHeight: discSize,
-                      maxHeight: discSize,
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: 0.8,
-                          sigmaY: 0.8,
-                          tileMode: TileMode.decal,
-                        ),
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<Matrix4>(
+              valueListenable: discTransform,
+              child: _StageReflectionVisibility(
+                progress: progress,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.28, 0.62, 0.88, 1.0],
+                    colors: [
+                      Color(0x5CFFFFFF),
+                      Color(0x30FFFFFF),
+                      Color(0x0EFFFFFF),
+                      Color(0x00FFFFFF),
+                      Color(0x00FFFFFF),
+                    ],
+                  ).createShader(bounds),
+                  // Inset the inner clip from the bottom edge of the
+                  // ShaderMask layer while the gradient reaches 0 by stop
+                  // 0.88, so fractional-DPI rounding can never leave an
+                  // unmasked 1px row.
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topCenter,
+                        minWidth: discSize,
+                        maxWidth: discSize,
+                        minHeight: discSize,
+                        maxHeight: discSize,
                         child: Transform.flip(
                           flipY: true,
                           child: reflectionDisc,
@@ -377,16 +451,16 @@ class _DesktopVinylStage extends StatelessWidget {
                   ),
                 ),
               ),
+              builder: (context, transform, child) {
+                // Follow the projected lower rim, including its vertical travel
+                // as the disc tilts or is pressed.
+                final rim = Offset(0, discSize / 2);
+                return Transform.translate(
+                  offset: MatrixUtils.transformPoint(transform, rim) - rim,
+                  child: child,
+                );
+              },
             ),
-            builder: (context, transform, child) {
-              // Follow the projected lower rim, including its vertical travel
-              // as the disc tilts or is pressed.
-              final rim = Offset(0, discSize / 2);
-              return Transform.translate(
-                offset: MatrixUtils.transformPoint(transform, rim) - rim,
-                child: child,
-              );
-            },
           ),
         );
 
@@ -445,7 +519,11 @@ class _DesktopVinylStage extends StatelessWidget {
     );
   }
 
-  Widget _buildDisc(double discSize) {
+  Widget _buildDisc(
+    double discSize, {
+    double blurSigma = 0,
+    required bool animateRings,
+  }) {
     final current = track;
     if (square) {
       return SizedBox.square(
@@ -455,6 +533,8 @@ class _DesktopVinylStage extends StatelessWidget {
             : SpinningCoverArt(
                 track: current,
                 size: discSize,
+                blurSigma: blurSigma,
+                animateArtwork: false,
                 placeholder: _EmptyDisc(
                   size: discSize,
                   square: true,
@@ -466,26 +546,7 @@ class _DesktopVinylStage extends StatelessWidget {
     }
 
     final innerCoverSize = discSize * 0.65;
-    return Container(
-      width: discSize,
-      height: discSize,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: const RadialGradient(
-          colors: [
-            Color(0xFF0A0A0C),
-            Color(0xFF141418),
-            Color(0xFF09090B),
-            Color(0xFF050507),
-          ],
-          stops: [0.62, 0.76, 0.90, 1.0],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.05),
-          width: 1.0,
-        ),
-      ),
-      alignment: Alignment.center,
+    final innerCover = Center(
       child: ClipOval(
         child: SizedBox.square(
           dimension: innerCoverSize,
@@ -498,6 +559,8 @@ class _DesktopVinylStage extends StatelessWidget {
               : SpinningCoverArt(
                   track: current,
                   size: innerCoverSize,
+                  blurSigma: blurSigma,
+                  animateArtwork: false,
                   placeholder: _EmptyDisc(
                     size: innerCoverSize,
                     square: false,
@@ -506,6 +569,32 @@ class _DesktopVinylStage extends StatelessWidget {
                 ),
         ),
       ),
+    );
+    return Container(
+      width: discSize,
+      height: discSize,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(
+          colors: [
+            Color(0xFF141416),
+            Color(0xFF101012),
+            Color(0xFF070709),
+            Color(0xFF040406),
+          ],
+          stops: [0.64, 0.78, 0.90, 1.0],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.06),
+          width: 1.0,
+        ),
+      ),
+      child: animateRings
+          ? DesktopDiscRhythmWaves(revealProgress: progress, child: innerCover)
+          : CustomPaint(
+              painter: const DesktopVinylGroovesPainter(innerRatio: 0.65),
+              child: innerCover,
+            ),
     );
   }
 }

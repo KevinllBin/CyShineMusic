@@ -91,7 +91,10 @@ class PlayerTrack {
     );
   }
 
-  factory PlayerTrack.fromHistory(DownloadHistoryEntry entry) {
+  factory PlayerTrack.fromHistory(
+    DownloadHistoryEntry entry, {
+    Uint8List? coverBytes,
+  }) {
     return PlayerTrack(
       id: '${entry.id}:local',
       kind: PlayerTrackKind.localFile,
@@ -101,6 +104,7 @@ class PlayerTrack {
       sourceLabel: entry.source.label,
       qualityLabel: entry.qualityCode,
       coverUrl: entry.picUrl,
+      coverBytes: coverBytes,
       localPath: entry.savedPath,
     );
   }
