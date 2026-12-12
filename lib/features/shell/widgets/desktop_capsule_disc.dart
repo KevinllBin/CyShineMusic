@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,8 @@ import '../../../core/ui/cover_image_source.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/spinning_cover_art.dart';
 import '../player_transition.dart';
+import 'desktop_window_visibility.dart';
+import 'periodic_turns_animation.dart';
 
 // The cover is pressed onto the centre label of the record, matching the
 // proportion of the large vinyl on the desktop player stage.
@@ -44,6 +47,7 @@ class DesktopCapsuleDisc extends ConsumerStatefulWidget {
     super.key,
     required this.track,
     required this.size,
+    this.squareCornerRadius,
     this.reflectionHeight = 24,
     this.faceOpacity = 1.0,
     this.faceScale = 1.0,
@@ -52,6 +56,7 @@ class DesktopCapsuleDisc extends ConsumerStatefulWidget {
 
   final PlayerTrack? track;
   final double size;
+  final double? squareCornerRadius;
   final double reflectionHeight;
   final double faceOpacity;
   final double faceScale;
@@ -61,18 +66,18 @@ class DesktopCapsuleDisc extends ConsumerStatefulWidget {
   ConsumerState<DesktopCapsuleDisc> createState() => _DesktopCapsuleDiscState();
 }
 
-class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _turns;
+class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc> {
+  late final PeriodicTurnsAnimation _turns;
   bool _sharedRotation = false;
+  bool _windowVisible = true;
+  bool _disableAnimations = false;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+  bool _tickerModeEnabled = true;
 
   @override
   void initState() {
     super.initState();
-    _turns = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 24),
-    );
+    _turns = PeriodicTurnsAnimation(period: const Duration(seconds: 24));
     _syncRotation();
     ref.listenManual(
       playerControllerProvider.select((s) => s.playing),
@@ -88,23 +93,39 @@ class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _sharedRotation = PlayerTransitionScope.maybeOf(context) != null;
+    _windowVisible = DesktopWindowVisibility.of(context);
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final nextTickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(_tickerModeNotifier, nextTickerMode)) {
+      _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
+      _tickerModeNotifier = nextTickerMode;
+      nextTickerMode.addListener(_handleTickerModeChanged);
+    }
+    _tickerModeEnabled = nextTickerMode.value.enabled;
+    _syncRotation();
+  }
+
+  void _handleTickerModeChanged() {
+    final enabled = _tickerModeNotifier?.value.enabled ?? true;
+    if (_tickerModeEnabled == enabled) return;
+    _tickerModeEnabled = enabled;
     _syncRotation();
   }
 
   void _syncRotation() {
     final rotate =
         !_sharedRotation &&
+        _windowVisible &&
+        _tickerModeEnabled &&
+        !_disableAnimations &&
         ref.read(playerControllerProvider).playing &&
         !ref.read(settingsProvider).squareAlbumCoverEnabled;
-    if (rotate) {
-      if (!_turns.isAnimating) _turns.repeat();
-    } else {
-      _turns.stop(canceled: false);
-    }
+    _turns.sync(active: rotate, interval: const Duration(milliseconds: 50));
   }
 
   @override
   void dispose() {
+    _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
     _turns.dispose();
     super.dispose();
   }
@@ -121,14 +142,37 @@ class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
     );
   }
 
-  Widget _face({required bool square, required Animation<double> turns}) {
+  Widget _face({
+    required bool square,
+    required Animation<double> turns,
+    double blurSigma = 0,
+  }) {
     final size = widget.size;
+    Widget maybeBlur(Widget child) {
+      if (blurSigma <= 0) return child;
+      // An isotropic Gaussian blur commutes with rotation and vertical flip, so
+      // applying it inside RotationTransition + RepaintBoundary lets the raster
+      // cache blur the static artwork once per track instead of every frame.
+      return RepaintBoundary(
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: blurSigma,
+            sigmaY: blurSigma,
+            tileMode: TileMode.decal,
+          ),
+          child: child,
+        ),
+      );
+    }
+
     if (square) {
+      final cornerRadius =
+          widget.squareCornerRadius ?? (size * kSquareCoverRadiusFactor);
       return ClipRRect(
-        borderRadius: BorderRadius.circular(size * kSquareCoverRadiusFactor),
+        borderRadius: BorderRadius.circular(cornerRadius),
         child: SizedBox.square(
           dimension: size,
-          child: _artwork(size, square: true),
+          child: maybeBlur(_artwork(size, square: true)),
         ),
       );
     }
@@ -144,7 +188,9 @@ class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
           child: ClipOval(
             child: SizedBox.square(
               dimension: label,
-              child: RepaintBoundary(child: _artwork(label, square: false)),
+              child: RepaintBoundary(
+                child: maybeBlur(_artwork(label, square: false)),
+              ),
             ),
           ),
         ),
@@ -158,52 +204,54 @@ class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
       settingsProvider.select((s) => s.squareAlbumCoverEnabled),
     );
     final size = widget.size;
-    final turns = PlayerTransitionScope.maybeOf(context)?.rotation ?? _turns;
+    final turns =
+        PlayerTransitionScope.maybeOf(context)?.rotation ?? _turns.animation;
     final face = _face(square: square, turns: turns);
+    final reflectionFace = _face(square: square, turns: turns, blurSigma: 0.8);
     final faceOpacity = widget.faceOpacity.clamp(0.0, 1.0);
     final reflectionOpacity = widget.reflectionOpacity.clamp(0.0, 1.0);
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: Opacity(
-              opacity: faceOpacity,
-              child: Transform.scale(scale: widget.faceScale, child: face),
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Opacity(
+                opacity: faceOpacity,
+                child: Transform.scale(scale: widget.faceScale, child: face),
+              ),
             ),
-          ),
-          if (reflectionOpacity > 0)
-            Positioned(
-              left: 0,
-              top: size,
-              width: size,
-              height: widget.reflectionHeight,
-              child: IgnorePointer(
-                child: Opacity(
-                  opacity: reflectionOpacity,
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: _kReflectionMask.createShader,
-                    // Stop the clip short of the mask's lower edge so
-                    // fractional DPI rounding never leaves an unmasked row of
-                    // the mirror.
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: ClipRect(
-                        child: OverflowBox(
-                          alignment: Alignment.topCenter,
-                          minWidth: size,
-                          maxWidth: size,
-                          minHeight: size,
-                          maxHeight: size,
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(
-                              sigmaX: 0.8,
-                              sigmaY: 0.8,
-                              tileMode: TileMode.decal,
+            if (reflectionOpacity > 0)
+              Positioned(
+                left: 0,
+                top: size,
+                width: size,
+                height: widget.reflectionHeight,
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: Opacity(
+                      opacity: reflectionOpacity,
+                      child: ShaderMask(
+                        blendMode: BlendMode.dstIn,
+                        shaderCallback: _kReflectionMask.createShader,
+                        // Stop the clip short of the mask's lower edge so
+                        // fractional DPI rounding never leaves an unmasked row
+                        // of the mirror.
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: ClipRect(
+                            child: OverflowBox(
+                              alignment: Alignment.topCenter,
+                              minWidth: size,
+                              maxWidth: size,
+                              minHeight: size,
+                              maxHeight: size,
+                              child: Transform.flip(
+                                flipY: true,
+                                child: reflectionFace,
+                              ),
                             ),
-                            child: Transform.flip(flipY: true, child: face),
                           ),
                         ),
                       ),
@@ -211,8 +259,8 @@ class _DesktopCapsuleDiscState extends ConsumerState<DesktopCapsuleDisc>
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,9 +16,19 @@ final playerArtworkProvider = Provider<ImageProvider<Object>?>((ref) {
       (s) => (url: s.track?.coverUrl, bytes: s.track?.coverBytes),
     ),
   );
+  // Windows resolves the 192px thumbnail during shell color extraction.
+  // The resize policy is part of Flutter's cache key, even for square covers.
+  final policy = defaultTargetPlatform == TargetPlatform.windows
+      ? ResizeImagePolicy.fit
+      : ResizeImagePolicy.exact;
   final bytes = cover.bytes;
   if (bytes != null && bytes.isNotEmpty) {
-    return ResizeImage(MemoryImage(bytes), width: 192, height: 192);
+    return ResizeImage(
+      MemoryImage(bytes),
+      width: 192,
+      height: 192,
+      policy: policy,
+    );
   }
   final url = CoverImageSource.normalizeUrl(cover.url, size: 700);
   if (url == null || url.isEmpty) return null;
@@ -25,6 +36,7 @@ final playerArtworkProvider = Provider<ImageProvider<Object>?>((ref) {
     CachedNetworkImageProvider(url, headers: CoverImageSource.headersFor(url)),
     width: 192,
     height: 192,
+    policy: policy,
   );
 });
 

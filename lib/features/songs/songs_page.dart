@@ -75,6 +75,11 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   final Set<String> _selectedIds = <String>{};
   final Set<String> _updatingPlaylistIds = <String>{};
   List<ScannedSongFile>? _scannedFiles;
+  LocalSongScanSnapshot? _displayedScan;
+  Map<String, String> _artworkVersions = const {};
+  (List<ScannedSongFile>, List<DownloadHistoryEntry>, SongSortMode, bool)?
+  _sortedInputs;
+  List<DownloadHistoryEntry> _sortedSongs = const [];
   String? _scanError;
   ProviderSubscription<List<String>>? _localMusicDirSubscription;
   late final StateController<SongsToolbarState> _toolbarStateController;
@@ -107,20 +112,26 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     unawaited(_initializeScan());
   }
 
-  void _seedFromScanCache() {
+  bool _seedFromScanCache() {
     // Restore against the real list on the first frame; an empty loading frame
     // would clamp PageStorage's saved scroll offset back to zero.
     final snapshot = _scanCache.snapshot;
     if (snapshot == null ||
+        identical(snapshot, _displayedScan) ||
         !snapshot.matchesDirectories(
           ref.read(settingsProvider).localMusicDirs,
         )) {
-      return;
+      return false;
     }
+    _displayedScan = snapshot;
     _scannedFiles = [
       for (final file in snapshot.files) ScannedSongFile.fromSnapshot(file),
     ];
     _scanError = snapshot.error;
+    _artworkVersions = {
+      for (final file in _scannedFiles!) _pathKey(file.path): file.fingerprint,
+    };
+    return true;
   }
 
   @override
@@ -204,19 +215,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   }
 
   void _handleScanCacheChanged() {
-    if (!mounted) return;
-    final snapshot = _scanCache.snapshot;
-    if (snapshot == null) return;
-    final currentDirectories = ref.read(settingsProvider).localMusicDirs;
-    if (!snapshot.matchesDirectories(currentDirectories)) return;
-
-    final files = [
-      for (final file in snapshot.files) ScannedSongFile.fromSnapshot(file),
-    ];
-    setState(() {
-      _scannedFiles = files;
-      _scanError = snapshot.error;
-    });
+    if (mounted && _seedFromScanCache()) setState(() {});
   }
 
   Future<void> _scanLocalMusicFolder() {
@@ -228,6 +227,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   List<DownloadHistoryEntry> _songs(List<DownloadHistoryEntry> history) {
     final scannedFiles = _scannedFiles;
     if (scannedFiles == null) return const [];
+    final inputs = (scannedFiles, history, _sortMode, _ascending);
+    if (_sortedInputs == inputs) return _sortedSongs;
     final historyByPath = <String, DownloadHistoryEntry>{};
     for (final entry in history) {
       final path = entry.savedPath;
@@ -264,7 +265,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     }
 
     out.sort(_ascending ? compare : (a, b) => compare(b, a));
-    return out;
+    _sortedInputs = inputs;
+    return _sortedSongs = out;
   }
 
   ({
@@ -1160,7 +1162,6 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS;
-    final playlists = ref.watch(localPlaylistsProvider);
     final selectedPlaylistId = ref.watch(songsLibraryPlaylistIdProvider);
     LocalPlaylist? selectedPlaylist;
     if (selectedPlaylistId != null) {
@@ -1173,7 +1174,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
           ref.read(songsLibraryPlaylistIdProvider.notifier).select(null);
         });
       } else {
-        for (final playlist in playlists) {
+        for (final playlist in ref.watch(localPlaylistsProvider)) {
           if (playlist.id == selectedPlaylistId) {
             selectedPlaylist = playlist;
             break;
@@ -1216,10 +1217,6 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         );
       }),
     );
-    final artworkVersionByPath = <String, String>{
-      for (final file in _scannedFiles ?? const <ScannedSongFile>[])
-        _pathKey(file.path): file.fingerprint,
-    };
     final selectedCount = songs
         .where((entry) => _selectedIds.contains(entry.id))
         .length;
@@ -1307,7 +1304,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                     entry: entry,
                     artworkVersion: path == null
                         ? null
-                        : artworkVersionByPath[_pathKey(path)],
+                        : _artworkVersions[_pathKey(path)],
                     playing: playing,
                     playingActive: playing && playbackIdentity.playing,
                     batchMode: _batchMode,

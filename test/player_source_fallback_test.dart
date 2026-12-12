@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:bass_player/bass_player.dart' as bass;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -381,6 +383,34 @@ void main() {
     await loading;
     expect(harness.container.read(playerControllerProvider).loading, isFalse);
   });
+
+  test(
+    'Windows rapid next presses reach the last requested queue entry',
+    () async {
+      final platform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = platform);
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final entries = _remoteQueue(4);
+      await harness.controller.playFromPlaylistQueue(entries.first, entries);
+      final mediaQueue = harness.audio.queue.value;
+
+      final gate = Completer<void>();
+      harness.audio.loadGate = gate;
+      final first = harness.controller.playNext();
+      await _waitUntil(() => harness.audio.loadedUris.length == 2);
+      final second = harness.controller.playNext();
+      final last = harness.controller.playNext();
+      gate.complete();
+      await Future.wait([first, second, last]);
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queueIndex, 3);
+      expect(state.track?.title, entries.last.name);
+      expect(harness.audio.playCount, 2);
+      expect(harness.audio.queue.value, same(mediaQueue));
+    },
+  );
 
   test(
     'resolved artwork publishes while loading and ignores stale cover responses',

@@ -8,6 +8,9 @@ import '../bass_player.dart';
 const int _bassDeviceDefault = -1;
 const int _bassSampleFloat = 256;
 const int _bassStreamAutoFree = 0x40000;
+// Keep file reads off the stream-creation path. This is particularly useful
+// when the first ALAC/FLAC stream causes the decoder to touch a cold file.
+const int _bassAsyncFile = 0x40000000;
 const int _bassUnicode = 0x80000000;
 const int _bassPosByte = 0;
 const int _bassAttribVol = 2;
@@ -15,6 +18,9 @@ const int _bassActiveStopped = 0;
 const int _bassActivePlaying = 1;
 const int _bassActiveStalled = 2;
 const int _bassActivePaused = 3;
+const int _bassDataFft1024 = 0x80000002;
+const int _bassDataError = 0xFFFFFFFF;
+const int _fftBinCount = 512;
 
 typedef _BassInitNative =
     Int32 Function(
@@ -121,6 +127,11 @@ typedef _BassChannelSetAttributeNative =
 typedef _BassChannelSetAttributeDart =
     int Function(int handle, int attrib, double value);
 
+typedef _BassChannelGetDataNative =
+    Uint32 Function(Uint32 handle, Pointer<Void> buffer, Uint32 length);
+typedef _BassChannelGetDataDart =
+    int Function(int handle, Pointer<Void> buffer, int length);
+
 // Minimal Win32 GlobalAlloc/GlobalFree or Dart native memory allocation via
 // kernel32 / ucrtbase is avoided by using `dart:ffi` HeapAlloc/HeapFree or
 // calloc from ucrtbase.dll.
@@ -155,12 +166,20 @@ class WindowsBassBackend {
   late _BassChannelBytes2SecondsDart _bytes2Seconds;
   late _BassChannelSeconds2BytesDart _seconds2Bytes;
   late _BassChannelSetAttributeDart _channelSetAttribute;
+  late _BassChannelGetDataDart _channelGetData;
 
   bool _initialized = false;
   int _stream = 0;
+  Pointer<Float>? _fftBuffer;
+  final List<double> _fftMagnitudes = List<double>.filled(_fftBinCount, 0.0);
   double _volume = 1.0;
   bool _wasPlaying = false;
   Timer? _pollTimer;
+  Timer? _durationRefreshTimer;
+  int _loadGeneration = 0;
+  HttpClient? _downloadClient;
+  final Map<String, Duration> _durationCache = <String, Duration>{};
+  Duration? _activeDuration;
 
   BassEngineInfo initialize() {
     if (_initialized) {
@@ -176,16 +195,18 @@ class WindowsBassBackend {
 
     _init = lib.lookupFunction<_BassInitNative, _BassInitDart>('BASS_Init');
     _bassFree = lib.lookupFunction<_BassFreeNative, _BassFreeDart>('BASS_Free');
-    _getVersion = lib.lookupFunction<_BassGetVersionNative, _BassGetVersionDart>(
-      'BASS_GetVersion',
-    );
+    _getVersion = lib
+        .lookupFunction<_BassGetVersionNative, _BassGetVersionDart>(
+          'BASS_GetVersion',
+        );
     _errorGetCode = lib
         .lookupFunction<_BassErrorGetCodeNative, _BassErrorGetCodeDart>(
           'BASS_ErrorGetCode',
         );
-    _pluginLoad = lib.lookupFunction<_BassPluginLoadNative, _BassPluginLoadDart>(
-      'BASS_PluginLoad',
-    );
+    _pluginLoad = lib
+        .lookupFunction<_BassPluginLoadNative, _BassPluginLoadDart>(
+          'BASS_PluginLoad',
+        );
     _streamCreateFile = lib
         .lookupFunction<_BassStreamCreateFileNative, _BassStreamCreateFileDart>(
           'BASS_StreamCreateFile',
@@ -194,9 +215,10 @@ class WindowsBassBackend {
         .lookupFunction<_BassStreamCreateUrlNative, _BassStreamCreateUrlDart>(
           'BASS_StreamCreateURL',
         );
-    _streamFree = lib.lookupFunction<_BassStreamFreeNative, _BassStreamFreeDart>(
-      'BASS_StreamFree',
-    );
+    _streamFree = lib
+        .lookupFunction<_BassStreamFreeNative, _BassStreamFreeDart>(
+          'BASS_StreamFree',
+        );
     _channelPlay = lib
         .lookupFunction<_BassChannelPlayNative, _BassChannelPlayDart>(
           'BASS_ChannelPlay',
@@ -242,6 +264,10 @@ class WindowsBassBackend {
           _BassChannelSetAttributeNative,
           _BassChannelSetAttributeDart
         >('BASS_ChannelSetAttribute');
+    _channelGetData = lib
+        .lookupFunction<_BassChannelGetDataNative, _BassChannelGetDataDart>(
+          'BASS_ChannelGetData',
+        );
 
     final ok = _init(_bassDeviceDefault, 48000, 0, nullptr, nullptr);
     if (ok == 0) {
@@ -258,6 +284,7 @@ class WindowsBassBackend {
     _tryLoadPlugin('bassalac.dll');
     _tryLoadPlugin('bassflac.dll');
     _tryLoadPlugin('bassopus.dll');
+    _fftBuffer ??= _calloc(_fftBinCount, 4).cast<Float>();
     _initialized = true;
     return _engineInfo();
   }
@@ -316,22 +343,24 @@ class WindowsBassBackend {
   Future<String> _downloadToTempCache(
     Uri source,
     Map<String, String> headers,
+    int generation,
   ) async {
     final cacheDir = Directory(
       '${Directory.systemTemp.path}\\cyshine_audio_cache',
     );
-    if (!cacheDir.existsSync()) {
-      cacheDir.createSync(recursive: true);
-    }
+    await cacheDir.create(recursive: true);
     final key = source.toString().hashCode.toUnsigned(32).toRadixString(16);
     final ext = _guessAudioExtension(source.path);
     final targetFile = File('${cacheDir.path}\\$key$ext');
-    if (targetFile.existsSync() && targetFile.lengthSync() > 4096) {
+    if (await targetFile.exists() && await targetFile.length() > 4096) {
       return targetFile.path;
     }
 
+    if (generation != _loadGeneration) return targetFile.path;
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12);
+    _downloadClient = client;
+    final tempFile = File('${targetFile.path}.$pid.$generation.part');
     try {
       final request = await client.getUrl(source);
       headers.forEach((k, v) => request.headers.set(k, v));
@@ -349,21 +378,29 @@ class WindowsBassBackend {
           operation: 'load',
         );
       }
-      final tempFile = File('${targetFile.path}.part');
       final sink = tempFile.openWrite();
       try {
         await response.pipe(sink);
       } finally {
         await sink.close();
       }
-      if (targetFile.existsSync()) {
-        targetFile.deleteSync();
+      if (generation == _loadGeneration) {
+        await tempFile.rename(targetFile.path);
       }
-      tempFile.renameSync(targetFile.path);
       return targetFile.path;
     } finally {
+      if (identical(_downloadClient, client)) _downloadClient = null;
       client.close(force: true);
+      if (await tempFile.exists()) await tempFile.delete();
     }
+  }
+
+  void cancelPendingLoad() {
+    _loadGeneration++;
+    _durationRefreshTimer?.cancel();
+    _durationRefreshTimer = null;
+    _downloadClient?.close(force: true);
+    _downloadClient = null;
   }
 
   String _guessAudioExtension(String path) {
@@ -386,6 +423,8 @@ class WindowsBassBackend {
     Uri source, {
     Map<String, String> headers = const {},
   }) async {
+    cancelPendingLoad();
+    final generation = _loadGeneration;
     _freeStream();
     final isFile = source.scheme == 'file' || source.scheme.isEmpty;
     final String filePath;
@@ -394,7 +433,25 @@ class WindowsBassBackend {
           ? source.toFilePath(windows: true)
           : source.toString();
     } else {
-      filePath = await _downloadToTempCache(source, headers);
+      try {
+        filePath = await _downloadToTempCache(source, headers, generation);
+      } catch (_) {
+        if (generation != _loadGeneration) {
+          return const BassPlaybackSnapshot.idle();
+        }
+        rethrow;
+      }
+      if (generation != _loadGeneration) {
+        return const BassPlaybackSnapshot.idle();
+      }
+    }
+
+    // Let Flutter paint the track handoff before the synchronous BASS handle
+    // creation below. The decoder still opens immediately after that frame,
+    // while the visible transition no longer starts with a blocked first tick.
+    await Future<void>.delayed(Duration.zero);
+    if (generation != _loadGeneration) {
+      return const BassPlaybackSnapshot.idle();
     }
 
     final ptr = _toUtf16(filePath);
@@ -405,7 +462,7 @@ class WindowsBassBackend {
         ptr.cast(),
         0,
         0,
-        _bassUnicode | _bassSampleFloat,
+        _bassUnicode | _bassSampleFloat | _bassAsyncFile,
       );
     } finally {
       _free(ptr.cast());
@@ -438,11 +495,35 @@ class WindowsBassBackend {
         operation: 'load',
       );
     }
+    if (generation != _loadGeneration) {
+      _streamFree(handle);
+      return const BassPlaybackSnapshot.idle();
+    }
     _stream = handle;
     _wasPlaying = false;
     _channelSetAttribute(_stream, _bassAttribVol, _volume);
-    final snapshot = _currentSnapshot(overrideState: BassProcessingState.ready);
+    final cachedDuration = _durationCache[filePath];
+    _activeDuration = cachedDuration;
+    // BASS may scan all seek points on the first length query. Do that after
+    // the handoff has been painted, then publish the duration through the
+    // normal snapshot stream. Subsequent opens reuse the small path cache.
+    final snapshot = _currentSnapshot(
+      overrideState: BassProcessingState.ready,
+      readDuration: false,
+      durationOverride: cachedDuration,
+    );
     onSnapshot(snapshot);
+    if (cachedDuration == null) {
+      _durationRefreshTimer = Timer(const Duration(milliseconds: 360), () {
+        _durationRefreshTimer = null;
+        if (generation != _loadGeneration || handle != _stream) return;
+        final refreshed = _currentSnapshot(readDuration: true);
+        final duration = refreshed.duration;
+        _activeDuration = duration;
+        if (duration != null) _durationCache[filePath] = duration;
+        onSnapshot(refreshed);
+      });
+    }
     return snapshot;
   }
 
@@ -474,6 +555,7 @@ class WindowsBassBackend {
   }
 
   BassPlaybackSnapshot stop() {
+    cancelPendingLoad();
     if (_stream == 0) return const BassPlaybackSnapshot.idle();
     _channelStop(_stream);
     _wasPlaying = false;
@@ -500,6 +582,20 @@ class WindowsBassBackend {
     }
   }
 
+  /// Reads the current 1024-point FFT from the active playback stream without
+  /// advancing playback. Returns `null` when idle, paused, or unavailable.
+  BassAudioSpectrum? sampleSpectrum() {
+    final buffer = _fftBuffer;
+    if (!_initialized || _stream == 0 || buffer == null) return null;
+    if (_channelIsActive(_stream) != _bassActivePlaying) return null;
+    final bytes = _channelGetData(_stream, buffer.cast(), _bassDataFft1024);
+    if (bytes == 0 || bytes == _bassDataError) return null;
+    for (var i = 0; i < _fftBinCount; i++) {
+      _fftMagnitudes[i] = buffer[i];
+    }
+    return analyzeBassFftMagnitudes(_fftMagnitudes);
+  }
+
   void _startPolling() {
     _pollTimer ??= Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (_stream == 0) return;
@@ -521,14 +617,23 @@ class WindowsBassBackend {
     _pollTimer = null;
   }
 
-  BassPlaybackSnapshot _currentSnapshot({BassProcessingState? overrideState}) {
+  BassPlaybackSnapshot _currentSnapshot({
+    BassProcessingState? overrideState,
+    bool readDuration = false,
+    Duration? durationOverride,
+  }) {
     if (_stream == 0) return const BassPlaybackSnapshot.idle();
     final active = _channelIsActive(_stream);
-    final lenBytes = _channelGetLength(_stream, _bassPosByte);
+    final lenBytes = readDuration
+        ? _channelGetLength(_stream, _bassPosByte)
+        : 0;
     final posBytes = _channelGetPosition(_stream, _bassPosByte);
-    final durationSec = _bytes2Seconds(_stream, lenBytes);
+    final duration = durationOverride ?? _activeDuration;
+    final durationSec = duration == null
+        ? _bytes2Seconds(_stream, lenBytes)
+        : duration.inMicroseconds / Duration.microsecondsPerSecond;
     final posSec = _bytes2Seconds(_stream, posBytes);
-    final duration = durationSec > 0
+    final resolvedDuration = durationSec > 0
         ? Duration(milliseconds: (durationSec * 1000).round())
         : null;
     final position = posSec > 0
@@ -546,13 +651,16 @@ class WindowsBassBackend {
       playing: active == _bassActivePlaying,
       processingState: state,
       position: position,
-      bufferedPosition: duration ?? position,
-      duration: duration,
+      bufferedPosition: resolvedDuration ?? position,
+      duration: resolvedDuration,
     );
   }
 
   void _freeStream() {
     _stopPolling();
+    _durationRefreshTimer?.cancel();
+    _durationRefreshTimer = null;
+    _activeDuration = null;
     if (_stream != 0) {
       _streamFree(_stream);
       _stream = 0;
@@ -560,7 +668,13 @@ class WindowsBassBackend {
   }
 
   void dispose() {
+    cancelPendingLoad();
     _freeStream();
+    final buffer = _fftBuffer;
+    if (buffer != null) {
+      _fftBuffer = null;
+      _free(buffer.cast());
+    }
     if (_initialized && _lib != null) {
       _bassFree();
       _initialized = false;

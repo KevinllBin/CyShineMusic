@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show FontVariation, ImageFilter;
+import 'dart:ui' show FontVariation, ImageFilter, PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -15,7 +15,10 @@ import 'lyric_typography.dart';
 import 'player_control_color.dart';
 import 'player_palette.dart';
 
-const double _kLyricSelectionHorizontalPadding = 18;
+const double kLyricTileHorizontalPadding = 16;
+const double _kLyricInactiveAlpha = 0.3;
+const double _kLyricHoverAlpha = 0.75;
+const double _kLyricHoverSubAlpha = 0.65;
 const double _kLyricInactiveScale = 0.95;
 const Duration _kLyricFocusInDuration = Duration(milliseconds: 600);
 const Duration _kLyricFocusOutDuration = Duration(milliseconds: 500);
@@ -133,7 +136,7 @@ class _StaggeredLyricLineState extends State<StaggeredLyricLine>
   }
 }
 
-class LyricLineTile extends ConsumerWidget {
+class LyricLineTile extends ConsumerStatefulWidget {
   const LyricLineTile({
     super.key,
     required this.line,
@@ -147,6 +150,7 @@ class LyricLineTile extends ConsumerWidget {
     required this.buffering,
     required this.onSelect,
     required this.onSeek,
+    this.horizontalPadding = kLyricTileHorizontalPadding,
   });
 
   final KaraokeLyricLine line;
@@ -160,9 +164,44 @@ class LyricLineTile extends ConsumerWidget {
   final ValueListenable<bool> buffering;
   final VoidCallback onSelect;
   final VoidCallback onSeek;
+  final double horizontalPadding;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LyricLineTile> createState() => _LyricLineTileState();
+}
+
+class _LyricLineTileState extends ConsumerState<LyricLineTile> {
+  bool _hovered = false;
+  bool _hoverDrivenColor = false;
+  bool _hoverDrivenBlur = false;
+
+  @override
+  void didUpdateWidget(covariant LyricLineTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.line != oldWidget.line && _hovered) {
+      _hovered = false;
+      _hoverDrivenColor = false;
+      _hoverDrivenBlur = false;
+    }
+    if (widget.active != oldWidget.active) {
+      _hoverDrivenColor = false;
+    }
+    if (widget.distance != oldWidget.distance) {
+      _hoverDrivenBlur = false;
+    }
+  }
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    setState(() {
+      _hovered = value;
+      _hoverDrivenColor = true;
+      _hoverDrivenBlur = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final font = ref.watch(
       settingsProvider.select(
         (settings) =>
@@ -173,13 +212,23 @@ class LyricLineTile extends ConsumerWidget {
       settingsProvider.select((settings) => settings.lyricViewBlurDisabled),
     );
     final secondaryWeight = lyricSecondaryFontWeight(font.weight);
-    final ink = Theme.of(context).brightness == Brightness.dark
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final ink = isDark
         ? Colors.white
         : ref.watch(playerLyricInkProvider) ?? const Color(0xFF050F19);
-    // Fixed metrics keep line breaks and row heights stable on focus changes.
+    final line = widget.line;
+    final active = widget.active;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final mainAlpha = line.hasWordTiming || active
+        ? 1.0
+        : (_hovered ? _kLyricHoverAlpha : _kLyricInactiveAlpha);
+    final subAlpha = active && !line.hasWordTiming
+        ? 1.0
+        : (_hovered ? _kLyricHoverSubAlpha : _kLyricInactiveAlpha);
+    // Fixed metrics keep line breaks and row heights stable on focus and hover.
     // Color, focus scale and per-character lift only affect painting.
     final mainStyle = TextStyle(
-      color: ink.withValues(alpha: line.hasWordTiming || active ? 1 : 0.3),
+      color: ink.withValues(alpha: mainAlpha),
       fontFamilyFallback: kPlayerFontFallback,
       fontSize: font.size,
       fontWeight: FontWeight(font.weight.round()),
@@ -188,7 +237,7 @@ class LyricLineTile extends ConsumerWidget {
       letterSpacing: 0,
     );
     final subStyle = TextStyle(
-      color: ink.withValues(alpha: active && !line.hasWordTiming ? 1 : 0.3),
+      color: ink.withValues(alpha: subAlpha),
       fontFamilyFallback: kPlayerFontFallback,
       fontSize: lyricTranslationFontSize(font.size),
       fontWeight: FontWeight(secondaryWeight.round()),
@@ -201,20 +250,24 @@ class LyricLineTile extends ConsumerWidget {
     final roman = line.roman?.trim();
     final hasTranslationLine = translation != null && translation.isNotEmpty;
     final hasRomanLine = roman != null && roman.isNotEmpty;
-    final showTranslationLine = showTranslation && hasTranslationLine;
-    final showRomanLine = showTranslation && hasRomanLine;
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final showTranslationLine = widget.showTranslation && hasTranslationLine;
+    final showRomanLine = widget.showTranslation && hasRomanLine;
+    final duration = disableAnimations ? Duration.zero : AppMotion.medium;
+    final hoverDuration = disableAnimations ? Duration.zero : AppMotion.short;
+    final colorDuration = disableAnimations
         ? Duration.zero
-        : AppMotion.medium;
-    final colorDuration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 700);
+        : (_hoverDrivenColor
+              ? AppMotion.short
+              : const Duration(milliseconds: 700));
+    final colorCurve = _hoverDrivenColor
+        ? AppMotion.emphasized
+        : _kLyricFocusCurve;
     final lineContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _LyricTextStyle(
           duration: colorDuration,
-          curve: _kLyricFocusCurve,
+          curve: colorCurve,
           style: mainStyle,
           textAlign: TextAlign.start,
           child: RepaintBoundary(child: _mainText()),
@@ -228,7 +281,7 @@ class LyricLineTile extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 8),
               child: _LyricTextStyle(
                 duration: colorDuration,
-                curve: _kLyricFocusCurve,
+                curve: colorCurve,
                 style: subStyle,
                 child: Text(translation, textAlign: TextAlign.start),
               ),
@@ -258,7 +311,7 @@ class LyricLineTile extends ConsumerWidget {
               padding: EdgeInsets.only(top: hasTranslationLine ? 2 : 8),
               child: _LyricTextStyle(
                 duration: colorDuration,
-                curve: _kLyricFocusCurve,
+                curve: colorCurve,
                 style: subStyle.copyWith(
                   fontSize: lyricRomanFontSize(font.size),
                 ),
@@ -290,55 +343,73 @@ class LyricLineTile extends ConsumerWidget {
     final scaledContent = _LyricFocusScale(
       lineStartMs: line.startMs,
       active: active,
-      disableAnimations: MediaQuery.disableAnimationsOf(context),
+      disableAnimations: disableAnimations,
       child: RepaintBoundary(child: lineContent),
     );
 
-    final tile = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTapDown: (_) => onSelect(),
-      onTap: onSeek,
-      child: AnimatedContainer(
-        duration: duration,
-        curve: AppMotion.emphasized,
-        margin: const EdgeInsets.symmetric(vertical: 1),
-        padding: EdgeInsets.symmetric(
-          horizontal: selected ? _kLyricSelectionHorizontalPadding : 0,
-          vertical: 11,
+    final surfaceInk = playerInk(context);
+    final backgroundColor = widget.selected
+        ? surfaceInk.withValues(alpha: isDark ? 0.12 : 0.09)
+        : _hovered
+        ? surfaceInk.withValues(alpha: isDark ? 0.075 : 0.055)
+        : Colors.transparent;
+
+    final tile = MouseRegion(
+      key: ValueKey('lyric-line-mouse-${line.startMs}'),
+      cursor: SystemMouseCursors.click,
+      hitTestBehavior: HitTestBehavior.translucent,
+      onEnter: (event) {
+        if (event.kind != PointerDeviceKind.touch) _setHovered(true);
+      },
+      onExit: (_) => _setHovered(false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapDown: (_) => widget.onSelect(),
+        onTap: widget.onSeek,
+        child: AnimatedContainer(
+          key: ValueKey('lyric-line-tile-${line.startMs}'),
+          duration: hoverDuration,
+          curve: AppMotion.emphasized,
+          margin: const EdgeInsets.symmetric(vertical: 1),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.horizontalPadding,
+            vertical: 11,
+          ),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: scaledContent,
         ),
-        alignment: Alignment.centerLeft,
-        decoration: BoxDecoration(
-          color: selected
-              ? playerInk(context).withValues(alpha: 0.075)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: scaledContent,
       ),
     );
 
-    final blurSigma = switch (distance) {
+    final blurSigma = switch (widget.distance) {
       0 => 0.0,
       1 => 1.1,
       2 => 2.0,
       3 => 3.0,
       _ => 3.65,
     };
+    final blurDuration = _hoverDrivenBlur ? hoverDuration : duration;
     // One stable wrapper for every line, focused or not: swapping widget
     // types on the focus boundary would rebuild the subtree and kill the
     // style transitions above. The sigma tween also eases per-line blur
     // changes on focus advance instead of snapping them.
     return ValueListenableBuilder<bool>(
-      valueListenable: blurSuppressed,
+      valueListenable: widget.blurSuppressed,
       child: tile,
       builder: (context, suppressed, child) {
+        final unblurred = blurDisabled || suppressed || _hovered;
         return TweenAnimationBuilder<double>(
-          tween: Tween<double>(end: blurDisabled || suppressed ? 0 : blurSigma),
-          duration: blurDisabled || suppressed ? Duration.zero : duration,
+          tween: Tween<double>(end: unblurred ? 0 : blurSigma),
+          duration: blurDisabled || suppressed ? Duration.zero : blurDuration,
           curve: AppMotion.emphasized,
           child: child,
           builder: (context, sigma, child) {
             return ImageFiltered(
+              key: ValueKey('lyric-line-blur-${line.startMs}'),
               // Decal, not clamp: clamp replicates the glyph-edge pixels
               // outward before blurring, which draws a hard rectangular seam
               // wherever text touches its paint bounds (line start, cap
@@ -359,17 +430,18 @@ class LyricLineTile extends ConsumerWidget {
   }
 
   Widget _mainText() {
-    if (!line.hasWordTiming) {
+    if (!widget.line.hasWordTiming) {
       // No explicit style: the text inherits the AnimatedDefaultTextStyle
       // above, so color can transition without changing layout metrics.
-      return Text(line.text, textAlign: TextAlign.start);
+      return Text(widget.line.text, textAlign: TextAlign.start);
     }
     return KaraokeLineText(
-      line: line,
-      anchorMs: anchorMs,
-      playing: playing,
-      buffering: buffering,
-      active: active,
+      line: widget.line,
+      anchorMs: widget.anchorMs,
+      playing: widget.playing,
+      buffering: widget.buffering,
+      active: widget.active,
+      hovered: _hovered,
     );
   }
 }

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,8 @@ class FlutterWindow : public Win32Window {
   void UpdateNormalRect(HWND hwnd);
   void SaveWindowBounds(HWND hwnd);
   void NotifyMaximizedChanged(bool maximized);
+  bool IsWindowRenderVisible(HWND hwnd) const;
+  void NotifyWindowVisibilityChanged(bool visible);
   void InitializeTaskbarList(HWND hwnd);
   void DestroyThumbButtonIcons();
   bool EnsureThumbButtonIcons(HWND hwnd, UINT dpi_override = 0);
@@ -101,6 +104,7 @@ class FlutterWindow : public Win32Window {
   bool thumb_icons_light_ = true;
   void(WINAPI* flush_menu_themes_)() = nullptr;
   bool shown_ = false;
+  std::optional<bool> last_notified_window_visible_;
   bool restore_maximized_ = false;
   bool has_normal_rect_ = false;
   RECT last_normal_rect_ = {};

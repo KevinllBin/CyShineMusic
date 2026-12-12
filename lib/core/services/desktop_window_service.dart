@@ -42,6 +42,9 @@ class DesktopWindowService {
   static final ValueNotifier<bool> _maximizedNotifier = ValueNotifier<bool>(
     false,
   );
+  static final ValueNotifier<bool> _windowVisibleNotifier = ValueNotifier<bool>(
+    true,
+  );
   static final List<ValueChanged<String>> _trayActionListeners = [];
   static final List<ValueChanged<String>> _taskbarActionListeners = [];
   static bool _handlerRegistered = false;
@@ -62,6 +65,24 @@ class DesktopWindowService {
   static ValueListenable<bool> get maximizedListenable {
     _ensureHandlerRegistered();
     return _maximizedNotifier;
+  }
+
+  /// Whether the native desktop window is currently visible and un-minimized.
+  ///
+  /// Drops to `false` when hidden to the system tray (`SW_HIDE`) or minimized
+  /// (`SIZE_MINIMIZED`) so the Dart UI can suspend animations and live
+  /// position-driven repaints until the window is restored.
+  static ValueListenable<bool> get windowVisibleListenable {
+    _ensureHandlerRegistered();
+    return _windowVisibleNotifier;
+  }
+
+  /// Current synchronous snapshot of [windowVisibleListenable].
+  static bool get isWindowVisibleSync => _windowVisibleNotifier.value;
+
+  @visibleForTesting
+  static void setWindowVisibleForTesting(bool visible) {
+    _windowVisibleNotifier.value = visible;
   }
 
   static void addTrayActionListener(ValueChanged<String> listener) {
@@ -94,6 +115,9 @@ class DesktopWindowService {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'maximizedChanged' && call.arguments is bool) {
         _maximizedNotifier.value = call.arguments as bool;
+      } else if (call.method == 'windowVisibilityChanged' &&
+          call.arguments is bool) {
+        _windowVisibleNotifier.value = call.arguments as bool;
       } else if (call.method == 'trayAction' && call.arguments is String) {
         final action = call.arguments as String;
         for (final listener in List<ValueChanged<String>>.of(
@@ -182,6 +206,19 @@ class DesktopWindowService {
       return maximized;
     } catch (_) {
       return false;
+    }
+  }
+
+  static Future<bool> isWindowVisible() async {
+    if (!isSupported) return true;
+    _ensureHandlerRegistered();
+    try {
+      final visible =
+          await _channel.invokeMethod<bool>('isWindowVisible') ?? true;
+      _windowVisibleNotifier.value = visible;
+      return visible;
+    } catch (_) {
+      return _windowVisibleNotifier.value;
     }
   }
 

@@ -119,37 +119,29 @@ class WySdk {
     int page = 1,
     int limit = 30,
   }) async {
-    const path = '/api/search/song/list/page';
-    final form = _eapi(path, {
-      'keyword': keyword,
-      'needCorrect': '1',
-      'channel': 'typing',
-      'offset': limit * (page - 1),
-      'scene': 'normal',
-      'total': page == 1,
-      'limit': limit,
+    // The newer `/api/search/song/list/page` EAPI endpoint now returns code
+    // 400 for otherwise valid searches. The public PC search endpoint still
+    // returns the complete song shape used by the rest of this SDK.
+    final uri = Uri.https('music.163.com', '/api/cloudsearch/pc', {
+      's': keyword,
+      'type': '1',
+      'offset': '${limit * (page - 1)}',
+      'total': (page == 1).toString(),
+      'limit': '$limit',
     });
-
-    final result = await SdkHttp.fetch<dynamic>(
-      'https://interface.music.163.com/eapi/batch',
-      method: 'POST',
+    final body = await SdkHttp.getJson(
+      uri.toString(),
       headers: const {
         'User-Agent': _wyUserAgent,
-        'origin': 'https://music.163.com',
+        'Referer': 'https://music.163.com/',
       },
-      form: form,
     );
-    final body = _decodeBody(result.body);
     if (body is! Map || body['code'] != 200) {
       throw Exception('wy search failed');
     }
-    final resources = (body['data']?['resources'] as List?) ?? const [];
     final songs = <Map>[];
-    for (final raw in resources) {
-      if (raw is! Map) continue;
-      final item = raw['baseInfo']?['simpleSongData'];
-      if (item is! Map) continue;
-      songs.add(item);
+    for (final raw in (body['result']?['songs'] as List?) ?? const []) {
+      if (raw is Map) songs.add(raw);
     }
 
     Map<String, List<QualityOption>> qualityDetails = const {};

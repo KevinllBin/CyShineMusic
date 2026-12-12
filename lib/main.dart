@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import 'app.dart';
 import 'core/services/app_logger.dart';
@@ -12,6 +13,9 @@ import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/storage/settings_store.dart';
 import 'features/player/player_audio_handler.dart';
+import 'features/player/player_controller.dart';
+import 'features/player/player_session_store.dart';
+import 'features/playlists/playlist_store.dart';
 import 'features/player/music_home_widget_service.dart';
 import 'features/shell/desktop_volume_provider.dart';
 
@@ -47,24 +51,56 @@ Future<void> _startApp() async {
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   }
   hydrateNetworkAdapterPreference(prefs);
+  // Start the first-interaction shader work while the startup screen is still
+  // visible. The liquid-glass menu otherwise compiles on the first right click.
+  final prismWarmup = _prewarmPrismUi();
+  final playlistsReady = Platform.isWindows
+      ? preloadDesktopPlaylists(prefs)
+      : null;
+  final sessionReady = Platform.isWindows
+      ? PlayerSessionStore.openWindows(prefs)
+      : null;
   final audioHandler = await initializePlayerAudioHandler(
     allowMixWithOthers: readAllowMixWithOthersPreference(prefs),
   );
-  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    final savedVolume = DesktopVolumeState.fromPreferences(
-      prefs,
-    ).effectiveVolume;
-    await audioHandler.setVolume(savedVolume);
+  await prismWarmup;
+  // Load BASS and its FLAC/ALAC decoders before the first visible track
+  // switch. The first decoder initialization otherwise lands on the same
+  // frame as the handoff animation on Windows.
+  if (Platform.isWindows) {
+    try {
+      await audioHandler.initializeEngine();
+    } catch (error) {
+      // Keep startup usable when Windows has no audio device yet. The normal
+      // load path will retry initialization when playback is requested.
+      unawaited(
+        AppLogger.write('player-engine', 'startup warmup failed: $error'),
+      );
+    }
   }
   if (DesktopWindowService.isSupported) {
     await DesktopWindowService.getMusicDirectory();
   }
+  final playlists = await playlistsReady;
+  final session = await sessionReady;
   final container = ProviderContainer(
     overrides: [
+      ?playlists,
+      if (session != null)
+        playerSessionStoreProvider.overrideWithValue(session),
       sharedPreferencesProvider.overrideWithValue(prefs),
       playerAudioHandlerProvider.overrideWithValue(audioHandler),
     ],
   );
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    await container.read(desktopVolumeProvider.notifier).restore(prefs);
+  }
+  // Create the desktop controller during the startup screen so session
+  // restoration and its first queue publication are already underway before
+  // the capsule can receive input.
+  if (Platform.isWindows) {
+    container.read(playerControllerProvider.notifier);
+  }
   // The media-service engine can start without an Activity or a rendered
   // frame. Install widget controls before runApp, using the same providers.
   await container.read(musicHomeWidgetProvider).initialize();
@@ -74,4 +110,14 @@ Future<void> _startApp() async {
       child: const CyShineMusicApp(),
     ),
   );
+}
+
+Future<void> _prewarmPrismUi() async {
+  try {
+    await prism.prewarmPrismUi();
+  } catch (error, stack) {
+    // Shader work is a visual enhancement. A device that cannot compile one
+    // should still reach the player and use Prism's non-shader fallback.
+    await AppLogger.recordUnhandledError('prism-warmup', error, stack);
+  }
 }
