@@ -18,7 +18,11 @@ import 'music_source_models.dart';
 import 'music_source_updates.dart';
 import 'windows_music_source_runtime.dart';
 
-const _musicSourceResolveTimeout = Duration(seconds: 2);
+// Source gateways can take several seconds to sign a high-quality URL. Keep
+// the non-Windows bridge timeout shorter and give the Windows QuickJS bridge
+// enough time for the same request to finish.
+const _musicSourceResolveTimeout = Duration(seconds: 6);
+const _windowsMusicSourceResolveTimeout = Duration(seconds: 8);
 
 class MusicSourceRuntimeException implements Exception {
   const MusicSourceRuntimeException(this.message);
@@ -175,7 +179,11 @@ class MusicSourceRuntime {
                   'resolve',
                   resolvePayload,
                 ))
-          .timeout(_musicSourceResolveTimeout);
+          .timeout(
+            _windowsRuntime == null
+                ? _musicSourceResolveTimeout
+                : _windowsMusicSourceResolveTimeout,
+          );
       if (result == null || (result['url'] as String? ?? '').trim().isEmpty) {
         throw const MusicSourceRuntimeException('音源没有返回播放地址');
       }
