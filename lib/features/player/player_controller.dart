@@ -1929,11 +1929,32 @@ class PlayerController extends StateNotifier<PlayerState>
     Duration? duration,
   }) async {
     final embeddedArtwork = await _audioHandler.cacheArtwork(track.coverBytes);
+    // Never block track start on a network cover download: publish the item
+    // now and swap in the cached file once it lands.
+    if (embeddedArtwork == null) {
+      _prefetchNetworkArtwork(track);
+    }
     return _buildMediaItem(
       track,
       duration: duration,
-      artUri: embeddedArtwork ?? _networkArtworkUri(track.coverUrl),
+      // Leave remote art null until the cached file exists; passing the http
+      // URI would make audio_service download the same image a second time.
+      artUri: embeddedArtwork,
     );
+  }
+
+  /// Downloads the remote cover in the background and republishes the media
+  /// item so the media session (and Lyricon) get a local artwork bitmap.
+  void _prefetchNetworkArtwork(PlayerTrack track) {
+    final coverUrl = track.coverUrl?.trim();
+    if (coverUrl == null || coverUrl.isEmpty) return;
+    unawaited(() async {
+      final uri = await _audioHandler.cacheNetworkArtwork(coverUrl);
+      if (uri == null) return;
+      final current = _audioHandler.currentMediaItem;
+      if (current == null || current.id != track.id) return;
+      _publishMediaMetadata(current.copyWith(artUri: uri));
+    }().catchError((Object _) {}));
   }
 
   Future<void> _publishEmbeddedArtworkAfterEntrance(

@@ -27,6 +27,7 @@ import 'features/music_sources/music_source_update_prompt.dart';
 import 'features/player/player_controller.dart';
 import 'features/playlists/playlist_store.dart';
 import 'features/player/music_home_widget_service.dart';
+import 'features/player/lyricon_sync_service.dart';
 import 'features/songs/local_song_scan_cache.dart';
 import 'features/startup/startup_gate.dart';
 import 'features/update/app_update_prompt.dart';
@@ -84,6 +85,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
       ref.read(webDavSyncControllerProvider);
       ref.read(playerControllerProvider.notifier);
       if (Platform.isAndroid) ref.read(musicHomeWidgetSyncProvider);
+      if (Platform.isAndroid) ref.read(lyriconSyncProvider);
       unawaited(_initializeLocalLibrary());
     });
   }

@@ -127,6 +127,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   // Notification and home-widget updates often request the same byte buffer.
   // Weak keys share that work without retaining artwork from old tracks.
   final _artworkFiles = Expando<Future<Uri>>('player-artwork-files');
+  final _networkArtworkFiles = <String, Future<Uri?>>{};
   bool _allowMixWithOthers;
   bool _audioSessionConfigured = false;
   bool _engineInitialized = false;
@@ -593,6 +594,62 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
       await file.writeAsBytes(bytes, flush: true);
     }
     return file.uri;
+  }
+
+  /// Downloads a remote cover once and returns a local file URI so the media
+  /// session can expose a real artwork bitmap to SystemUI consumers.
+  Future<Uri?> cacheNetworkArtwork(String? url) async {
+    final value = url?.trim();
+    if (value == null || value.isEmpty) return null;
+    if (!value.startsWith('http://') && !value.startsWith('https://')) {
+      return null;
+    }
+    final cached = _networkArtworkFiles[value];
+    if (cached != null) return cached;
+    final pending = _cacheNetworkArtwork(value);
+    _networkArtworkFiles[value] = pending;
+    try {
+      return await pending;
+    } catch (_) {
+      _networkArtworkFiles.remove(value);
+      return null;
+    }
+  }
+
+  Future<Uri?> _cacheNetworkArtwork(String url) async {
+    final cacheRoot = await getTemporaryDirectory();
+    final digest = sha256.convert(utf8.encode(url)).toString();
+    final artDirectory = Directory(
+      '${cacheRoot.path}${Platform.pathSeparator}media_art',
+    );
+    if (!await artDirectory.exists()) {
+      await artDirectory.create(recursive: true);
+    }
+    final file = File(
+      '${artDirectory.path}${Platform.pathSeparator}net_$digest.img',
+    );
+    if (await file.exists() && await file.length() > 0) return file.uri;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final request = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 8));
+      final response = await request
+          .close()
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != HttpStatus.ok) return null;
+      final bytes = <int>[];
+      await for (final chunk in response.timeout(const Duration(seconds: 10))) {
+        bytes.addAll(chunk);
+        if (bytes.length > 4 * 1024 * 1024) return null;
+      }
+      if (bytes.isEmpty) return null;
+      await file.writeAsBytes(bytes, flush: true);
+      return file.uri;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   @override

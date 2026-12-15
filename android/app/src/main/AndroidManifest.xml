@@ -167,6 +167,20 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Lyricon (词幕) lyrics provider declaration -->
+        <meta-data
+            android:name="lyricon_module"
+            android:value="true" />
+        <meta-data
+            android:name="lyricon_module_author"
+            android:value="Ckey" />
+        <meta-data
+            android:name="lyricon_module_description"
+            android:value="词音音乐播放器歌词提供端" />
+        <meta-data
+            android:name="lyricon_module_tags"
+            android:resource="@array/lyricon_module_tags" />
     </application>
 
     <queries>
