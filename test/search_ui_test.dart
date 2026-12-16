@@ -326,37 +326,44 @@ void main() {
       );
       await _pumpUi(tester);
 
-      // Open the search platform capsule BEFORE searching: it should show
-      // search options (including 全平台, excluding Apple Music) and update the
+      // Inline Prism platform switcher BEFORE searching: it should expose
+      // search options (including 全部, excluding Apple Music) and update the
       // search controller directly.
-      await tester.tap(find.byKey(const ValueKey('search-platform-menu-slot')));
-      await _pumpUi(tester);
-      expect(find.text('全平台'), findsOneWidget);
-      expect(find.text('QQ音乐'), findsOneWidget);
-      expect(find.text('Apple Music'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('desktop-search-source-all')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-search-source-tx')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-search-source-am')),
+        findsNothing,
+      );
 
-      await tester.tap(find.text('QQ音乐'));
+      await tester.tap(find.byKey(const ValueKey('desktop-search-source-tx')));
       await _pumpUi(tester);
       expect(container.read(searchControllerProvider).source, MusicSource.tx);
 
-      // Even if settings defaultSearchSource changes later, the capsule choice
+      // Even if settings defaultSearchSource changes later, the switcher choice
       // stays authoritative.
       await container
           .read(settingsProvider.notifier)
           .setDefaultSearchSource(MusicSource.wy);
       expect(container.read(searchControllerProvider).source, MusicSource.tx);
 
-      // Running a search uses QQ (from the capsule), not Settings' default.
+      // Running a search uses QQ (from the switcher), not Settings' default.
       await tester.tap(find.byKey(const ValueKey('search-input-slot')));
       await _pumpUi(tester);
-      await tester.enterText(find.byType(TextField).last, '晴天');
+      await tester.enterText(find.byType(EditableText).first, '晴天');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await _pumpUi(tester);
       expect(fakeApi.searchedSources, [MusicSource.tx]);
 
-      // Clearing search on the standalone page preserves the capsule source and
-      // shows recent search chips.
-      await tester.tap(find.byKey(const ValueKey('clear')));
+      // Clearing search on the standalone page preserves the selected source
+      // and returns to the landing workspace with recent search chips.
+      await tester.tap(find.byTooltip('清除搜索'));
       await _pumpUi(tester);
       expect(container.read(searchControllerProvider).source, MusicSource.tx);
       expect(find.text('最近搜索'), findsOneWidget);
@@ -532,6 +539,9 @@ SearchState _stateForPage({
 }
 
 class _RecordingSearchApi extends MusicApi {
+  @override
+  Future<List<String>> searchHotWords(MusicSource source) async => const [];
+
   final List<MusicSource> searchedSources = [];
 
   @override

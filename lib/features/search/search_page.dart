@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter/material.dart' as material show SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,12 +24,19 @@ import 'search_controller.dart';
 import 'search_history_store.dart';
 import 'search_toolbar_state.dart';
 import 'widgets/catalog_results.dart';
+import 'widgets/desktop_search_view.dart';
 import 'widgets/quality_picker_sheet.dart';
 import 'widgets/search_field.dart';
 import 'widgets/search_filters.dart';
 import 'widgets/search_history_suggestions.dart';
 
-class SearchPage extends ConsumerStatefulWidget {
+bool get _isDesktopSearchPlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS);
+
+class SearchPage extends StatelessWidget {
   const SearchPage({super.key, this.showDiscoveryWhenEmpty = true});
 
   /// When false (desktop standalone Search tab), empty search state shows
@@ -35,10 +44,24 @@ class SearchPage extends ConsumerStatefulWidget {
   final bool showDiscoveryWhenEmpty;
 
   @override
-  ConsumerState<SearchPage> createState() => _SearchPageState();
+  Widget build(BuildContext context) {
+    if (_isDesktopSearchPlatform) {
+      return const DesktopSearchView();
+    }
+    return _MobileSearchPage(showDiscoveryWhenEmpty: showDiscoveryWhenEmpty);
+  }
 }
 
-class _SearchPageState extends ConsumerState<SearchPage> {
+class _MobileSearchPage extends ConsumerStatefulWidget {
+  const _MobileSearchPage({required this.showDiscoveryWhenEmpty});
+
+  final bool showDiscoveryWhenEmpty;
+
+  @override
+  ConsumerState<_MobileSearchPage> createState() => _MobileSearchPageState();
+}
+
+class _MobileSearchPageState extends ConsumerState<_MobileSearchPage> {
   late final material.SearchController _controller;
   late final ScrollController _resultsScrollController;
   Object? _tipRequest;
