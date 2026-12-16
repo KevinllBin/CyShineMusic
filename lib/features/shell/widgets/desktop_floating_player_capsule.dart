@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -12,6 +13,7 @@ import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/desktop_player_controls.dart';
 import '../../player/widgets/player_quality_sheet.dart';
+import '../desktop_shortcuts.dart';
 import '../player_pull_scope.dart';
 import '../player_transition.dart';
 import 'desktop_bottom_player_bar.dart';
@@ -62,6 +64,16 @@ class DesktopFloatingPlayerCapsule extends ConsumerStatefulWidget {
     this.inFullPlayer = false,
     this.docked = false,
   });
+
+  /// Shared with the opening animation so it starts on the same surface.
+  static Color shellFill(prism.ColorScheme scheme, {required bool docked}) {
+    if (!docked &&
+        defaultTargetPlatform == TargetPlatform.windows &&
+        scheme.brightness == Brightness.light) {
+      return Colors.white;
+    }
+    return prism.SurfaceLevel.floatingOf(scheme).colorOf(scheme);
+  }
 
   final bool docked;
   final VoidCallback onOpenPlayer;
@@ -116,17 +128,20 @@ class DesktopFloatingPlayerCapsuleState
     return origin & capsuleBox.size;
   }
 
+  bool _dismissQueueIfCurrent() {
+    final route = _queueRoute;
+    if (route == null || !route.isCurrent) return false;
+    route.navigator?.pop();
+    return true;
+  }
+
   void _openQueuePopup() {
     final legacyCallback = widget.onToggleQueue;
     if (legacyCallback != null) {
       legacyCallback();
       return;
     }
-    final active = _queueRoute;
-    if (active?.isCurrent == true) {
-      active!.navigator?.pop();
-      return;
-    }
+    if (_dismissQueueIfCurrent()) return;
     final box = _queueKey.currentContext?.findRenderObject();
     final navigator = Navigator.maybeOf(context, rootNavigator: true);
     final navigatorBox = navigator?.context.findRenderObject();
@@ -147,13 +162,31 @@ class DesktopFloatingPlayerCapsuleState
     );
     final anchorX =
         buttonRect.center.dx - DesktopPlaybackQueuePopup.preferredWidth / 2;
+    final shortcuts = ref.read(desktopShortcutsProvider);
     final route = prism.AnchoredPopupRoute<void>(
       barrierLabel: '关闭播放队列',
       placement: prism.PopupPlacement.belowPoint,
       elevated: prism.ElevatedSurfaceTheme.isIn(context),
       anchorOf: () => Offset(anchorX, avoidRect.top - 8) & Size.zero,
       avoid: avoidRect,
-      builder: (_) => DesktopPlaybackQueuePopup(maxHeight: maxHeight),
+      // The modal route owns focus outside the shell's shortcut scope.
+      builder: (_) => Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent || event.synthesized) {
+            return KeyEventResult.ignored;
+          }
+          final key = DesktopKey.fromEvent(event);
+          if (key == null ||
+              (key != shortcuts.local(DesktopAction.queue) &&
+                  key != shortcuts.local(DesktopAction.back))) {
+            return KeyEventResult.ignored;
+          }
+          _dismissQueueIfCurrent();
+          return KeyEventResult.handled;
+        },
+        child: DesktopPlaybackQueuePopup(maxHeight: maxHeight),
+      ),
     );
     _queueRoute = route;
     _setPopupOpen(true);
@@ -166,7 +199,7 @@ class DesktopFloatingPlayerCapsuleState
   }
 
   /// Opens or closes the same anchored queue popup used by the queue button.
-  /// The desktop shell uses this for Ctrl+L so keyboard and pointer actions
+  /// The shell uses this for the queue shortcut so keyboard and pointer actions
   /// share one route and one visual treatment.
   void toggleQueuePopup() => _openQueuePopup();
 
@@ -265,6 +298,7 @@ class DesktopFloatingPlayerCapsuleState
     final scheme = Theme.of(context).colorScheme;
     final shellPalette = _CapsulePalette.shell(
       prism.Theme.of(context).colorScheme,
+      docked: widget.docked,
     );
     final inFullPlayer = widget.inFullPlayer;
     final revealed = _controlsRevealed;
@@ -276,6 +310,16 @@ class DesktopFloatingPlayerCapsuleState
         (defaultTargetPlatform == TargetPlatform.windows &&
             track != null &&
             vm.hasOtherTracks);
+    final shortcuts = ref.watch(
+      desktopShortcutsProvider.select(
+        (s) => (
+          previous: s.tooltip(DesktopAction.previous, '上一首'),
+          next: s.tooltip(DesktopAction.next, '下一首'),
+          queue: s.tooltip(DesktopAction.queue, '播放队列'),
+          play: s.tooltip(DesktopAction.playPause, vm.playing ? '暂停' : '播放'),
+        ),
+      ),
+    );
     final qualityBadge = desktopQualityBadgeText(track);
     final canSwitchQuality =
         track != null &&
@@ -491,7 +535,7 @@ class DesktopFloatingPlayerCapsuleState
                                         ),
                                         slot(
                                           DesktopCapsuleIconButton(
-                                            tooltip: '上一首 (Ctrl+←)',
+                                            tooltip: shortcuts.previous,
                                             glyph:
                                                 DesktopTransportGlyph.previous,
                                             color: fg,
@@ -504,6 +548,7 @@ class DesktopFloatingPlayerCapsuleState
                                         ),
                                         slot(
                                           DesktopCapsulePlayButton(
+                                            tooltip: shortcuts.play,
                                             playing: vm.playing,
                                             loading: vm.loading || vm.buffering,
                                             ended: vm.ended,
@@ -519,7 +564,7 @@ class DesktopFloatingPlayerCapsuleState
                                         ),
                                         slot(
                                           DesktopCapsuleIconButton(
-                                            tooltip: '下一首 (Ctrl+→)',
+                                            tooltip: shortcuts.next,
                                             glyph: DesktopTransportGlyph.next,
                                             color: fg,
                                             onPressed: canSkip
@@ -536,7 +581,7 @@ class DesktopFloatingPlayerCapsuleState
                                               key: const ValueKey(
                                                 'desktop-capsule-queue',
                                               ),
-                                              tooltip: '播放队列 (Ctrl+L)',
+                                              tooltip: shortcuts.queue,
                                               icon: Icons
                                                   .format_list_bulleted_rounded,
                                               color: fg,
@@ -708,12 +753,17 @@ class _CapsulePalette {
 
   /// A raised card on the page canvas, outlined by a hairline instead of a
   /// shadow so it stays crisp over the window backdrop.
-  factory _CapsulePalette.shell(prism.ColorScheme scheme) {
+  factory _CapsulePalette.shell(
+    prism.ColorScheme scheme, {
+    required bool docked,
+  }) {
     final dark = scheme.brightness == Brightness.dark;
     return _CapsulePalette(
-      fill: prism.SurfaceLevel.floatingOf(scheme).colorOf(scheme),
+      fill: DesktopFloatingPlayerCapsule.shellFill(scheme, docked: docked),
       border: dark
           ? Colors.white.withValues(alpha: 0.10)
+          : defaultTargetPlatform == TargetPlatform.windows
+          ? const Color(0xFFEEEEEE)
           : Colors.black.withValues(alpha: 0.12),
       foreground: scheme.onSurface,
       muted: scheme.onSurface.withValues(alpha: dark ? 0.56 : 0.5),

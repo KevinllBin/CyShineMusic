@@ -315,7 +315,7 @@ GoRouter createAppRouter({
                       ),
                     ),
                     routes: [
-                      for (final section in SettingsSection.values)
+                      for (final section in SettingsSection.available)
                         GoRoute(
                           path: section.name,
                           pageBuilder: (context, state) => SettingsRoutePage(

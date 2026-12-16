@@ -60,6 +60,7 @@ constexpr wchar_t kMainWindowPropName[] = L"CyShineMusic.MainWindow";
 constexpr UINT kThumbButtonPrevId = 4001;
 constexpr UINT kThumbButtonPlayPauseId = 4002;
 constexpr UINT kThumbButtonNextId = 4003;
+constexpr int kHotKeyBase = 0x4000;
 
 enum class MediaGlyph { kPrevious, kPlay, kPause, kNext };
 
@@ -417,7 +418,8 @@ LRESULT CALLBACK FlutterViewSubclassProc(HWND hwnd, UINT message, WPARAM wparam,
                                          DWORD_PTR ref_data) {
   if (message == WM_NCHITTEST) {
     HWND parent = reinterpret_cast<HWND>(ref_data);
-    if (parent && !IsZoomed(parent)) {
+    if (parent && !IsZoomed(parent) &&
+        (GetWindowLongPtrW(parent, GWL_STYLE) & WS_THICKFRAME)) {
       RECT rect;
       if (GetWindowRect(parent, &rect)) {
         const int x = GET_X_LPARAM(lparam);
@@ -589,20 +591,44 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
             result->Success();
           }
         } else if (method == "startDragging") {
-          ReleaseCapture();
-          SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          if (!fullscreen_) {
+            ReleaseCapture();
+            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          }
           result->Success();
+        } else if (method == "registerHotKey" || method == "unregisterHotKey") {
+          // The low byte is the virtual key, the next nibble the MOD_* flags.
+          const auto* code = std::get_if<int32_t>(call.arguments());
+          if (!code || *code < 0x100 || *code > 0xfff || !(*code & 0xff)) {
+            result->Error("invalid_hotkey", "Invalid shortcut");
+            return;
+          }
+          const int id = kHotKeyBase + *code;
+          if (method == "registerHotKey") {
+            if (!hot_keys_.count(id) &&
+                RegisterHotKey(hwnd, id, (*code >> 8) | MOD_NOREPEAT,
+                               *code & 0xff)) {
+              hot_keys_.insert(id);
+            }
+            result->Success(flutter::EncodableValue(hot_keys_.count(id) != 0));
+          } else {
+            if (hot_keys_.erase(id)) UnregisterHotKey(hwnd, id);
+            result->Success();
+          }
         } else if (method == "minimize") {
           ShowWindow(hwnd, SW_MINIMIZE);
           result->Success();
         } else if (method == "maximizeOrRestore") {
-          const bool was_maximized = IsZoomed(hwnd) != 0;
-          ShowWindow(hwnd, was_maximized ? SW_RESTORE : SW_MAXIMIZE);
-          result->Success(flutter::EncodableValue(!was_maximized));
+          if (fullscreen_) SetFullscreen(hwnd, false);
+          ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+          result->Success(flutter::EncodableValue(IsZoomed(hwnd) != 0));
         } else if (method == "isMaximized") {
-          const bool maximized =
-              IsZoomed(hwnd) != 0 || (!shown_ && restore_maximized_);
-          result->Success(flutter::EncodableValue(maximized));
+          result->Success(flutter::EncodableValue(IsWindowMaximized(hwnd)));
+        } else if (method == "setFullscreen") {
+          if (const auto* value = std::get_if<bool>(call.arguments())) {
+            SetFullscreen(hwnd, *value);
+          }
+          result->Success();
         } else if (method == "isWindowVisible") {
           const bool visible = !shown_ || IsWindowRenderVisible(hwnd);
           result->Success(flutter::EncodableValue(visible));
@@ -796,7 +822,7 @@ void FlutterWindow::ApplyWindowStyle(HWND hwnd) {
 
   if (win11) {
     const int32_t corner_pref =
-        IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
+        fullscreen_ || IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
     DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
                           sizeof(corner_pref));
     if (build >= kSystemBackdropBuild) {
@@ -818,7 +844,7 @@ void FlutterWindow::ApplyWindowStyle(HWND hwnd) {
 
   // DWM draws native caption buttons into an extended frame under a hidden
   // title bar; clearing WS_SYSMENU hides them while Mica is active.
-  const bool hide_sysmenu = frameless_ && use_mica;
+  const bool hide_sysmenu = fullscreen_ || (frameless_ && use_mica);
   LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
   const LONG_PTR next_style = hide_sysmenu
                                   ? (style & ~static_cast<LONG_PTR>(WS_SYSMENU))
@@ -1022,7 +1048,7 @@ void FlutterWindow::ShowAndFocusWindow(HWND hwnd) {
   SetForegroundWindow(hwnd);
   if (frameless_ && IsWindows11()) {
     const int32_t corner_pref =
-        IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
+        fullscreen_ || IsZoomed(hwnd) ? kDwmwcpDoNotRound : kDwmwcpRound;
     DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
                           sizeof(corner_pref));
   }
@@ -1035,7 +1061,7 @@ void FlutterWindow::ShowAndFocusWindow(HWND hwnd) {
   if (flutter_controller_) {
     flutter_controller_->ForceRedraw();
   }
-  NotifyMaximizedChanged(IsZoomed(hwnd) != 0);
+  NotifyMaximizedChanged(IsWindowMaximized(hwnd));
 }
 
 void FlutterWindow::ExitApplication(HWND hwnd) {
@@ -1137,8 +1163,8 @@ void FlutterWindow::RestoreWindowBounds(HWND hwnd) {
 }
 
 void FlutterWindow::UpdateNormalRect(HWND hwnd) {
-  if (!hwnd || !shown_ || !IsWindowVisible(hwnd) || IsZoomed(hwnd) ||
-      IsIconic(hwnd)) {
+  if (!hwnd || !shown_ || fullscreen_ || !IsWindowVisible(hwnd) ||
+      IsZoomed(hwnd) || IsIconic(hwnd)) {
     return;
   }
   RECT rect = {};
@@ -1150,7 +1176,7 @@ void FlutterWindow::UpdateNormalRect(HWND hwnd) {
 }
 
 void FlutterWindow::SaveWindowBounds(HWND hwnd) {
-  if (!hwnd || !shown_) return;
+  if (!hwnd || !shown_ || fullscreen_) return;
 
   WINDOWPLACEMENT wp = {};
   wp.length = sizeof(WINDOWPLACEMENT);
@@ -1202,11 +1228,72 @@ void FlutterWindow::SaveWindowBounds(HWND hwnd) {
   RegCloseKey(key);
 }
 
+bool FlutterWindow::IsWindowMaximized(HWND hwnd) const {
+  if (fullscreen_) {
+    return fullscreen_restore_placement_.showCmd == SW_SHOWMAXIMIZED;
+  }
+  return IsZoomed(hwnd) || (!shown_ && restore_maximized_);
+}
+
+void FlutterWindow::SetFullscreen(HWND hwnd, bool fullscreen) {
+  if (!hwnd || fullscreen == fullscreen_) return;
+
+  if (fullscreen) {
+    MONITORINFO mi = {sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                         &mi)) {
+      return;
+    }
+    fullscreen_restore_placement_.length = sizeof(WINDOWPLACEMENT);
+    if (!GetWindowPlacement(hwnd, &fullscreen_restore_placement_)) return;
+    SaveWindowBounds(hwnd);
+
+    // Freeze the normal bounds before Windows sends synchronous MOVE/SIZE
+    // messages. WS_MAXIMIZE would constrain the client to the work area.
+    fullscreen_ = true;
+    fullscreen_restore_style_ = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR style =
+        (fullscreen_restore_style_ & ~(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE)) |
+        WS_POPUP;
+    const RECT& rect = mi.rcMonitor;
+    if (!SetWindowLongPtrW(hwnd, GWL_STYLE, style) ||
+        !SetWindowPos(hwnd, HWND_TOP, rect.left, rect.top,
+                      rect.right - rect.left, rect.bottom - rect.top,
+                      SWP_FRAMECHANGED | SWP_NOOWNERZORDER)) {
+      SetFullscreen(hwnd, false);
+      return;
+    }
+  } else {
+    // Let Windows restore both the show state and the workspace-relative
+    // normal position. Never use the live fullscreen rect as a restore rect.
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE,
+                      fullscreen_restore_style_ & ~WS_MAXIMIZE);
+    if (!SetWindowPlacement(hwnd, &fullscreen_restore_placement_)) {
+      SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+      return;
+    }
+    fullscreen_ = false;
+    ApplyWindowStyle(hwnd);
+    NotifyMaximizedChanged(IsZoomed(hwnd) != 0);
+  }
+
+  if (taskbar_list_) taskbar_list_->MarkFullscreenWindow(hwnd, fullscreen_);
+  NotifyFullscreenChanged(fullscreen_);
+}
+
 void FlutterWindow::NotifyMaximizedChanged(bool maximized) {
   if (!window_channel_) return;
   window_channel_->InvokeMethod(
       "maximizedChanged",
       std::make_unique<flutter::EncodableValue>(maximized));
+}
+
+void FlutterWindow::NotifyFullscreenChanged(bool fullscreen) {
+  if (!window_channel_) return;
+  window_channel_->InvokeMethod(
+      "fullscreenChanged",
+      std::make_unique<flutter::EncodableValue>(fullscreen));
 }
 
 bool FlutterWindow::IsWindowRenderVisible(HWND hwnd) const {
@@ -1385,7 +1472,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // so Windows 11 native rounded corners, drop shadow, and resize borders stay
   // intact while hiding the standard title bar.
   if (frameless_ && message == WM_NCCALCSIZE && wparam == TRUE) {
-    if (IsZoomed(hwnd)) {
+    if (!fullscreen_ && IsZoomed(hwnd)) {
       auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
       MONITORINFO mi = {sizeof(MONITORINFO)};
       if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
@@ -1396,7 +1483,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  if (frameless_ && message == WM_NCHITTEST && !IsZoomed(hwnd)) {
+  if (frameless_ && message == WM_NCHITTEST && !IsZoomed(hwnd) &&
+      !fullscreen_) {
     RECT rect;
     if (GetWindowRect(hwnd, &rect)) {
       const int x = GET_X_LPARAM(lparam);
@@ -1424,6 +1512,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
     info->ptMinTrackSize.x = static_cast<LONG>(kMinWindowLogicalWidth * scale);
     info->ptMinTrackSize.y = static_cast<LONG>(kMinWindowLogicalHeight * scale);
+    return 0;
+  }
+
+  if (message == WM_DESTROY) {
+    for (int id : hot_keys_) UnregisterHotKey(hwnd, id);
+    hot_keys_.clear();
+  }
+
+  if (message == WM_HOTKEY && hot_keys_.count(static_cast<int>(wparam))) {
+    if (window_channel_) {
+      window_channel_->InvokeMethod(
+          "hotKey", std::make_unique<flutter::EncodableValue>(
+                        static_cast<int>(wparam) - kHotKeyBase));
+    }
     return 0;
   }
 
@@ -1527,16 +1629,18 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       const bool maximized = wparam == SIZE_MAXIMIZED;
       if (frameless_ && IsWindows11()) {
         const int32_t corner_pref =
-            maximized ? kDwmwcpDoNotRound : kDwmwcpRound;
+            fullscreen_ || maximized ? kDwmwcpDoNotRound : kDwmwcpRound;
         DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner_pref,
                               sizeof(corner_pref));
       }
       if (shown_) {
-        if (!maximized) {
-          UpdateNormalRect(hwnd);
+        if (!fullscreen_) {
+          if (!maximized) {
+            UpdateNormalRect(hwnd);
+          }
+          SaveWindowBounds(hwnd);
+          NotifyMaximizedChanged(maximized);
         }
-        SaveWindowBounds(hwnd);
-        NotifyMaximizedChanged(maximized);
         NotifyWindowVisibilityChanged(IsWindowRenderVisible(hwnd));
       }
     }

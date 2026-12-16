@@ -15,6 +15,9 @@ const _kCaptionButtonWidth = 46.0;
 /// optional chrome fill + hairline bottom divider, and Windows 11 crisp
 /// [CaptionIcon] minimize / maximize / close buttons.
 class DesktopTitleBar extends StatefulWidget {
+  /// Space for fullscreen, minimize, maximize/restore and close.
+  static const windowControlsWidth = 4 * _kCaptionButtonWidth;
+
   const DesktopTitleBar({
     super.key,
     this.leading,
@@ -97,6 +100,22 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> {
               const Spacer(),
               ?widget.trailing,
               if (DesktopWindowService.isSupported) ...[
+                ValueListenableBuilder<bool>(
+                  valueListenable: DesktopWindowService.fullscreenListenable,
+                  builder: (context, fullscreen, _) => DesktopTitleBarButton(
+                    key: const ValueKey('desktop-fullscreen-button'),
+                    tooltip: fullscreen ? '退出全屏' : '全屏',
+                    foregroundColor: fg,
+                    onPressed: () => unawaited(
+                      DesktopWindowService.setFullscreen(!fullscreen),
+                    ),
+                    child: DesktopTitleBarIcon(
+                      fullscreen
+                          ? DesktopTitleBarGlyph.fullscreenExit
+                          : DesktopTitleBarGlyph.fullscreen,
+                    ),
+                  ),
+                ),
                 DesktopTitleBarButton(
                   tooltip: '最小化',
                   foregroundColor: fg,
@@ -180,7 +199,8 @@ class _DesktopTitleBarButtonState extends State<DesktopTitleBarButton> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = widget.foregroundColor ?? Theme.of(context).colorScheme.onSurface;
+    final fg =
+        widget.foregroundColor ?? Theme.of(context).colorScheme.onSurface;
     final interactive = widget.onPressed != null;
     final active = interactive && (_hovered || _pressed);
     final activeBg = widget.isClose
@@ -235,7 +255,7 @@ class _DesktopTitleBarButtonState extends State<DesktopTitleBarButton> {
 
 /// Windows 11 / Segoe Fluent fine-stroke (1dp) glyphs for custom title bar
 /// actions, matched visually to [CaptionIcon].
-enum DesktopTitleBarGlyph { refresh, collapseDown }
+enum DesktopTitleBarGlyph { refresh, collapseDown, fullscreen, fullscreenExit }
 
 class DesktopTitleBarIcon extends StatelessWidget {
   const DesktopTitleBarIcon(this.glyph, {super.key});
@@ -249,7 +269,9 @@ class DesktopTitleBarIcon extends StatelessWidget {
     final size = switch (glyph) {
       // Optical sizing: a 12dp circle matches the perceived weight of a 10dp
       // square CaptionIcon maximize box.
-      DesktopTitleBarGlyph.refresh => const Size.square(12.0),
+      DesktopTitleBarGlyph.refresh ||
+      DesktopTitleBarGlyph.fullscreen ||
+      DesktopTitleBarGlyph.fullscreenExit => const Size.square(12.0),
       DesktopTitleBarGlyph.collapseDown => const Size.square(captionGlyphSize),
     };
     return CustomPaint(
@@ -320,6 +342,28 @@ class _DesktopTitleBarGlyphPainter extends CustomPainter {
           ..lineTo(w * 0.50, h * 0.75)
           ..lineTo(w * 0.95, h * 0.30);
         canvas.drawPath(chevron, paint);
+      case DesktopTitleBarGlyph.fullscreen:
+        final corner = Path()
+          ..moveTo(-5, -1.75)
+          ..lineTo(-5, -3.75)
+          ..quadraticBezierTo(-5, -5, -3.75, -5)
+          ..lineTo(-1.75, -5);
+        canvas.save();
+        canvas.translate(size.width / 2, size.height / 2);
+        for (var i = 0; i < 4; i++) {
+          canvas.drawPath(corner, paint);
+          canvas.rotate(math.pi / 2);
+        }
+        canvas.restore();
+      case DesktopTitleBarGlyph.fullscreenExit:
+        final inward = Path()
+          ..moveTo(7.5, 1)
+          ..lineTo(7.5, 4.5)
+          ..lineTo(11, 4.5)
+          ..moveTo(1, 7.5)
+          ..lineTo(4.5, 7.5)
+          ..lineTo(4.5, 11);
+        canvas.drawPath(inward, paint);
     }
   }
 

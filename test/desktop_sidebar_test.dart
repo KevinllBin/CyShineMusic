@@ -174,11 +174,13 @@ void main() {
       expect(refreshButton, findsOneWidget);
       final titleBarRect = tester.getRect(find.byType(DesktopTitleBar));
       final refreshRect = tester.getRect(refreshButton);
+      final fullscreenRect = tester.getRect(find.byTooltip('全屏'));
       final minimizeRect = tester.getRect(find.byTooltip('最小化'));
       expect(refreshRect.top, closeTo(titleBarRect.top, 0.5));
       expect(refreshRect.bottom, closeTo(titleBarRect.bottom, 0.5));
       expect(refreshRect.width, closeTo(minimizeRect.width, 0.5));
-      expect(refreshRect.right, closeTo(minimizeRect.left, 0.5));
+      expect(refreshRect.right, closeTo(fullscreenRect.left, 0.5));
+      expect(fullscreenRect.right, closeTo(minimizeRect.left, 0.5));
       expect(
         find.descendant(
           of: refreshButton,

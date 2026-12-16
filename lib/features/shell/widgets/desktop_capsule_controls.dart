@@ -67,6 +67,7 @@ class DesktopCapsuleIconButton extends StatelessWidget {
 class DesktopCapsulePlayButton extends StatelessWidget {
   const DesktopCapsulePlayButton({
     super.key,
+    required this.tooltip,
     required this.playing,
     required this.loading,
     required this.ended,
@@ -74,6 +75,7 @@ class DesktopCapsulePlayButton extends StatelessWidget {
     required this.onPressed,
   });
 
+  final String tooltip;
   final bool playing;
   final bool loading;
   final bool ended;
@@ -99,7 +101,7 @@ class DesktopCapsulePlayButton extends StatelessWidget {
       );
     }
     return Tooltip(
-      message: playing ? '暂停 (Space)' : '播放 (Space)',
+      message: tooltip,
       preferBelow: false,
       verticalOffset: kDesktopCapsuleTooltipVerticalOffset,
       child: _CapsuleInk(

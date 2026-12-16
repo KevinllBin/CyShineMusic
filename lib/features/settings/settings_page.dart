@@ -38,6 +38,7 @@ import 'settings_section.dart';
 import 'widgets/app_icon_sheet.dart';
 import 'widgets/apple_music_settings_action.dart';
 import 'widgets/appearance_theme_settings.dart';
+import 'widgets/desktop_shortcut_settings.dart';
 import 'widgets/discovery_source_order_sheet.dart';
 import 'widgets/player_appearance_settings.dart';
 import 'widgets/settings_action.dart';
@@ -55,6 +56,9 @@ class SettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (section == SettingsSection.shortcuts) {
+      return const DesktopShortcutSettings();
+    }
     final isWindows = _isWindowsPlatform;
     final settings = ref.watch(settingsProvider);
     final sourceState = section == SettingsSection.network
@@ -108,7 +112,7 @@ class SettingsPage extends ConsumerWidget {
                           SettingsCard(
                             title: null,
                             children: [
-                              for (final category in SettingsSection.values)
+                              for (final category in SettingsSection.available)
                                 SettingsAction(
                                   key: ValueKey('settings-${category.name}'),
                                   icon: category.icon,

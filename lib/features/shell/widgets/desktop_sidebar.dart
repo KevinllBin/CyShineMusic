@@ -28,6 +28,7 @@ class DesktopSidebar extends StatelessWidget {
   const DesktopSidebar({
     super.key,
     this.sidebarKey,
+    this.toggleShortcut,
     this.topHeaderHeight = 0,
     this.topHeaderLeading,
     required this.expanded,
@@ -49,6 +50,7 @@ class DesktopSidebar extends StatelessWidget {
   });
 
   final GlobalKey<prism.NavigationSidebarState>? sidebarKey;
+  final String? toggleShortcut;
   final double topHeaderHeight;
   final Widget? topHeaderLeading;
   final bool expanded;
@@ -140,14 +142,15 @@ class DesktopSidebar extends StatelessWidget {
     final (:entries, :playlistStartIndex) = _buildEntries();
     final selectedIndex = entries.indexWhere((entry) => entry.selected);
 
+    final suffix = toggleShortcut == null ? '' : ' ($toggleShortcut)';
     final navigation = prism.NavigationSidebar(
       key: sidebarKey,
       destinations: [for (final entry in entries) entry.destination],
       selectedIndex: selectedIndex,
       expanded: expanded,
       bottomPadding: bottomPadding,
-      expandTooltip: '展开侧栏 (Ctrl+B)',
-      collapseTooltip: '收起侧栏 (Ctrl+B)',
+      expandTooltip: '展开侧栏$suffix',
+      collapseTooltip: '收起侧栏$suffix',
       reorderableStartIndex: playlists.isNotEmpty ? playlistStartIndex : null,
       pinLeadingSection: true,
       onReorder: onReorderPlaylists,
