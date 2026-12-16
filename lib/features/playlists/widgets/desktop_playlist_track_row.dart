@@ -12,6 +12,8 @@ class DesktopPlaylistTableMetrics {
 
   static const double horizontalPadding = 28;
   static const double rowInnerPadding = 10;
+  static const double rowContentHorizontalPadding =
+      horizontalPadding + rowInnerPadding;
   static const double indexWidth = 48;
   static const int titleFlex = 26;
   static const int albumFlex = 16;
@@ -181,7 +183,8 @@ class _DesktopPlaylistTrackRowState extends State<DesktopPlaylistTrackRow> {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: DesktopPlaylistTableMetrics.rowInnerPadding,
+                horizontal:
+                    DesktopPlaylistTableMetrics.rowContentHorizontalPadding,
               ),
               child: Row(
                 children: [
@@ -334,9 +337,9 @@ class _DesktopPlaylistTrackRowState extends State<DesktopPlaylistTrackRow> {
             height: 1,
             thickness: 0.7,
             indent:
-                DesktopPlaylistTableMetrics.rowInnerPadding +
+                DesktopPlaylistTableMetrics.rowContentHorizontalPadding +
                 DesktopPlaylistTableMetrics.indexWidth,
-            endIndent: DesktopPlaylistTableMetrics.rowInnerPadding,
+            endIndent: DesktopPlaylistTableMetrics.rowContentHorizontalPadding,
             color: scheme.outlineVariant.withValues(alpha: 0.28),
           ),
         ],
@@ -416,7 +419,7 @@ class DesktopPlaylistTrackSkeleton extends StatelessWidget {
       height: DesktopPlaylistTableMetrics.rowHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: DesktopPlaylistTableMetrics.rowInnerPadding,
+          horizontal: DesktopPlaylistTableMetrics.rowContentHorizontalPadding,
         ),
         child: Row(
           children: [

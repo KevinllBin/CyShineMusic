@@ -20,6 +20,7 @@ import 'package:cy_shine_music/features/settings/settings_section.dart';
 import 'package:cy_shine_music/features/settings/widgets/settings_action.dart';
 import 'package:cy_shine_music/features/songs/local_song_scan_cache.dart';
 import 'package:cy_shine_music/features/songs/songs_page.dart';
+import 'package:cy_shine_music/features/songs/widgets/song_row.dart';
 
 import 'helpers/prism_test_environment.dart';
 
@@ -172,6 +173,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Test Song'), findsOneWidget);
+
+        // SongRow and its hover InkWell span the full viewport width while
+        // keeping content inset at 16dp.
+        final rowFinder = find.byType(SongRow);
+        final inkWellFinder = find.descendant(
+          of: rowFinder,
+          matching: find.byType(InkWell),
+        );
+        expect(tester.getRect(rowFinder).left, closeTo(0, 0.5));
+        expect(tester.getRect(rowFinder).right, closeTo(1280, 0.5));
+        expect(tester.getRect(inkWellFinder).left, closeTo(0, 0.5));
+        expect(tester.getRect(inkWellFinder).right, closeTo(1280, 0.5));
 
         // Right-click song -> tap 删除.
         await tester.tapAt(
