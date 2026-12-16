@@ -239,6 +239,27 @@ class TxSdk {
     return out;
   }
 
+  static Future<List<String>> hotWords() async {
+    final response = await SdkHttp.fetch<dynamic>(
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      method: 'POST',
+      headers: _qqHeaders,
+      body: const {
+        'comm': {'ct': '19', 'cv': '1803', 'uin': '0', 'format': 'json'},
+        'hotkey': {
+          'module': 'tencent_musicsoso_hotkey.HotkeyService',
+          'method': 'GetHotkeyForQQMusicPC',
+          'param': {'search_id': '', 'uin': 0},
+        },
+      },
+    );
+    final raw = response.body;
+    final data = raw is String ? jsonDecode(raw) : raw;
+    final rows = data['hotkey']?['data']?['vec_hotkey'];
+    if (rows is! List) throw const FormatException('QQ 音乐热搜加载失败');
+    return [for (final row in rows.whereType<Map>()) decodeName(row['query'])];
+  }
+
   static Future<List<String>> tip(String keyword) async {
     final url =
         'https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?is_xml=0&format=json'

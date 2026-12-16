@@ -21,6 +21,7 @@ import '../playlists/playlist_cover_resolver.dart';
 import '../playlists/playlist_models.dart';
 import '../playlists/playlist_name_dialog.dart';
 import '../playlists/playlist_store.dart';
+import '../search/search_toolbar_state.dart';
 import '../songs/local_song_scan_cache.dart';
 import 'desktop_shortcuts.dart';
 import 'desktop_volume_provider.dart';
@@ -720,6 +721,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         }
       case DesktopAction.search:
         _navigateTo('/search');
+        ref.read(desktopSearchFocusTickProvider.notifier).state++;
       case DesktopAction.refresh:
         unawaited(_refreshLocalLibrary());
       case DesktopAction.sidebar:

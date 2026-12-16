@@ -125,10 +125,7 @@ void main() {
       expect(find.byType(SearchPage), findsOneWidget);
       expect(find.byType(ShellHeader), findsNothing);
       expect(
-        find.descendant(
-          of: find.byType(SearchPage),
-          matching: find.byType(ShellSectionHeader),
-        ),
+        find.byKey(const ValueKey('desktop-search-title')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -304,6 +301,9 @@ Widget _appWithContainer(ProviderContainer container, Widget home) {
 }
 
 class _FakeDesktopDiscoveryApi extends MusicApi {
+  @override
+  Future<List<String>> searchHotWords(MusicSource source) async => const [];
+
   int featuredCalls = 0;
 
   @override

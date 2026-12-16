@@ -19,27 +19,13 @@ void main() {
         keyword: '周杰伦',
         source: MusicSource.qs,
       );
-      final second = await api.searchMusic(
-        keyword: '周杰伦',
-        source: MusicSource.qs,
-        page: 2,
-      );
       expect(first.list, isNotEmpty);
       expect(first.limit, 20);
-      expect(second.list, isNotEmpty);
-      expect(
-        first.list
-            .map((m) => m.id)
-            .toSet()
-            .intersection(second.list.map((m) => m.id).toSet()),
-        isEmpty,
-      );
+      expect(first.allPage, 1);
       final tips = await api.searchTip(keyword: '周杰', source: MusicSource.qs);
       expect(tips, isNotEmpty);
       // ignore: avoid_print
-      print(
-        '汽水歌曲搜索：${first.list.length}/${second.list.length}，两页无重复；联想 ${tips.length} 条',
-      );
+      print('汽水综合搜索返回 ${first.list.length} 首歌，联想 ${tips.length} 条');
       for (final category in [
         SearchCategory.artists,
         SearchCategory.albums,
@@ -56,6 +42,19 @@ void main() {
           reason: result.notices.join('；'),
         );
         final item = result.catalog[category]!.first;
+        if (category == SearchCategory.artists && result.allPage > 1) {
+          final next = await api.searchContent(
+            keyword: '周杰伦',
+            source: MusicSource.qs,
+            category: category,
+            page: 2,
+          );
+          final ids = result.catalog[category]!.map((item) => item.key).toSet();
+          expect(
+            next.catalog[category]!.any((item) => !ids.contains(item.key)),
+            isTrue,
+          );
+        }
         final detail = await api.getCollection(
           source: MusicSource.qs,
           id: item.summary.id,

@@ -113,6 +113,13 @@ class MusicApi {
     );
   }
 
+  Future<List<String>> searchHotWords(MusicSource source) =>
+      sdk.MusicSdkAggregator.hotWords(
+        source: source,
+        enabledSources: _enabledSearchSources,
+        sourceOrder: _searchSourceOrder,
+      );
+
   // Local: parallel tip from each platform with round-robin merge.
   Future<List<String>> searchTip({
     required String keyword,
