@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +15,8 @@ import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_store.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_updates.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
+
+import 'helpers/fake_music_source_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -359,60 +361,36 @@ void main() {
   test(
     'update checker waits for an asynchronous update response before disposal',
     () async {
-      const channel = MethodChannel('test/async-source-update');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final engine = FakeMusicSourceEngine();
       final record = _updateRecord();
       final responseGate = Completer<void>();
       final adapter = _UpdateAdapter('{}', 200, responseGate.future);
       final notices = <MusicSourceUpdateNotice>[];
       final runtime = MusicSourceRuntime(
         Dio()..httpClientAdapter = adapter,
-        channel: channel,
+        engine: engine,
         onUpdate: notices.add,
       );
       var disposed = false;
-      Future<void> event(Map<String, dynamic> data) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall('event', data)),
-          null,
-        );
-      }
-
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'load') {
-          await event({
-            'type': 'httpRequest',
-            'requestId': 'update-1',
-            'url': 'https://example.invalid/check',
-            'options': {'method': 'GET'},
-          });
-          return {
-            'sources': {
-              'kw': {
-                'actions': ['musicUrl'],
-                'qualitys': ['128k'],
-              },
-            },
-          };
-        }
-        if (call.method == 'httpResponse') {
-          await event({
-            'type': 'updateAlert',
-            'sourceId': record.id,
-            'sourceKey': record.runtimeKey,
-            'log': 'Async update notes',
-            'updateUrl': 'https://example.invalid/update.js',
-          });
-        }
-        if (call.method == 'dispose') disposed = true;
-        return null;
-      });
+      engine.onLoad = (_) {
+        engine.onEvent('httpRequest', {
+          'requestId': 'update-1',
+          'url': 'https://example.invalid/check',
+          'options': {'method': 'GET'},
+        });
+      };
+      engine.onResponse = (response) {
+        expect(response['requestId'], 'update-1');
+        engine.onEvent('updateAlert', {
+          'sourceId': record.id,
+          'sourceKey': record.runtimeKey,
+          'log': 'Async update notes',
+          'updateUrl': 'https://example.invalid/update.js',
+        });
+      };
+      engine.onDispose = () => disposed = true;
       addTearDown(() {
         if (!responseGate.isCompleted) responseGate.complete();
-        messenger.setMockMethodCallHandler(channel, null);
-        channel.setMethodCallHandler(null);
       });
       var checked = false;
       final checking = runtime.checkForUpdates(record, _oldUpdateScript).then((
@@ -722,7 +700,7 @@ class _ValidationRuntime extends MusicSourceRuntime {
            const {
              MusicSource.kw: [Quality.k128],
            },
-       super(Dio(), channel: const MethodChannel('test/controller-runtime'));
+       super(Dio());
 
   final Set<String> failingIds;
   final Map<MusicSource, List<Quality>> capabilities;
@@ -746,7 +724,7 @@ class _ValidationRuntime extends MusicSourceRuntime {
 
 class _CheckingRuntime extends MusicSourceRuntime {
   _CheckingRuntime(this.failedIds, this.updateUrls, this.onNotice)
-    : super(Dio(), channel: const MethodChannel('test/source-update-runtime'));
+    : super(Dio());
 
   final Set<String> failedIds;
   final Map<String, String> updateUrls;

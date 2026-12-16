@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 import 'package:pointycastle/asn1/asn1_parser.dart';
@@ -12,19 +13,59 @@ import 'package:pointycastle/asn1/primitives/asn1_sequence.dart';
 
 import '../sdk/internal/crypto_util.dart';
 
-/// Windows JS runtime host for LX-compatible custom music source scripts.
-///
-/// Android runs the same preload in QuickJS through the native plugin. Windows
-/// uses the embedded QuickJS FFI runtime so the app does not depend on Node.js
-/// being installed on the user's machine.
-class WindowsMusicSourceRuntime {
-  WindowsMusicSourceRuntime({
-    required Future<void> Function(String method, Map<String, dynamic> args)
-    onEvent,
-  }) : _onEvent = onEvent;
+void runQuickJsMusicSourceWorker(Map<String, dynamic> message) {
+  final hostPort = message['hostPort'] as SendPort;
+  final commands = ReceivePort();
+  final preload = '${message['preload'] ?? ''}';
+  final worker = _QuickJsMusicSourceWorker(
+    preload: preload,
+    sendEvent: (method, args) {
+      try {
+        hostPort.send(<String, dynamic>{
+          'type': 'event',
+          'method': method,
+          'args': args,
+        });
+      } catch (_) {
+        // The owner can close the port while a network request is finishing.
+      }
+    },
+    sendResponse: (response) {
+      try {
+        hostPort.send(response);
+      } catch (_) {
+        // The owner can close the port while a command is finishing.
+      }
+    },
+  );
+  hostPort.send(commands.sendPort);
 
-  final Future<void> Function(String method, Map<String, dynamic> args)
-  _onEvent;
+  Future<void> tail = Future<void>.value();
+  commands.listen((raw) {
+    if (raw is! Map) return;
+    final command = Map<String, dynamic>.from(raw);
+    // HTTP responses and disposal must be able to reach a pending resolve.
+    // A resolve waits for its JS Promise, so putting these messages behind the
+    // serialized command tail would deadlock the worker.
+    final operation = '${command['operation'] ?? ''}';
+    if (operation == 'httpResponse' || operation == 'dispose') {
+      unawaited(worker.handle(command));
+    } else {
+      tail = tail.then((_) => worker.handle(command));
+    }
+  });
+}
+
+class _QuickJsMusicSourceWorker {
+  _QuickJsMusicSourceWorker({
+    required this.preload,
+    required this.sendEvent,
+    required this.sendResponse,
+  });
+
+  final String preload;
+  final void Function(String method, Map<String, dynamic> args) sendEvent;
+  final void Function(Map<String, dynamic> response) sendResponse;
 
   JavascriptRuntime? _js;
   JSInvokable? _handleFunction;
@@ -33,15 +74,43 @@ class WindowsMusicSourceRuntime {
   Completer<Map<String, dynamic>>? _pendingLoad;
   int _requestCounter = 0;
 
+  Future<void> handle(Map<String, dynamic> command) async {
+    final id = command['id'];
+    try {
+      final operation = '${command['operation'] ?? ''}';
+      final rawArguments = command['arguments'];
+      final arguments = rawArguments is Map
+          ? Map<String, dynamic>.from(rawArguments)
+          : <String, dynamic>{};
+      dynamic value;
+      switch (operation) {
+        case 'load':
+          value = await load(arguments);
+          break;
+        case 'resolve':
+          value = await resolve(arguments);
+          break;
+        case 'httpResponse':
+          httpResponse(arguments);
+          break;
+        case 'dispose':
+          await dispose();
+          break;
+        default:
+          throw StateError('未知的音源运行时操作：$operation');
+      }
+      _sendResponse(id, value: value);
+    } catch (error) {
+      _sendResponse(id, error: _errorPayload(error));
+    }
+  }
+
   Future<Map<String, dynamic>> load(Map<String, dynamic> arguments) async {
     await dispose();
-    final preload = await rootBundle.loadString('assets/music_source_preload.js');
     final js = getJavascriptRuntime(
-      // flutter_qjs_next defaults to 256 KiB on Windows, which is too small for
-      // obfuscated music source scripts. Paired with /STACK:8388608 in
-      // windows/runner/CMakeLists.txt so QuickJS still catches infinite
-      // recursion before hitting an OS stack overflow.
-      stackSize: 4 * 1024 * 1024,
+      // The Windows runner reserves extra stack for obfuscated scripts.
+      // Use the plugin's mobile limit on Android and iOS.
+      stackSize: Platform.isWindows ? 4 * 1024 * 1024 : null,
       timeout: 15000,
       memoryLimit: 64 * 1024 * 1024,
     );
@@ -73,11 +142,9 @@ class WindowsMusicSourceRuntime {
         js.evaluate('globalThis.__music_source_handle__'),
       );
     } catch (error) {
-      final pending = _pendingLoad;
       _pendingLoad = null;
-      pending?.completeError(
-        PlatformException(code: 'INIT_FAILED', message: '$error'),
-      );
+      await dispose();
+      throw PlatformException(code: 'INIT_FAILED', message: '$error');
     }
 
     return loadCompleter.future;
@@ -86,29 +153,31 @@ class WindowsMusicSourceRuntime {
   Future<Map<String, dynamic>> resolve(Map<String, dynamic> arguments) async {
     final handle = _handleFunction;
     if (_js == null || handle == null) {
-      throw PlatformException(
-        code: 'NO_SOURCE',
-        message: '请先导入并启用音源',
-      );
+      throw PlatformException(code: 'NO_SOURCE', message: '请先导入并启用音源');
     }
     final requestId =
-        'win_${++_requestCounter}_${DateTime.now().microsecondsSinceEpoch}';
+        'qjs_${++_requestCounter}_${DateTime.now().microsecondsSinceEpoch}';
     final completer = Completer<Map<String, dynamic>>();
     _pendingResolves[requestId] = completer;
     final payload = Map<String, dynamic>.from(arguments)
       ..['requestId'] = requestId;
     try {
       handle.invoke(['resolve', jsonEncode(payload)]);
+      // JSInvokable.invoke does not drain Promise jobs itself. Resolve handlers
+      // commonly return Promise.resolve(...) even when no network is needed.
+      _js?.executePendingJobs();
     } catch (error) {
       _pendingResolves.remove(requestId);
-      completer.completeError(
-        PlatformException(code: 'RESOLVE_FAILED', message: '$error'),
-      );
+      if (!completer.isCompleted) {
+        completer.completeError(
+          PlatformException(code: 'RESOLVE_FAILED', message: '$error'),
+        );
+      }
     }
     return completer.future;
   }
 
-  Future<void> httpResponse(Map<String, dynamic> arguments) async {
+  void httpResponse(Map<String, dynamic> arguments) {
     _invokeHandle('httpResponse', arguments);
   }
 
@@ -152,8 +221,6 @@ class WindowsMusicSourceRuntime {
         '__music_source_native_call__',
         (dynamic action, dynamic data) {
           final actionName = '$action';
-          // Keep the callback synchronous so QuickJS can drain Promise jobs
-          // after an HTTP response is delivered.
           Map<String, dynamic> payload;
           try {
             final decoded = jsonDecode('$data');
@@ -168,12 +235,15 @@ class WindowsMusicSourceRuntime {
           } else if (actionName == 'resolveResult') {
             _completeResolve(payload);
           } else {
-            unawaited(_onEvent(actionName, payload));
+            sendEvent(actionName, payload);
           }
           return null;
         },
       ]);
-      setter.invoke(['__music_source_md5__', (dynamic value) => _md5('$value')]);
+      setter.invoke([
+        '__music_source_md5__',
+        (dynamic value) => CryptoUtil.md5Hex('$value'),
+      ]);
       setter.invoke([
         '__music_source_bytes_to_b64__',
         (dynamic value) => _bytesToBase64('$value'),
@@ -195,21 +265,18 @@ class WindowsMusicSourceRuntime {
       setter.invoke([
         '__music_source_set_timeout__',
         (dynamic id, dynamic delay) {
-          final timerId = int.tryParse('$id') ?? 0;
-          final milliseconds = max(0, min(int.tryParse('$delay') ?? 0, 60000));
-          _timers[timerId] = Timer(
-            Duration(milliseconds: milliseconds),
-            () {
-              _timers.remove(timerId);
-              _invokeHandle('timeout', timerId);
-            },
-          );
+          final timerId = (id as num).toInt();
+          final milliseconds = (delay as num).toInt().clamp(0, 60000);
+          _timers[timerId] = Timer(Duration(milliseconds: milliseconds), () {
+            _timers.remove(timerId);
+            _invokeHandle('timeout', timerId);
+          });
           return null;
         },
       ]);
       setter.invoke([
         '__music_source_clear_timeout__',
-        (dynamic id) => _timers.remove(int.tryParse('$id') ?? 0)?.cancel(),
+        (dynamic id) => _timers.remove((id as num).toInt())?.cancel(),
       ]);
     } finally {
       setter.free();
@@ -220,15 +287,13 @@ class WindowsMusicSourceRuntime {
     final handle = _handleFunction;
     if (handle == null) return;
     try {
-      handle.invoke([action, payload is String ? payload : jsonEncode(payload)]);
+      handle.invoke([
+        action,
+        payload is String ? payload : jsonEncode(payload),
+      ]);
       _js?.executePendingJobs();
     } catch (error) {
-      unawaited(
-        _onEvent('log', {
-          'level': 'error',
-          'message': '[windows-qjs] $error',
-        }),
-      );
+      sendEvent('log', {'level': 'error', 'message': '[quickjs] $error'});
     }
   }
 
@@ -271,7 +336,9 @@ class WindowsMusicSourceRuntime {
   }
 
   void _evaluate(JavascriptRuntime js, String code, String sourceUrl) {
-    final result = js.evaluate(code, sourceUrl: sourceUrl);
+    // Initialization reports through lx.send. Don't marshal an arbitrary
+    // script's final expression (possibly a function or Promise) into Dart.
+    final result = js.evaluate('$code\n;void 0;', sourceUrl: sourceUrl);
     if (result.isError) throw StateError(result.stringResult);
   }
 
@@ -282,8 +349,26 @@ class WindowsMusicSourceRuntime {
     return result.rawResult as JSInvokable;
   }
 
-  static String _md5(String value) =>
-      crypto.md5.convert(utf8.encode(value)).toString();
+  void _sendResponse(dynamic id, {dynamic value, Map<String, dynamic>? error}) {
+    final response = <String, dynamic>{
+      'type': 'response',
+      'id': id,
+      'ok': error == null,
+    };
+    if (error == null) {
+      response['value'] = value;
+    } else {
+      response['error'] = error;
+    }
+    sendResponse(response);
+  }
+
+  Map<String, dynamic> _errorPayload(Object error) {
+    if (error is PlatformException) {
+      return {'code': error.code, 'message': error.message ?? error.toString()};
+    }
+    return {'code': 'RUNTIME_FAILED', 'message': '$error'};
+  }
 
   static String _bytesToBase64(String jsonBytes) {
     final values = jsonDecode(jsonBytes);
@@ -313,18 +398,24 @@ class WindowsMusicSourceRuntime {
     return base64Encode(encrypted);
   }
 
-  static String _rsaEncrypt(String dataBase64, String publicKey, String padding) {
+  static String _rsaEncrypt(
+    String dataBase64,
+    String publicKey,
+    String padding,
+  ) {
     if (!padding.toUpperCase().contains('NO')) {
-      throw UnsupportedError('Windows QuickJS RSA only supports no padding');
+      throw UnsupportedError('QuickJS RSA only supports no padding');
     }
     final normalized = publicKey
         .replaceAll('-----BEGIN PUBLIC KEY-----', '')
         .replaceAll('-----END PUBLIC KEY-----', '')
         .replaceAll(RegExp(r'\s'), '');
-    final outer = ASN1Parser(Uint8List.fromList(base64Decode(normalized)))
-        .nextObject() as ASN1Sequence;
+    final outer =
+        ASN1Parser(Uint8List.fromList(base64Decode(normalized))).nextObject()
+            as ASN1Sequence;
     final bitString = outer.elements!.last as ASN1BitString;
-    final innerBytes = Uint8List.fromList(bitString.stringValues!.sublist(1));
+    // PointyCastle already removes the unused-bit count from the BIT STRING.
+    final innerBytes = Uint8List.fromList(bitString.stringValues!);
     final rsa = ASN1Parser(innerBytes).nextObject() as ASN1Sequence;
     final modulus = (rsa.elements![0] as ASN1Integer).integer!;
     final exponent = (rsa.elements![1] as ASN1Integer).integer!;

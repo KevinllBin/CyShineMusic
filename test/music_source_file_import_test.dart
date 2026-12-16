@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:cy_shine_music/core/music_sources/music_source_controller.dart';
+import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_store.dart';
 import 'package:cy_shine_music/core/services/storage_browser_service.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/music_sources/music_source_page.dart';
 import 'package:cy_shine_music/features/settings/widgets/storage_folder_picker_sheet.dart';
 import 'package:cy_shine_music/features/shell/shell_toolbar_visibility.dart';
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,10 +16,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/fake_music_source_engine.dart';
 import 'helpers/prism_test_environment.dart';
 
 const _browserChannel = MethodChannel('test/source_file_browser');
-const _runtimeChannel = MethodChannel('cy_shine_music/music_source_runtime');
 final _systemPickerChannel = MethodChannel(
   'miguelruivo.flutter.plugins.filepicker',
   Platform.isAndroid || Platform.isIOS
@@ -63,11 +65,16 @@ void main() {
     loadedScripts.clear();
     systemPickerCalls = 0;
     FilePicker.platform = FilePickerIO();
+    final engine = FakeMusicSourceEngine();
+    engine.onLoad = (args) => loadedScripts.add(args['script'] as String);
     container = ProviderContainer(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         storageBrowserServiceProvider.overrideWithValue(const _TestBrowser()),
         musicSourceStoreProvider.overrideWithValue(store),
+        musicSourceRuntimeProvider.overrideWithValue(
+          MusicSourceRuntime(Dio(), engine: engine),
+        ),
       ],
     );
     messenger.setMockMethodCallHandler(_browserChannel, (call) async {
@@ -83,20 +90,6 @@ void main() {
         },
       ];
     });
-    messenger.setMockMethodCallHandler(_runtimeChannel, (call) async {
-      if (call.method == 'load') {
-        loadedScripts.add(call.arguments['script'] as String);
-        return {
-          'sources': {
-            'kw': {
-              'actions': ['musicUrl'],
-              'qualitys': ['128k'],
-            },
-          },
-        };
-      }
-      return null;
-    });
     messenger.setMockMethodCallHandler(_systemPickerChannel, (call) async {
       systemPickerCalls++;
       throw PlatformException(
@@ -109,11 +102,7 @@ void main() {
 
   tearDown(() {
     container.dispose();
-    for (final channel in [
-      _browserChannel,
-      _runtimeChannel,
-      _systemPickerChannel,
-    ]) {
+    for (final channel in [_browserChannel, _systemPickerChannel]) {
       messenger.setMockMethodCallHandler(channel, null);
     }
     directory.deleteSync(recursive: true);

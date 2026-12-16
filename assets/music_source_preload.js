@@ -26,6 +26,17 @@ globalThis.music_source_setup = metadataJson => {
     nativeCall(action, json)
   }
 
+  // Keep script logs in the application's music-source log on every platform.
+  const console = globalThis.console || (globalThis.console = {})
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    console[level] = (...args) => {
+      const message = args.map(value => {
+        try { return String(value) } catch (_) { return '[object]' }
+      }).join(' ').slice(0, 16384)
+      callNative('log', { level, message })
+    }
+  }
+
   const utf8Bytes = value => {
     const encoded = unescape(encodeURIComponent(value))
     const bytes = new Uint8Array(encoded.length)
