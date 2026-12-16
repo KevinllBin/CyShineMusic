@@ -118,16 +118,9 @@ android {
             if (releaseSigningReady) {
                 signingConfig = signingConfigs.getByName("channelRelease")
             }
-            // jaudiotagger inside flutter_audio_tagger uses reflection to find
-            // frame-body copy constructors. When R8 minifies the release
-            // build, those classes get renamed (`a2.f` etc.) and the
-            // reflective lookup throws `NoSuchMethodException`, which is why
-            // released builds were silently producing files with no cover or
-            // lyric tags. Keep R8 off by default; the keep rules in
-            // proguard-rules.pro mean that re-enabling minification later
-            // won't reintroduce the regression.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // proguard-rules.pro preserves jaudiotagger's reflective constructors.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

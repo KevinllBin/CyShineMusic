@@ -40,6 +40,14 @@ set_target_properties(taglib_tagger PROPERTIES
 )
 
 if(ANDROID)
-  # Support 16 KB page sizes on Android 15+.
-  target_link_options(taglib_tagger PRIVATE "-Wl,-z,max-page-size=16384")
+  # Only the C bridge is used by Dart. Keep TagLib and libc++ symbols local
+  # so the linker can discard unused code from both static archives.
+  set_target_properties(taglib_tagger PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+  )
+  target_link_options(taglib_tagger PRIVATE
+    "-Wl,--exclude-libs,ALL"
+    "-Wl,-z,max-page-size=16384"
+  )
 endif()
