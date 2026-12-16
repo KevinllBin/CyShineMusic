@@ -377,6 +377,21 @@ class DesktopWindowService {
     }
   }
 
+  /// Opens the containing folder in File Explorer and selects [path].
+  static Future<bool> showInExplorer(String path) async {
+    if (!isSupported || path.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('showInExplorer', {
+            'path': path,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Resolves the user's Windows Music library folder (`FOLDERID_Music`) via
   /// `SHGetKnownFolderPath`, honoring any user-relocated Music folder.
   static Future<String?> getMusicDirectory() async {
