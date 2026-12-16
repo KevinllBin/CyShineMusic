@@ -13,6 +13,7 @@ import '../../core/ui/app_toast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
 import '../player/player_controller.dart';
+import '../player/widgets/desktop_player_controls.dart';
 import '../player/widgets/player_control_color.dart';
 import '../playlists/lx_playlist_import.dart';
 import '../playlists/online_playlist_updater.dart';
@@ -21,6 +22,7 @@ import '../playlists/playlist_models.dart';
 import '../playlists/playlist_name_dialog.dart';
 import '../playlists/playlist_store.dart';
 import '../songs/local_song_scan_cache.dart';
+import 'desktop_shortcuts.dart';
 import 'desktop_volume_provider.dart';
 import 'player_pull_scope.dart';
 import 'player_transition.dart';
@@ -36,6 +38,8 @@ import 'widgets/desktop_window_visibility.dart';
 import 'widgets/periodic_turns_animation.dart';
 
 const _desktopTitleBarHeight = 36.0;
+const _windowsLightPage = Color(0xFFF8F8F8);
+const _windowsLightSidebar = Color(0xFFF3F3F3);
 const _taskbarProgressSteps = 400;
 const _kCapsuleDiscInterval = Duration(
   milliseconds: 50,
@@ -125,6 +129,8 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
     unawaited(DesktopWindowService.enableFrameless());
     unawaited(DesktopWindowService.isWindowVisible());
+    ref.read(desktopShortcutsProvider);
+    DesktopWindowService.onHotKey = _handleGlobalShortcut;
     DesktopWindowService.addTrayActionListener(_handleTrayAction);
     DesktopWindowService.addTaskbarActionListener(_handleTrayAction);
     final startsOnPlayer = widget.location == '/player';
@@ -229,6 +235,9 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     DesktopWindowService.windowVisibleListenable.removeListener(
       _handleWindowVisibilityChanged,
     );
+    if (DesktopWindowService.onHotKey == _handleGlobalShortcut) {
+      DesktopWindowService.onHotKey = null;
+    }
     DesktopWindowService.removeTrayActionListener(_handleTrayAction);
     DesktopWindowService.removeTaskbarActionListener(_handleTrayAction);
     _playerReveal.removeListener(_handlePlayerRevealChanged);
@@ -639,49 +648,92 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         focusContext.findAncestorStateOfType<EditableTextState>() != null;
   }
 
+  void _handleGlobalShortcut(int code) {
+    if (!mounted) return;
+    final action = ref
+        .read(desktopShortcutsProvider.notifier)
+        .globalAction(code);
+    if (action != null) _runShortcut(action);
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    if (event.synthesized ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
       return KeyEventResult.ignored;
     }
-    final key = event.logicalKey;
-    final hardware = HardwareKeyboard.instance;
-    final hasModifier =
-        hardware.isControlPressed ||
-        hardware.isAltPressed ||
-        hardware.isMetaPressed ||
-        hardware.isShiftPressed;
-
-    if (key == LogicalKeyboardKey.escape && !hasModifier) {
-      if (event is KeyRepeatEvent) return KeyEventResult.ignored;
-      if (widget.location == '/player') {
-        _dismissPlayer();
-        return KeyEventResult.handled;
-      }
-      if (_sidebarKey.currentState?.isOverlayOpen == true) {
-        _sidebarKey.currentState?.closeOverlay();
-        return KeyEventResult.handled;
-      }
+    final key = DesktopKey.fromEvent(event);
+    if (key == null) return KeyEventResult.ignored;
+    final slot = ref.read(desktopShortcutsProvider).owner(key);
+    if (slot == null || slot.global || _isTextInputFocused()) {
       return KeyEventResult.ignored;
     }
+    if (event is KeyRepeatEvent && !slot.action.repeat) {
+      return KeyEventResult.handled;
+    }
+    return _runShortcut(slot.action)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
 
-    if (hasModifier || _isTextInputFocused()) {
-      return KeyEventResult.ignored;
+  bool _runShortcut(DesktopAction action) {
+    switch (action) {
+      case DesktopAction.playPause:
+        final controller = ref.read(playerControllerProvider.notifier);
+        final ended =
+            ref.read(playerControllerProvider).processingState ==
+            PlayerProcessingState.completed;
+        unawaited(ended ? controller.replay() : controller.toggle());
+      case DesktopAction.previous:
+        unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
+      case DesktopAction.next:
+        unawaited(ref.read(playerControllerProvider.notifier).playNext());
+      case DesktopAction.stop:
+        unawaited(ref.read(playerControllerProvider.notifier).stopPlayback());
+      case DesktopAction.forward:
+        _seekRelative(const Duration(seconds: 5));
+      case DesktopAction.rewind:
+        _seekRelative(const Duration(seconds: -5));
+      case DesktopAction.volumeUp:
+        ref.read(desktopVolumeProvider.notifier).adjustVolume(0.05);
+      case DesktopAction.volumeDown:
+        ref.read(desktopVolumeProvider.notifier).adjustVolume(-0.05);
+      case DesktopAction.mute:
+        ref.read(desktopVolumeProvider.notifier).toggleMute();
+      case DesktopAction.window:
+        unawaited(
+          DesktopWindowService.isWindowVisibleSync
+              ? DesktopWindowService.hideToTray()
+              : DesktopWindowService.showWindow(),
+        );
+      case DesktopAction.lyrics:
+        final hidden = ref.read(desktopPlayerHideLyricsProvider.notifier);
+        hidden.state = !hidden.state;
+      case DesktopAction.back:
+        if (widget.location == '/player') {
+          _dismissPlayer();
+        } else if (_sidebarKey.currentState?.isOverlayOpen == true) {
+          _sidebarKey.currentState?.closeOverlay();
+        } else if (context.canPop()) {
+          context.pop();
+        } else {
+          return false;
+        }
+      case DesktopAction.search:
+        _navigateTo('/search');
+      case DesktopAction.refresh:
+        unawaited(_refreshLocalLibrary());
+      case DesktopAction.sidebar:
+        if (_canExpandSidebar) {
+          setState(
+            () => _sidebarUserExpanded = !(_sidebarUserExpanded ?? true),
+          );
+        } else {
+          _sidebarKey.currentState?.toggle();
+        }
+      case DesktopAction.queue:
+        _playerBarKey.currentState?.toggleQueuePopup();
     }
-
-    if (key == LogicalKeyboardKey.space) {
-      if (event is KeyRepeatEvent) return KeyEventResult.handled;
-      unawaited(ref.read(playerControllerProvider.notifier).toggle());
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowLeft) {
-      _seekRelative(const Duration(seconds: -5));
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowRight) {
-      _seekRelative(const Duration(seconds: 5));
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    return true;
   }
 
   void _seekRelative(Duration delta) {
@@ -936,10 +988,12 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       });
     }
     final isPlayer = widget.location == '/player';
-    final prismScheme = prism.Theme.of(context).colorScheme;
-    final capsuleFillColor = prism.SurfaceLevel.floatingOf(
+    final prismTheme = prism.Theme.of(context);
+    final prismScheme = prismTheme.colorScheme;
+    final capsuleFillColor = DesktopFloatingPlayerCapsule.shellFill(
       prismScheme,
-    ).colorOf(prismScheme);
+      docked: useDesktopBottomPlayerBar,
+    );
     _syncBackdrop(prismScheme, enabled: sidebarBlur);
     _syncMinimizeOnExit(minimizeOnExit);
     _syncTray(
@@ -955,7 +1009,26 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     }
     final effectiveBackdropOpacity = sidebarBlur ? _backdropOpacity : null;
     final pageBg = prism.SurfaceLevel.page.colorOf(prismScheme);
-    final materialScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final windowsLight =
+        theme.platform == TargetPlatform.windows &&
+        theme.brightness == Brightness.light;
+    // The header reads surface while Search and Downloads use the scaffold.
+    final workspaceTheme = windowsLight
+        ? theme.copyWith(
+            colorScheme: theme.colorScheme.copyWith(surface: _windowsLightPage),
+            scaffoldBackgroundColor: _windowsLightPage,
+          )
+        : theme;
+    // Only the sidebar (including its compact overlay) needs lighter chrome.
+    final sidebarTheme = windowsLight
+        ? prismTheme.copyWith(
+            colorScheme: prismScheme.copyWith(
+              surfaceContainerHighest: _windowsLightSidebar,
+            ),
+          )
+        : prismTheme;
+    final materialScheme = workspaceTheme.colorScheme;
     final contentSurfaceBg =
         widget.location.startsWith('/settings') || widget.location == '/debug'
         ? materialScheme.appSettingsSurface
@@ -967,77 +1040,46 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       widget.location,
     );
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () {
-          unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
-        },
-        const SingleActivator(
-          LogicalKeyboardKey.arrowRight,
-          control: true,
-        ): () {
-          unawaited(ref.read(playerControllerProvider.notifier).playNext());
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowUp, control: true): () {
-          ref.read(desktopVolumeProvider.notifier).adjustVolume(0.05);
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowDown, control: true): () {
-          ref.read(desktopVolumeProvider.notifier).adjustVolume(-0.05);
-        },
-        const SingleActivator(LogicalKeyboardKey.keyM, control: true): () {
-          ref.read(desktopVolumeProvider.notifier).toggleMute();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
-          _navigateTo('/search');
-        },
-        const SingleActivator(LogicalKeyboardKey.keyB, control: true): () {
-          if (_canExpandSidebar) {
-            setState(() {
-              final current = _sidebarUserExpanded ?? true;
-              _sidebarUserExpanded = !current;
-            });
-          } else {
-            _sidebarKey.currentState?.toggle();
-          }
-        },
-        const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
-          _playerBarKey.currentState?.toggleQueuePopup();
-        },
-      },
-      child: DesktopWindowVisibility(
-        visible: _uiActive,
-        child: TickerMode(
-          enabled: _uiActive,
-          child: Focus(
-            autofocus: true,
-            onKeyEvent: _handleKeyEvent,
-            child: PlayerTransitionScope(
-              transition: _transition,
-              child: PlayerPullScope(
-                gestures: _pullGestures,
-                child: ShellBottomArea(
-                  navigationMode: useDesktopBottomPlayerBar
-                      ? AppNavigationMode.native
-                      : AppNavigationMode.floatingCapsule,
-                  extent: bottomExtent,
-                  floatingExtent: bottomExtent,
-                  child: Scaffold(
-                    backgroundColor: effectiveBackdropOpacity != null
-                        ? Colors.transparent
-                        : pageBg,
-                    body: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final canExpand =
-                            constraints.maxWidth >=
-                            kDesktopSidebarExpandBreakpoint;
-                        _canExpandSidebar = canExpand;
-                        final sidebarExpanded =
-                            canExpand && (_sidebarUserExpanded ?? true);
-                        final workspace = Row(
-                          key: const ValueKey('desktop-shell-workspace'),
-                          children: [
-                            DesktopSidebar(
+    final sidebarKey = ref.watch(
+      desktopShortcutsProvider.select((s) => s.local(DesktopAction.sidebar)),
+    );
+    return DesktopWindowVisibility(
+      visible: _uiActive,
+      child: TickerMode(
+        enabled: _uiActive,
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: _handleKeyEvent,
+          child: PlayerTransitionScope(
+            transition: _transition,
+            child: PlayerPullScope(
+              gestures: _pullGestures,
+              child: ShellBottomArea(
+                navigationMode: useDesktopBottomPlayerBar
+                    ? AppNavigationMode.native
+                    : AppNavigationMode.floatingCapsule,
+                extent: bottomExtent,
+                floatingExtent: bottomExtent,
+                child: Scaffold(
+                  backgroundColor: effectiveBackdropOpacity != null
+                      ? Colors.transparent
+                      : pageBg,
+                  body: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final canExpand =
+                          constraints.maxWidth >=
+                          kDesktopSidebarExpandBreakpoint;
+                      _canExpandSidebar = canExpand;
+                      final sidebarExpanded =
+                          canExpand && (_sidebarUserExpanded ?? true);
+                      final workspace = Row(
+                        key: const ValueKey('desktop-shell-workspace'),
+                        children: [
+                          prism.Theme(
+                            data: sidebarTheme,
+                            child: DesktopSidebar(
                               sidebarKey: _sidebarKey,
+                              toggleShortcut: sidebarKey?.label(compact: true),
                               topHeaderHeight: _desktopTitleBarHeight,
                               topHeaderLeading: IgnorePointer(
                                 child: ClipRRect(
@@ -1089,15 +1131,76 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                         .reorder(oldIndex, newIndex),
                                   ),
                             ),
-                            Expanded(
-                              child: ColoredBox(
-                                key: const ValueKey('desktop-content-surface'),
-                                color: contentSurfaceBg,
-                                child: immersiveDetailTopBar
-                                    ? Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          ClipRect(
+                          ),
+                          Expanded(
+                            child: ColoredBox(
+                              key: const ValueKey('desktop-content-surface'),
+                              color: contentSurfaceBg,
+                              child: immersiveDetailTopBar
+                                  ? Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        ClipRect(
+                                          child: DesktopShellDepthContent(
+                                            progress: _playerReveal,
+                                            child: RepaintBoundary(
+                                              child: widget.child,
+                                            ),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: 0,
+                                          right: 0,
+                                          width:
+                                              DesktopWindowService.isSupported
+                                              ? DesktopTitleBar
+                                                    .windowControlsWidth
+                                              : 0,
+                                          height: _desktopTitleBarHeight,
+                                          child: const DesktopTitleBar(
+                                            height: _desktopTitleBarHeight,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      children: [
+                                        DesktopTitleBar(
+                                          height: _desktopTitleBarHeight,
+                                          trailing: showLibraryRefresh
+                                              ? DesktopTitleBarButton(
+                                                  key: const ValueKey(
+                                                    'desktop-refresh-library-button',
+                                                  ),
+                                                  tooltip: '刷新当前音乐库',
+                                                  onPressed: _refreshingLibrary
+                                                      ? null
+                                                      : () => unawaited(
+                                                          _refreshLocalLibrary(),
+                                                        ),
+                                                  child: _refreshingLibrary
+                                                      ? SizedBox(
+                                                          width: 12,
+                                                          height: 12,
+                                                          child: CircularProgressIndicator(
+                                                            strokeWidth: 1.3,
+                                                            color:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .onSurface,
+                                                          ),
+                                                        )
+                                                      : const DesktopTitleBarIcon(
+                                                          DesktopTitleBarGlyph
+                                                              .refresh,
+                                                        ),
+                                                )
+                                              : null,
+                                        ),
+                                        Expanded(
+                                          child: ClipRect(
                                             child: DesktopShellDepthContent(
                                               progress: _playerReveal,
                                               child: RepaintBoundary(
@@ -1105,138 +1208,78 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                                               ),
                                             ),
                                           ),
-                                          Positioned(
-                                            top: 0,
-                                            right: 0,
-                                            width:
-                                                DesktopWindowService.isSupported
-                                                ? 138
-                                                : 0,
-                                            height: _desktopTitleBarHeight,
-                                            child: const DesktopTitleBar(
-                                              height: _desktopTitleBarHeight,
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    : Column(
-                                        children: [
-                                          DesktopTitleBar(
-                                            height: _desktopTitleBarHeight,
-                                            trailing: showLibraryRefresh
-                                                ? DesktopTitleBarButton(
-                                                    key: const ValueKey(
-                                                      'desktop-refresh-library-button',
-                                                    ),
-                                                    tooltip: '刷新当前音乐库',
-                                                    onPressed:
-                                                        _refreshingLibrary
-                                                        ? null
-                                                        : () => unawaited(
-                                                            _refreshLocalLibrary(),
-                                                          ),
-                                                    child: _refreshingLibrary
-                                                        ? SizedBox(
-                                                            width: 12,
-                                                            height: 12,
-                                                            child: CircularProgressIndicator(
-                                                              strokeWidth: 1.3,
-                                                              color:
-                                                                  Theme.of(
-                                                                        context,
-                                                                      )
-                                                                      .colorScheme
-                                                                      .onSurface,
-                                                            ),
-                                                          )
-                                                        : const DesktopTitleBarIcon(
-                                                            DesktopTitleBarGlyph
-                                                                .refresh,
-                                                          ),
-                                                  )
-                                                : null,
-                                          ),
-                                          Expanded(
-                                            child: ClipRect(
-                                              child: DesktopShellDepthContent(
-                                                progress: _playerReveal,
-                                                child: RepaintBoundary(
-                                                  child: widget.child,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
+                                        ),
+                                      ],
+                                    ),
                             ),
-                          ],
-                        );
-                        return Stack(
-                          key: _transition.rootKey,
-                          fit: StackFit.expand,
-                          children: [
-                            AnimatedBuilder(
-                              animation: _playerReveal,
+                          ),
+                        ],
+                      );
+                      return Stack(
+                        key: _transition.rootKey,
+                        fit: StackFit.expand,
+                        children: [
+                          AnimatedBuilder(
+                            animation: _playerReveal,
+                            child: Theme(
+                              data: workspaceTheme,
                               child: workspace,
-                              builder: (context, child) {
-                                final covered = _playerReveal.value >= 1.0;
-                                return TickerMode(
-                                  enabled: _uiActive && !covered,
-                                  child: IgnorePointer(
-                                    ignoring: covered,
-                                    child: Opacity(
-                                      opacity: covered ? 0.0 : 1.0,
-                                      child: child,
-                                    ),
+                            ),
+                            builder: (context, child) {
+                              final covered = _playerReveal.value >= 1.0;
+                              return TickerMode(
+                                enabled: _uiActive && !covered,
+                                child: IgnorePointer(
+                                  ignoring: covered,
+                                  child: Opacity(
+                                    opacity: covered ? 0.0 : 1.0,
+                                    child: child,
                                   ),
-                                );
-                              },
-                            ),
-                            DesktopShellDepthScrim(
-                              progress: _playerReveal,
-                              dark: prismScheme.brightness == Brightness.dark,
-                            ),
-                            DesktopPlayerSurfaceOverlay(
-                              mounted: _playerLayerMounted,
-                              transition: _transition,
-                              lyricsProgress: _lyricsReveal,
-                              isPlayer: isPlayer,
-                              settlingClosed: _settleTarget == 0,
-                              returnLocation: _playerReturnLocation,
-                              titleBarHeight: _desktopTitleBarHeight,
-                              capsuleFillColor: capsuleFillColor,
-                              onDismissRequested: _dismissPlayer,
-                            ),
-                            if (showPlayerBar)
-                              Positioned(
-                                key: ValueKey(
-                                  useDesktopBottomPlayerBar
-                                      ? 'desktop-shell-bottom-player-bar'
-                                      : 'desktop-shell-capsule',
                                 ),
-                                left: barInset,
-                                right: barInset,
-                                bottom: barInset,
-                                child: Center(
-                                  child: RepaintBoundary(
-                                    child: DesktopFloatingPlayerCapsule(
-                                      key: _playerBarKey,
-                                      docked: useDesktopBottomPlayerBar,
-                                      inFullPlayer: isPlayer,
-                                      onOpenPlayer: _openPlayer,
-                                      onDismissPlayer: _dismissPlayer,
-                                    ),
+                              );
+                            },
+                          ),
+                          DesktopShellDepthScrim(
+                            progress: _playerReveal,
+                            dark: prismScheme.brightness == Brightness.dark,
+                          ),
+                          DesktopPlayerSurfaceOverlay(
+                            mounted: _playerLayerMounted,
+                            transition: _transition,
+                            lyricsProgress: _lyricsReveal,
+                            isPlayer: isPlayer,
+                            settlingClosed: _settleTarget == 0,
+                            returnLocation: _playerReturnLocation,
+                            titleBarHeight: _desktopTitleBarHeight,
+                            capsuleFillColor: capsuleFillColor,
+                            onDismissRequested: _dismissPlayer,
+                          ),
+                          if (showPlayerBar)
+                            Positioned(
+                              key: ValueKey(
+                                useDesktopBottomPlayerBar
+                                    ? 'desktop-shell-bottom-player-bar'
+                                    : 'desktop-shell-capsule',
+                              ),
+                              left: barInset,
+                              right: barInset,
+                              bottom: barInset,
+                              child: Center(
+                                child: RepaintBoundary(
+                                  child: DesktopFloatingPlayerCapsule(
+                                    key: _playerBarKey,
+                                    docked: useDesktopBottomPlayerBar,
+                                    inFullPlayer: isPlayer,
+                                    onOpenPlayer: _openPlayer,
+                                    onDismissPlayer: _dismissPlayer,
                                   ),
                                 ),
                               ),
-                            DesktopPlayerSharedDiscLayer(
-                              transition: _transition,
                             ),
-                          ],
-                        );
-                      },
-                    ),
+                          DesktopPlayerSharedDiscLayer(transition: _transition),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,10 @@ class FlutterWindow : public Win32Window {
   void RestoreWindowBounds(HWND hwnd);
   void UpdateNormalRect(HWND hwnd);
   void SaveWindowBounds(HWND hwnd);
+  bool IsWindowMaximized(HWND hwnd) const;
   void NotifyMaximizedChanged(bool maximized);
+  void SetFullscreen(HWND hwnd, bool fullscreen);
+  void NotifyFullscreenChanged(bool fullscreen);
   bool IsWindowRenderVisible(HWND hwnd) const;
   void NotifyWindowVisibilityChanged(bool visible);
   void InitializeTaskbarList(HWND hwnd);
@@ -71,6 +75,7 @@ class FlutterWindow : public Win32Window {
   // Native window control channel for custom desktop title bar and tray.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::set<int> hot_keys_;
   bool frameless_ = false;
   bool backdrop_enabled_ = false;
   bool dark_mode_set_ = false;
@@ -108,6 +113,9 @@ class FlutterWindow : public Win32Window {
   bool restore_maximized_ = false;
   bool has_normal_rect_ = false;
   RECT last_normal_rect_ = {};
+  bool fullscreen_ = false;
+  WINDOWPLACEMENT fullscreen_restore_placement_ = {};
+  LONG_PTR fullscreen_restore_style_ = 0;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -1728,6 +1728,21 @@ class PlayerController extends StateNotifier<PlayerState>
     _persistPositionCheckpoint();
   }
 
+  /// Stop at the beginning of this track without clearing the playback queue.
+  Future<void> stopPlayback() async {
+    if (state.loading ||
+        state.track == null ||
+        _transportSuppressionToken != null) {
+      return;
+    }
+    final token = _requestToken;
+    _cancelNetworkResume();
+    _resetStallRecovery();
+    await _audioHandler.pause();
+    if (!mounted || !identical(_requestToken, token)) return;
+    await seek(Duration.zero);
+  }
+
   Future<void> toggle() async {
     if (state.loading ||
         state.track == null ||

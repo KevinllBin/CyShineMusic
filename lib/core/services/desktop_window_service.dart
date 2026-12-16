@@ -42,11 +42,15 @@ class DesktopWindowService {
   static final ValueNotifier<bool> _maximizedNotifier = ValueNotifier<bool>(
     false,
   );
+  static final ValueNotifier<bool> _fullscreenNotifier = ValueNotifier<bool>(
+    false,
+  );
   static final ValueNotifier<bool> _windowVisibleNotifier = ValueNotifier<bool>(
     true,
   );
   static final List<ValueChanged<String>> _trayActionListeners = [];
   static final List<ValueChanged<String>> _taskbarActionListeners = [];
+  static ValueChanged<int>? onHotKey;
   static bool _handlerRegistered = false;
   static String? _cachedMusicDirectory;
 
@@ -65,6 +69,16 @@ class DesktopWindowService {
   static ValueListenable<bool> get maximizedListenable {
     _ensureHandlerRegistered();
     return _maximizedNotifier;
+  }
+
+  /// Reactive immersive fullscreen state for the Windows desktop window.
+  ///
+  /// This is separate from maximized state. Fullscreen uses the monitor bounds
+  /// (`rcMonitor`) so it can cover the taskbar, while maximize uses the normal
+  /// Windows work area.
+  static ValueListenable<bool> get fullscreenListenable {
+    _ensureHandlerRegistered();
+    return _fullscreenNotifier;
   }
 
   /// Whether the native desktop window is currently visible and un-minimized.
@@ -115,9 +129,13 @@ class DesktopWindowService {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'maximizedChanged' && call.arguments is bool) {
         _maximizedNotifier.value = call.arguments as bool;
+      } else if (call.method == 'fullscreenChanged' && call.arguments is bool) {
+        _fullscreenNotifier.value = call.arguments as bool;
       } else if (call.method == 'windowVisibilityChanged' &&
           call.arguments is bool) {
         _windowVisibleNotifier.value = call.arguments as bool;
+      } else if (call.method == 'hotKey' && call.arguments is int) {
+        onHotKey?.call(call.arguments as int);
       } else if (call.method == 'trayAction' && call.arguments is String) {
         final action = call.arguments as String;
         for (final listener in List<ValueChanged<String>>.of(
@@ -134,6 +152,27 @@ class DesktopWindowService {
         }
       }
     });
+  }
+
+  static Future<bool> registerHotKey(int code) async {
+    if (!isSupported) return false;
+    _ensureHandlerRegistered();
+    try {
+      return await _channel.invokeMethod<bool>('registerHotKey', code) ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> unregisterHotKey(int code) async {
+    if (!isSupported) return;
+    try {
+      await _channel.invokeMethod<void>('unregisterHotKey', code);
+    } on MissingPluginException {
+      // The window has already closed.
+    }
   }
 
   static Future<void> enableFrameless() async {
@@ -207,6 +246,15 @@ class DesktopWindowService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// The native window reports the applied state via fullscreenChanged.
+  static Future<void> setFullscreen(bool fullscreen) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('setFullscreen', fullscreen);
+    } catch (_) {}
   }
 
   static Future<bool> isWindowVisible() async {

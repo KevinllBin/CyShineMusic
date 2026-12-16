@@ -12,6 +12,7 @@ import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../playlists/widgets/add_music_to_playlist.dart';
 import '../../search/widgets/quality_picker_sheet.dart';
+import '../../shell/desktop_shortcuts.dart';
 import '../../shell/desktop_volume_provider.dart';
 import '../../shell/widgets/desktop_capsule_controls.dart';
 import '../player_controller.dart';
@@ -268,7 +269,14 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
               children: [
                 prism.IconButton(
                   key: const ValueKey('desktop-volume-mute-button'),
-                  tooltip: volState.muted ? '取消静音 (Ctrl+M)' : '静音 (Ctrl+M)',
+                  tooltip: ref.watch(
+                    desktopShortcutsProvider.select(
+                      (s) => s.tooltip(
+                        DesktopAction.mute,
+                        volState.muted ? '取消静音' : '静音',
+                      ),
+                    ),
+                  ),
                   onPressed: () =>
                       ref.read(desktopVolumeProvider.notifier).toggleMute(),
                   style: prism.ButtonStyle.from(

@@ -13,6 +13,7 @@ import '../../../core/ui/app_scrollbar.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../theme/app_theme.dart';
+import '../../shell/widgets/desktop_title_bar.dart';
 import 'desktop_playlist_track_row.dart';
 import 'immersive_playlist_chrome.dart';
 
@@ -23,7 +24,7 @@ bool get isDesktopPlaylistDetailPlatform =>
         defaultTargetPlatform == TargetPlatform.macOS);
 
 const double _kTopBarHeight = 52;
-const double _kCaptionClearance = 148;
+const double _kCaptionClearance = DesktopTitleBar.windowControlsWidth + 10;
 const double _kHeroCollapseStart = 120;
 const double _kHeroCollapseEnd = 210;
 
