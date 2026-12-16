@@ -28,12 +28,20 @@ class SongActionsMenu extends StatelessWidget {
     VoidCallback? onPlay,
     required VoidCallback onDelete,
     VoidCallback? onAddToPlaylist,
+    VoidCallback? onOpenInExplorer,
     List<prism.PopupMenuItem> addToPlaylistSubItems = const [],
     required VoidCallback onAddNext,
   }) => [
     if (onPlay != null) _play(onPlay),
     _addNext(onAddNext, label: '下一首播放'),
     _addToPlaylist(onAddToPlaylist, subItems: addToPlaylistSubItems),
+    if (onOpenInExplorer != null)
+      prism.PopupMenuItem(
+        label: '在资源管理器中打开',
+        leading: const Icon(Icons.folder_open_rounded, size: 18),
+        executeImmediately: true,
+        onPressed: onOpenInExplorer,
+      ),
     prism.PopupMenuItem(
       label: '删除',
       glyph: MusicActionGlyphs.trash,

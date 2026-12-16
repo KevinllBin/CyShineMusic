@@ -96,6 +96,7 @@ class SongRow extends ConsumerWidget {
 
     final isDesktop = _isDesktopSongRow;
     final batchItemsBuilder = batchContextMenuItemsBuilder;
+    final savedPath = entry.savedPath?.trim();
     final contextMenuEnabled =
         !batchMode || (batchMode && batchItemsBuilder != null);
 
@@ -127,6 +128,12 @@ class SongRow extends ConsumerWidget {
           onPlay: onPlay,
           onDelete: onDelete,
           onAddToPlaylist: onAddToPlaylist,
+          onOpenInExplorer:
+              defaultTargetPlatform == TargetPlatform.windows &&
+                  savedPath != null &&
+                  savedPath.isNotEmpty
+              ? () => unawaited(DesktopWindowService.showInExplorer(savedPath))
+              : null,
           addToPlaylistSubItems: submenuItems,
           onAddNext: onAddNext,
         );

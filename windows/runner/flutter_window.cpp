@@ -781,6 +781,41 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
                               std::to_string(error_code),
                           flutter::EncodableValue(error_code));
           }
+        } else if (method == "showInExplorer") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          std::string path;
+          if (args) {
+            auto it = args->find(flutter::EncodableValue("path"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                path = *value;
+              }
+            }
+          }
+          std::wstring wide_path = Utf8ToWide(path);
+          if (wide_path.empty()) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          std::replace(wide_path.begin(), wide_path.end(), L'/', L'\\');
+          const DWORD full_path_length =
+              GetFullPathNameW(wide_path.c_str(), 0, nullptr, nullptr);
+          if (full_path_length > 0) {
+            std::wstring buffer(static_cast<size_t>(full_path_length), L'\0');
+            const DWORD written = GetFullPathNameW(
+                wide_path.c_str(), full_path_length, buffer.data(), nullptr);
+            if (written > 0 && written < full_path_length) {
+              buffer.resize(static_cast<size_t>(written));
+              wide_path = std::move(buffer);
+            }
+          }
+          const std::wstring parameters = L"/select,\"" + wide_path + L"\"";
+          const HINSTANCE explorer = ShellExecuteW(
+              hwnd, L"open", L"explorer.exe", parameters.c_str(), nullptr,
+              SW_SHOWNORMAL);
+          result->Success(flutter::EncodableValue(
+              reinterpret_cast<INT_PTR>(explorer) > 32));
         } else if (method == "getMusicDirectory") {
           PWSTR wide_path = nullptr;
           const HRESULT hr =
