@@ -318,11 +318,22 @@ void main() {
       expect(find.text('Test album'), findsOneWidget);
       expect(find.text('03:30'), findsOneWidget);
 
-      // Track row stretches across the full desktop width (1440 - 28 * 2 = 1384)
-      // instead of being squeezed to 900px.
+      // Track row hover surface stretches edge-to-edge across the full desktop
+      // viewport width while keeping columns aligned with the sticky header.
       final trackRow = find.byKey(const ValueKey('kw:online-1'));
       expect(trackRow, findsOneWidget);
-      expect(tester.getSize(trackRow).width, closeTo(1440 - 56, 1.0));
+      final trackRowRect = tester.getRect(trackRow);
+      expect(trackRowRect.left, closeTo(0, 0.5));
+      expect(trackRowRect.right, closeTo(1440, 0.5));
+      expect(trackRowRect.width, closeTo(1440, 1.0));
+      expect(
+        tester.getRect(find.text('Test album')).left,
+        closeTo(tester.getRect(find.text('专辑')).left, 1.0),
+      );
+      expect(
+        tester.getRect(find.text('03:30')).right,
+        closeTo(tester.getRect(find.text('时长')).right, 1.0),
+      );
 
       // Uses native Flutter buttons across the page while retaining Prism list,
       // search, and press-surface primitives.
@@ -459,7 +470,18 @@ void main() {
         const ValueKey('desktop-local-track-music:kw:track-1'),
       );
       expect(firstRow, findsOneWidget);
-      expect(tester.getSize(firstRow).width, closeTo(1440 - 56, 1.0));
+      final firstRowRect = tester.getRect(firstRow);
+      expect(firstRowRect.left, closeTo(0, 0.5));
+      expect(firstRowRect.right, closeTo(1440, 0.5));
+      expect(firstRowRect.width, closeTo(1440, 1.0));
+      expect(
+        tester.getRect(find.text('Test album').first).left,
+        closeTo(tester.getRect(find.text('专辑')).left, 1.0),
+      );
+      expect(
+        tester.getRect(find.text('03:30').first).right,
+        closeTo(tester.getRect(find.text('时长')).right, 1.0),
+      );
 
       // Inline search filters local tracks live.
       await tester.enterText(

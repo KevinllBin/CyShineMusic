@@ -40,6 +40,7 @@ class SearchResultTile extends ConsumerWidget {
     this.selected = false,
     this.onToggleSelected,
     this.batchContextMenuItemsBuilder,
+    this.contentPadding = const EdgeInsets.fromLTRB(4, 2, 2, 2),
   });
 
   final MusicInfo music;
@@ -55,6 +56,7 @@ class SearchResultTile extends ConsumerWidget {
   final VoidCallback? onToggleSelected;
   final List<prism.PopupMenuItem> Function(BuildContext context)?
   batchContextMenuItemsBuilder;
+  final EdgeInsetsGeometry contentPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -116,7 +118,7 @@ class SearchResultTile extends ConsumerWidget {
             child: InkWell(
               onTap: batchMode ? onToggleSelected : onPlay,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+                padding: contentPadding,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [

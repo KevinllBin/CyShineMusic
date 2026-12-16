@@ -980,11 +980,9 @@ class _OnlinePlaylistDetailPageState
     final bodySlivers = placeholder
         ? <Widget>[
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                DesktopPlaylistTableMetrics.horizontalPadding,
-                6,
-                DesktopPlaylistTableMetrics.horizontalPadding,
-                ShellBottomArea.contentPadding(context, 140),
+              padding: EdgeInsets.only(
+                top: 6,
+                bottom: ShellBottomArea.contentPadding(context, 140),
               ),
               sliver: prism.SliverPrismList(
                 itemCount: 10,
@@ -1008,11 +1006,9 @@ class _OnlinePlaylistDetailPageState
               )
             else
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  DesktopPlaylistTableMetrics.horizontalPadding,
-                  6,
-                  DesktopPlaylistTableMetrics.horizontalPadding,
-                  hasTrackFooter
+                padding: EdgeInsets.only(
+                  top: 6,
+                  bottom: hasTrackFooter
                       ? 0
                       : ShellBottomArea.contentPadding(context, 140),
                 ),

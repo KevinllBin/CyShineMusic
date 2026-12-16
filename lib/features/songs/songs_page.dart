@@ -1278,18 +1278,17 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             )
           else
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                0,
-                12,
-                _batchMode && defaultTargetPlatform != TargetPlatform.windows
+              padding: EdgeInsets.only(
+                bottom:
+                    _batchMode && defaultTargetPlatform != TargetPlatform.windows
                     ? 12
                     : ShellBottomArea.contentPadding(context, 104),
               ),
               sliver: SliverList.separated(
                 key: _songsListKey,
                 itemCount: songs.length,
-                separatorBuilder: (_, _) => const SongListDivider(),
+                separatorBuilder: (_, _) =>
+                    const SongListDivider(indent: 78, endIndent: 16),
                 itemBuilder: (context, index) {
                   final entry = songs[index];
                   final path = entry.savedPath;

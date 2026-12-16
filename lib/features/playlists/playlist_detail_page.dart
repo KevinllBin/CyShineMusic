@@ -319,11 +319,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       else
         SliverPadding(
           key: const ValueKey('playlist-tracks-sliver'),
-          padding: EdgeInsets.fromLTRB(
-            DesktopPlaylistTableMetrics.horizontalPadding,
-            6,
-            DesktopPlaylistTableMetrics.horizontalPadding,
-            ShellBottomArea.contentPadding(context, 140),
+          padding: EdgeInsets.only(
+            top: 6,
+            bottom: ShellBottomArea.contentPadding(context, 140),
           ),
           sliver: prism.SliverPrismList(
             itemCount: filtered.length,

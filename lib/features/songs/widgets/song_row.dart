@@ -145,7 +145,7 @@ class SongRow extends ConsumerWidget {
             child: InkWell(
               onTap: batchMode ? onToggleSelected : onPlay,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 8, 2, 8),
+                padding: const EdgeInsets.fromLTRB(16, 8, 14, 8),
                 child: Row(
                   children: [
                     _SongCover(entry: entry, artworkVersion: artworkVersion),
