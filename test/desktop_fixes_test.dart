@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,6 +85,8 @@ void main() {
     test(
       'deleteFiles delegates to Windows Recycle Bin channel when moveToTrash is true',
       () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final file = File(p.join(root.path, 'trash_me.mp3'));
         await file.writeAsString('audio');
 
@@ -103,9 +106,7 @@ void main() {
 
         expect(result.failed, isEmpty);
         expect(result.deletedPaths, {file.path});
-        if (Platform.isWindows) {
-          expect(trashedArgs, [file.path]);
-        }
+        expect(trashedArgs, [file.path]);
         expect(await file.exists(), isFalse);
       },
     );

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -67,7 +65,8 @@ class DesktopWindowService {
   static bool _handlerRegistered = false;
   static String? _cachedMusicDirectory;
 
-  static bool get isSupported => Platform.isWindows;
+  static bool get isSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Cached Windows Music library path (`FOLDERID_Music`) once resolved.
   static String? get cachedMusicDirectory => _cachedMusicDirectory;

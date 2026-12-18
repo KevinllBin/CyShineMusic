@@ -219,7 +219,7 @@ class SafStorage {
       }
       final lastAttempt = attempt == retryDelays.length - 1;
       try {
-        if (Platform.isWindows && moveToTrash) {
+        if (DesktopWindowService.isSupported && moveToTrash) {
           final trashed = await DesktopWindowService.moveToTrash(path);
           if (trashed == true) {
             return null;

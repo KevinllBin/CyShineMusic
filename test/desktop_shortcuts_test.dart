@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/shell/desktop_shortcuts.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +75,8 @@ void main() {
   test(
     'global registration, recording, conflicts and release use the same key codes',
     () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       const channel = MethodChannel('cy_shine_music/desktop_window');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -128,6 +129,5 @@ void main() {
       expect(registered, isEmpty);
       expect(retry.globalAction(ctrlAltP.code), isNull);
     },
-    skip: !Platform.isWindows,
   );
 }
