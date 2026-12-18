@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
 import '../../core/models/enums.dart';
+import '../../core/models/online_collection_kind.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/embedded_audio_tags.dart';
 import '../../core/storage/settings_store.dart';
@@ -20,6 +21,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/app_refresh_indicator.dart';
 import '../../theme/app_motion.dart';
 import '../downloads/download_history_store.dart';
+import '../history/playback_history_store.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
 import '../search/widgets/quality_picker_sheet.dart';
@@ -323,7 +325,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       singer: _preferTag(tags?.artist, entry.singer),
       albumName: _preferTag(tags?.album, entry.albumName),
       sourceCode: entry.sourceCode,
-      qualityCode: entry.qualityCode,
+      qualityCode: _resolvedQualityCode(entry, file),
       status: entry.status,
       createdAt: file.createdAt,
       modifiedAt: file.modifiedAt,
@@ -333,6 +335,30 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       sizeBytes: file.sizeBytes,
       musicJson: entry.musicJson,
     );
+  }
+
+  String _resolvedQualityCode(
+    DownloadHistoryEntry entry,
+    ScannedSongFile file,
+  ) {
+    final codec = file.audioCodec?.trim().toLowerCase() ?? '';
+    if (codec == 'alac' || codec == 'aac') {
+      final code = entry.qualityCode.trim().toLowerCase();
+      if (code.isEmpty || code == 'm4a' || code == 'mp4' || code == 'm4b') {
+        return codec;
+      }
+      if (codec == 'alac' && code == Quality.flac.code) {
+        return 'alac';
+      }
+      if (codec == 'aac' &&
+          entry.sourceCode == MusicSource.am.code &&
+          (code == Quality.k320.code ||
+              code == Quality.k192.code ||
+              code == Quality.k128.code)) {
+        return 'aac';
+      }
+    }
+    return entry.qualityCode;
   }
 
   DownloadHistoryEntry _syntheticEntryFor(
@@ -346,7 +372,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       singer: _preferTag(tags?.artist, file.artist),
       albumName: _preferTag(tags?.album, ''),
       sourceCode: MusicSource.all.code,
-      qualityCode: file.extension.toLowerCase(),
+      qualityCode: file.effectiveQualityCode,
       status: DownloadHistoryStatus.completed,
       createdAt: file.createdAt,
       modifiedAt: file.modifiedAt,
@@ -384,6 +410,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       _restoreToolbarAfterSearchFocus();
     }
     final player = ref.read(playerControllerProvider.notifier);
+    if (playlistMode) _recordLocalPlaylistPlayback(playlistId);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);
     } else if (playlistMode) {
@@ -391,6 +418,27 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     } else {
       await player.playFromHistoryQueue(entry, queue);
     }
+  }
+
+  void _recordLocalPlaylistPlayback(String? playlistId) {
+    if (playlistId == null) return;
+    final playlist = ref
+        .read(localPlaylistsProvider)
+        .where((item) => item.id == playlistId)
+        .firstOrNull;
+    if (playlist == null) return;
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: OnlineCollectionKind.playlist,
+            id: playlist.id,
+            name: playlist.name,
+            source: MusicSource.all,
+            coverUrl: playlist.coverUrl,
+            route: '/playlists/${Uri.encodeComponent(playlist.id)}',
+          ),
+    );
   }
 
   Future<void> _locateCurrentSong() async {
@@ -870,7 +918,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   }
 
   void _openHistory() {
-    context.go('/downloads');
+    context.go('/history');
   }
 
   void _openSearch() {
@@ -1288,7 +1336,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 key: _songsListKey,
                 itemCount: songs.length,
                 separatorBuilder: (_, _) =>
-                    const SongListDivider(indent: 78, endIndent: 16),
+                    SongListDivider(indent: isDesktop ? 80 : 78, endIndent: 16),
                 itemBuilder: (context, index) {
                   final entry = songs[index];
                   final path = entry.savedPath;

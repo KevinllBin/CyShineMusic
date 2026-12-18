@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/models/enums.dart';
+import '../../core/models/online_collection_kind.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/batch_download_controller.dart';
 import '../../core/storage/settings_store.dart';
@@ -19,6 +20,7 @@ import '../../core/ui/car_display_layout.dart';
 import '../../core/ui/widgets/batch_selection_button.dart';
 import '../downloads/download_history_store.dart';
 import '../downloads/download_progress.dart';
+import '../history/playback_history_store.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
 import '../search/widgets/quality_picker_sheet.dart';
@@ -1194,6 +1196,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       first,
     );
     if (!available || !mounted) return;
+    _recordPlaylistPlayback();
     await ref
         .read(playerControllerProvider.notifier)
         .playFromPlaylistQueue(first, queue, playlistId: widget.playlistId);
@@ -1254,6 +1257,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       selectedQueue.first,
     );
     if (!available || !mounted) return;
+    _recordPlaylistPlayback();
     setState(() {
       _selectedTrackIds.clear();
       _batchMode = false;
@@ -1322,6 +1326,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       first,
     );
     if (!available || !mounted) return;
+    _recordPlaylistPlayback();
     ref
         .read(playerControllerProvider.notifier)
         .setPlaybackMode(PlayerPlaybackMode.shuffle);
@@ -1352,6 +1357,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       entry,
     );
     if (!available || !context.mounted) return;
+    _recordPlaylistPlayback();
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);
@@ -1362,6 +1368,26 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         playlistId: widget.playlistId,
       );
     }
+  }
+
+  void _recordPlaylistPlayback() {
+    final playlist = _playlistById(
+      ref.read(localPlaylistsProvider),
+      widget.playlistId,
+    );
+    if (playlist == null) return;
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: OnlineCollectionKind.playlist,
+            id: playlist.id,
+            name: playlist.name,
+            source: MusicSource.all,
+            coverUrl: playlist.coverUrl,
+            route: '/playlists/${Uri.encodeComponent(playlist.id)}',
+          ),
+    );
   }
 
   Future<void> _addNext(DownloadHistoryEntry entry) async {

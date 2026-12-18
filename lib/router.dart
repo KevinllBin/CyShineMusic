@@ -10,6 +10,7 @@ import 'features/discovery/leaderboards_page.dart';
 import 'features/discovery/online_playlist_detail_page.dart';
 import 'features/downloads/download_history_page.dart';
 import 'features/equalizer/equalizer_page.dart';
+import 'features/history/playback_history_page.dart';
 import 'core/models/enums.dart';
 import 'core/models/leaderboard_info.dart';
 import 'core/models/online_collection_kind.dart';
@@ -249,7 +250,6 @@ GoRouter createAppRouter({
                       ),
                     ),
                   ),
-                  GoRoute(path: '/history', redirect: (_, _) => '/downloads'),
                   GoRoute(
                     path: '/songs',
                     pageBuilder: (context, state) => NoTransitionPage(
@@ -293,6 +293,20 @@ GoRouter createAppRouter({
                           playlistId: state.pathParameters['id'] ?? '',
                           returnLocation: state.uri.toString(),
                         ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                initialLocation: '/history',
+                routes: [
+                  GoRoute(
+                    path: '/history',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const PlaybackHistoryPage(),
                       ),
                     ),
                   ),

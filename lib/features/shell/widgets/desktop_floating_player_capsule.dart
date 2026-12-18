@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/desktop_player_controls.dart';
@@ -524,9 +525,10 @@ class DesktopFloatingPlayerCapsuleState
                                         slot(
                                           DesktopCapsuleIconButton(
                                             tooltip: vm.playbackMode.label,
-                                            icon: desktopPlaybackModeIcon(
-                                              vm.playbackMode,
-                                            ),
+                                            prismGlyph:
+                                                desktopPlaybackModeGlyph(
+                                                  vm.playbackMode,
+                                                ),
                                             color: fg,
                                             onPressed: track == null
                                                 ? null
@@ -611,9 +613,10 @@ class DesktopFloatingPlayerCapsuleState
                                                 'desktop-capsule-more',
                                               ),
                                               tooltip: '更多操作',
-                                              icon: Icons.more_horiz_rounded,
+                                              prismGlyph:
+                                                  MusicPlayerGlyphs.more,
                                               color: fg,
-                                              size: 24,
+                                              size: 20,
                                               onPressed: _openMoreMenu,
                                             ),
                                           ),

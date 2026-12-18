@@ -516,6 +516,34 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
     await _store.save(next);
   });
 
+  /// Reorders enabled sources using post-removal target index semantics
+  /// matching [ReorderableListView.onReorderItem].
+  Future<void> reorderEnabled(int oldIndex, int newIndex) =>
+      _change(() async {
+        final current = state.valueOrNull ?? await future;
+        final ids = List<String>.of(current.enabledIds);
+        if (oldIndex < 0 ||
+            oldIndex >= ids.length ||
+            newIndex < 0 ||
+            newIndex >= ids.length ||
+            oldIndex == newIndex) {
+          return;
+        }
+        final moved = ids.removeAt(oldIndex);
+        ids.insert(newIndex, moved);
+        final next = current.copyWith(enabledIds: List.unmodifiable(ids));
+        state = AsyncData(next);
+        await _store.save(next);
+      });
+
+  Future<void> promoteToPrimary(String id) async {
+    final current = state.valueOrNull ?? await future;
+    final index = current.enabledIds.indexOf(id);
+    if (index > 0) {
+      await reorderEnabled(index, 0);
+    }
+  }
+
   Future<void> remove(String id) => _change(() async {
     final current = await future;
     if (current.isEnabled(id)) await _runtime.disposeRuntime();

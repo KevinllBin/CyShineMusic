@@ -81,6 +81,9 @@ class SettingsPage extends ConsumerWidget {
         ? ref.watch(appIconProvider)
         : null;
     final versionLabel = ref.watch(appVersionLabelProvider);
+    final appVersion = section == SettingsSection.about
+        ? ref.watch(appVersionProvider)
+        : null;
     final baseTheme = Theme.of(context);
     final scheme = baseTheme.colorScheme;
 
@@ -667,30 +670,32 @@ class SettingsPage extends ConsumerWidget {
                                       ),
                                   ],
                                 ),
-                              ],
-                              SettingsMenuAction(
-                                key: const ValueKey('platform-button-position'),
-                                menuId: 'platform-button-position',
-                                icon: Icons.swap_horiz_rounded,
-                                title: '平台按钮位置',
-                                options: [
-                                  for (final option in const {
-                                    false: '搜索框右侧',
-                                    true: '搜索框左侧',
-                                  }.entries)
-                                    SettingsMenuOption(
-                                      id: option.key ? 'left' : 'right',
-                                      label: option.value,
-                                      selected:
-                                          settings.platformButtonOnLeft ==
-                                          option.key,
-                                      onSelected: () => ref
-                                          .read(settingsProvider.notifier)
-                                          .setPlatformButtonOnLeft(option.key),
-                                    ),
-                                ],
-                              ),
-                              if (!isWindows) ...[
+                                SettingsMenuAction(
+                                  key: const ValueKey(
+                                    'platform-button-position',
+                                  ),
+                                  menuId: 'platform-button-position',
+                                  icon: Icons.swap_horiz_rounded,
+                                  title: '平台按钮位置',
+                                  options: [
+                                    for (final option in const {
+                                      false: '搜索框右侧',
+                                      true: '搜索框左侧',
+                                    }.entries)
+                                      SettingsMenuOption(
+                                        id: option.key ? 'left' : 'right',
+                                        label: option.value,
+                                        selected:
+                                            settings.platformButtonOnLeft ==
+                                            option.key,
+                                        onSelected: () => ref
+                                            .read(settingsProvider.notifier)
+                                            .setPlatformButtonOnLeft(
+                                              option.key,
+                                            ),
+                                      ),
+                                  ],
+                                ),
                                 const SizedBox(height: 4),
                                 SettingsSwitchAction(
                                   key: const ValueKey('car-pad-mode-setting'),
@@ -749,7 +754,7 @@ class SettingsPage extends ConsumerWidget {
                                 key: const ValueKey('check-update-setting'),
                                 icon: Icons.system_update_alt_rounded,
                                 title: '检查更新',
-                                value: versionLabel,
+                                value: appVersion,
                                 trailing: Symbols.chevron_right,
                                 onTap: () => unawaited(
                                   checkForAppUpdate(
@@ -791,7 +796,7 @@ class SettingsPage extends ConsumerWidget {
                                 key: const ValueKey(
                                   'desktop-minimize-on-exit-switch',
                                 ),
-                                showIcon: false,
+                                icon: Icons.picture_in_picture_alt_rounded,
                                 title: '退出时最小化',
                                 subtitle: '关闭窗口时缩小到系统托盘',
                                 value: settings.desktopMinimizeOnExit,

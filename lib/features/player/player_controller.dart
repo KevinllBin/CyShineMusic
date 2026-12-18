@@ -24,6 +24,7 @@ import '../../core/storage/settings_store.dart';
 import '../../core/ui/cover_image_source.dart';
 import '../downloads/download_history_store.dart';
 import '../equalizer/equalizer_store.dart';
+import '../history/playback_history_store.dart';
 import 'bluetooth_lyric_metadata.dart';
 import 'lyric_parser.dart';
 import 'media_item_copy.dart';
@@ -167,6 +168,11 @@ class PlayerController extends StateNotifier<PlayerState>
           playing: playerState.playing,
           processingState: _mapProcessingState(playerState.processingState),
         );
+        if (!wasPlaying &&
+            playerState.playing &&
+            playerState.processingState != BassProcessingState.completed) {
+          _recordCurrentTrackToHistory();
+        }
         _syncBluetoothMetadata();
         if ((wasPlaying && !playerState.playing) ||
             playerState.processingState == BassProcessingState.completed) {
@@ -1136,6 +1142,32 @@ class PlayerController extends StateNotifier<PlayerState>
       _softStallRecoveryAttempts = 0;
       _stallProgressAnchor = position;
     }
+  }
+
+  void _recordCurrentTrackToHistory() {
+    final track = state.track;
+    if (track == null) return;
+    final music = _currentMusic;
+    final trackSource = track.id.split(':').first;
+    final sourceCode =
+        music?.source.code ??
+        MusicSource.tryFromCode(trackSource)?.code ??
+        MusicSource.all.code;
+    unawaited(
+      _ref
+          .read(playbackHistoryProvider.notifier)
+          .recordSong(
+            trackId: track.id,
+            title: track.title,
+            artist: track.artist,
+            albumName: track.album,
+            sourceCode: sourceCode,
+            qualityCode: track.qualityLabel,
+            coverUrl: track.coverUrl,
+            localPath: track.localPath,
+            music: music,
+          ),
+    );
   }
 
   void _cancelStallRecoveryTimer() {

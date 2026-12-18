@@ -269,10 +269,12 @@ class DesktopTitleBarIcon extends StatelessWidget {
     final size = switch (glyph) {
       // Optical sizing: a 12dp circle matches the perceived weight of a 10dp
       // square CaptionIcon maximize box.
-      DesktopTitleBarGlyph.refresh ||
+      DesktopTitleBarGlyph.refresh => const Size.square(12.0),
+      DesktopTitleBarGlyph.collapseDown ||
       DesktopTitleBarGlyph.fullscreen ||
-      DesktopTitleBarGlyph.fullscreenExit => const Size.square(12.0),
-      DesktopTitleBarGlyph.collapseDown => const Size.square(captionGlyphSize),
+      DesktopTitleBarGlyph.fullscreenExit => const Size.square(
+        captionGlyphSize,
+      ),
     };
     return CustomPaint(
       size: size,
@@ -343,26 +345,53 @@ class _DesktopTitleBarGlyphPainter extends CustomPainter {
           ..lineTo(w * 0.95, h * 0.30);
         canvas.drawPath(chevron, paint);
       case DesktopTitleBarGlyph.fullscreen:
-        final corner = Path()
-          ..moveTo(-5, -1.75)
-          ..lineTo(-5, -3.75)
-          ..quadraticBezierTo(-5, -5, -3.75, -5)
-          ..lineTo(-1.75, -5);
-        canvas.save();
-        canvas.translate(size.width / 2, size.height / 2);
-        for (var i = 0; i < 4; i++) {
-          canvas.drawPath(corner, paint);
-          canvas.rotate(math.pi / 2);
-        }
-        canvas.restore();
+        // Align outer strokes to half-pixels (0.5..9.5) with flat ends so the
+        // 1dp brackets match CaptionIcon sharpness across 100%..200% scaling.
+        paint.strokeCap = StrokeCap.butt;
+        final box = (Offset.zero & size).deflate(0.5);
+        const radius = 1.0;
+        const arm = 3.0;
+        final frame = Path()
+          // Top-left
+          ..moveTo(box.left, arm)
+          ..lineTo(box.left, box.top + radius)
+          ..quadraticBezierTo(box.left, box.top, box.left + radius, box.top)
+          ..lineTo(arm, box.top)
+          // Top-right
+          ..moveTo(size.width - arm, box.top)
+          ..lineTo(box.right - radius, box.top)
+          ..quadraticBezierTo(box.right, box.top, box.right, box.top + radius)
+          ..lineTo(box.right, arm)
+          // Bottom-right
+          ..moveTo(box.right, size.height - arm)
+          ..lineTo(box.right, box.bottom - radius)
+          ..quadraticBezierTo(
+            box.right,
+            box.bottom,
+            box.right - radius,
+            box.bottom,
+          )
+          ..lineTo(size.width - arm, box.bottom)
+          // Bottom-left
+          ..moveTo(arm, box.bottom)
+          ..lineTo(box.left + radius, box.bottom)
+          ..quadraticBezierTo(
+            box.left,
+            box.bottom,
+            box.left,
+            box.bottom - radius,
+          )
+          ..lineTo(box.left, size.height - arm);
+        canvas.drawPath(frame, paint);
       case DesktopTitleBarGlyph.fullscreenExit:
+        paint.strokeCap = StrokeCap.butt;
         final inward = Path()
-          ..moveTo(7.5, 1)
-          ..lineTo(7.5, 4.5)
-          ..lineTo(11, 4.5)
-          ..moveTo(1, 7.5)
-          ..lineTo(4.5, 7.5)
-          ..lineTo(4.5, 11);
+          ..moveTo(size.width - 3.5, 0)
+          ..lineTo(size.width - 3.5, 3.5)
+          ..lineTo(size.width, 3.5)
+          ..moveTo(0, size.height - 3.5)
+          ..lineTo(3.5, size.height - 3.5)
+          ..lineTo(3.5, size.height);
         canvas.drawPath(inward, paint);
     }
   }

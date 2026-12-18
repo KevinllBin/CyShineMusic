@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
+
+import '../../../core/ui/music_player_glyphs.dart';
 
 // Hit targets sit on the capsule's 48dp control grid with a little air left
 // between neighbouring rounded squares.
@@ -30,12 +33,19 @@ class DesktopCapsuleIconButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.glyph,
+    this.prismGlyph,
     this.size = 20,
-  }) : assert((icon == null) != (glyph == null));
+  }) : assert(
+         (icon != null ? 1 : 0) +
+                 (glyph != null ? 1 : 0) +
+                 (prismGlyph != null ? 1 : 0) ==
+             1,
+       );
 
   final String tooltip;
   final IconData? icon;
   final DesktopTransportGlyph? glyph;
+  final prism_icons.Glyph? prismGlyph;
   final Color color;
   final VoidCallback? onPressed;
   final double size;
@@ -56,6 +66,8 @@ class DesktopCapsuleIconButton extends StatelessWidget {
           child: Center(
             child: glyph != null
                 ? DesktopTransportGlyphIcon(glyph!, size: size, color: fg)
+                : prismGlyph != null
+                ? prism_icons.GlyphIcon(prismGlyph!, size: size, color: fg)
                 : Icon(icon, size: size, color: fg),
           ),
         ),
@@ -92,7 +104,11 @@ class DesktopCapsulePlayButton extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2, color: color),
       );
     } else if (ended) {
-      glyph = Icon(Icons.replay_rounded, size: 24, color: fg);
+      glyph = prism_icons.GlyphIcon(
+        MusicPlayerGlyphs.replay,
+        size: 22,
+        color: fg,
+      );
     } else {
       glyph = DesktopTransportGlyphIcon(
         playing ? DesktopTransportGlyph.pause : DesktopTransportGlyph.play,

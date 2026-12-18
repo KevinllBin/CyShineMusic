@@ -240,6 +240,7 @@ class _DesktopPlaylistHeroScaffoldState
         shadow: scheme.shadow,
         scrim: scheme.scrim,
       ),
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
       fontFamilyFallback: AppTheme.fontFallback,
     );
   }

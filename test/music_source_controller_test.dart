@@ -578,6 +578,74 @@ void main() {
       expect(harness.store.current.records[1].runtimeKey, record.runtimeKey);
     },
   );
+
+  test(
+    'reorderEnabled updates priority order without disposing runtime',
+    () async {
+      final harness = await _Harness.create(
+        MusicSourceState(
+          records: [_record('s1'), _record('s2'), _record('s3')],
+          enabledIds: const ['s1', 's2', 's3'],
+        ),
+      );
+      addTearDown(harness.container.dispose);
+      final controller = harness.container.read(
+        musicSourceControllerProvider.notifier,
+      );
+      final runtime =
+          harness.container.read(musicSourceRuntimeProvider)
+              as _ValidationRuntime;
+
+      await controller.reorderEnabled(0, 2);
+      var state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(state.enabledIds, ['s2', 's3', 's1']);
+      expect(state.primary?.id, 's2');
+      expect(state.priorityOf('s2'), 1);
+      expect(state.priorityOf('s3'), 2);
+      expect(state.priorityOf('s1'), 3);
+      expect(harness.store.current.enabledIds, ['s2', 's3', 's1']);
+      expect(runtime.disposeCount, 0);
+
+      // Out-of-range and no-op indices are ignored cleanly.
+      await controller.reorderEnabled(-1, 1);
+      await controller.reorderEnabled(0, 3);
+      await controller.reorderEnabled(1, 1);
+      state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(state.enabledIds, ['s2', 's3', 's1']);
+    },
+  );
+
+  test('promoteToPrimary moves selected enabled source to first', () async {
+    final harness = await _Harness.create(
+      MusicSourceState(
+        records: [_record('s1'), _record('s2'), _record('s3')],
+        enabledIds: const ['s1', 's2', 's3'],
+      ),
+    );
+    addTearDown(harness.container.dispose);
+    final controller = harness.container.read(
+      musicSourceControllerProvider.notifier,
+    );
+
+    await controller.promoteToPrimary('s3');
+    var state = harness.container
+        .read(musicSourceControllerProvider)
+        .requireValue;
+    expect(state.enabledIds, ['s3', 's1', 's2']);
+    expect(state.primary?.id, 's3');
+
+    // Already primary or disabled source is a no-op.
+    await controller.promoteToPrimary('s3');
+    await controller.promoteToPrimary('missing');
+    state = harness.container
+        .read(musicSourceControllerProvider)
+        .requireValue;
+    expect(state.enabledIds, ['s3', 's1', 's2']);
+  });
 }
 
 class _Harness {
@@ -705,6 +773,7 @@ class _ValidationRuntime extends MusicSourceRuntime {
   final Set<String> failingIds;
   final Map<MusicSource, List<Quality>> capabilities;
   final List<String> loadedIds = [];
+  int disposeCount = 0;
 
   @override
   Future<Map<MusicSource, List<Quality>>> load(
@@ -719,7 +788,9 @@ class _ValidationRuntime extends MusicSourceRuntime {
   }
 
   @override
-  Future<void> disposeRuntime() async {}
+  Future<void> disposeRuntime() async {
+    disposeCount++;
+  }
 }
 
 class _CheckingRuntime extends MusicSourceRuntime {

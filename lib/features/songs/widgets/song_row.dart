@@ -154,60 +154,93 @@ class SongRow extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 14, 8),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     _SongCover(entry: entry, artworkVersion: artworkVersion),
-                    const SizedBox(width: 10),
+                    SizedBox(width: isDesktop ? 12 : 10),
                     Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                      child: Builder(
+                        builder: (context) {
+                          const titleHeight = 1.25;
+                          const subtitleHeight = 1.2;
+                          final subtitleFontSize = isDesktop ? 12.0 : 11.0;
+                          const textHeightBehavior = TextHeightBehavior(
+                            leadingDistribution: TextLeadingDistribution.even,
+                          );
+                          final titleText = Text(
+                            entry.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            strutStyle: const StrutStyle(
+                              fontSize: 14,
+                              height: titleHeight,
+                              forceStrutHeight: true,
+                              leadingDistribution:
+                                  TextLeadingDistribution.even,
+                            ),
+                            textHeightBehavior: textHeightBehavior,
+                            style: TextStyle(
+                              color: titleColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              height: titleHeight,
+                              leadingDistribution:
+                                  TextLeadingDistribution.even,
+                              letterSpacing: 0,
+                            ),
+                          );
+                          final subtitleText = Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            strutStyle: StrutStyle(
+                              fontSize: subtitleFontSize,
+                              height: subtitleHeight,
+                              forceStrutHeight: true,
+                              leadingDistribution:
+                                  TextLeadingDistribution.even,
+                            ),
+                            textHeightBehavior: textHeightBehavior,
+                            style: TextStyle(
+                              color: supportingColor,
+                              fontSize: subtitleFontSize,
+                              fontWeight: isDesktop
+                                  ? FontWeight.w400
+                                  : FontWeight.w500,
+                              height: subtitleHeight,
+                              leadingDistribution:
+                                  TextLeadingDistribution.even,
+                            ),
+                          );
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (playing) ...[
-                                _PlayingEqualizer(
-                                  key: ValueKey('song-playing-${entry.id}'),
-                                  active: playingActive,
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  entry.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: titleColor,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    height: 1.1,
-                                    letterSpacing: 0,
-                                  ),
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  if (playing) ...[
+                                    _PlayingEqualizer(
+                                      key: ValueKey('song-playing-${entry.id}'),
+                                      active: playingActive,
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Expanded(child: titleText),
+                                ],
+                              ),
+                              SizedBox(height: isDesktop ? 6 : 4),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  _QualityBadge(code: entry.qualityCode),
+                                  const SizedBox(width: 6),
+                                  Expanded(child: subtitleText),
+                                ],
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              _QualityBadge(code: entry.qualityCode),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: supportingColor,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    height: 1.08,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -569,43 +602,89 @@ class _QualityBadge extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final raw = code.trim();
     final normalized = raw.toLowerCase();
+    final isAtmosPlus =
+        normalized == 'atmos_plus' ||
+        normalized == 'atmos+' ||
+        normalized == 'atmosplus';
+    final isAtmos = !isAtmosPlus && normalized.contains('atmos');
     final isHiRes =
         normalized.contains('hi') ||
         normalized.contains('hr') ||
-        normalized.contains('master');
+        normalized.contains('master') ||
+        normalized.contains('24bit');
+    final isAlac = normalized == 'alac';
     final isLossless =
-        isHiRes ||
         normalized.contains('flac') ||
         normalized.contains('lossless') ||
         normalized.contains('sq');
+    final isOtherLosslessFormat =
+        normalized == 'wav' ||
+        normalized == 'ape' ||
+        normalized == 'aiff' ||
+        normalized == 'aif' ||
+        normalized == 'wv' ||
+        normalized == 'dsf';
 
-    final (label, backgroundColor, foregroundColor) = isHiRes
+    final (label, backgroundColor, foregroundColor) = isAtmosPlus
+        ? ('Atmos+', scheme.primaryContainer, scheme.onPrimaryContainer)
+        : isAtmos
+        ? ('Atmos', scheme.primaryContainer, scheme.onPrimaryContainer)
+        : isHiRes
         ? ('Hi-Res', scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        : isAlac
+        ? ('ALAC', scheme.secondaryContainer, scheme.onSecondaryContainer)
         : isLossless
         ? ('无损', scheme.secondaryContainer, scheme.onSecondaryContainer)
+        : isOtherLosslessFormat
+        ? (
+            raw.toUpperCase(),
+            scheme.secondaryContainer,
+            scheme.onSecondaryContainer,
+          )
         : (
             raw.isEmpty ? '标准' : raw.toUpperCase(),
             scheme.surfaceContainerHighest,
             scheme.onSurfaceVariant,
           );
 
+    final isDesktop = _isDesktopSongRow;
+    final badgeHeight = isDesktop ? 14.0 : 15.0;
+    final badgeFontSize = isDesktop ? 9.0 : 8.5;
+
     return Container(
-      constraints: const BoxConstraints(minWidth: 27, minHeight: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      key: const ValueKey('song-quality-badge'),
+      constraints: BoxConstraints(
+        minWidth: isDesktop ? 22 : 24,
+        minHeight: badgeHeight,
+        maxHeight: badgeHeight,
+      ),
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 4.0 : 4.5),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(isDesktop ? 2 : 6),
       ),
       alignment: Alignment.center,
       child: Text(
         label,
         maxLines: 1,
         textAlign: TextAlign.center,
+        strutStyle: StrutStyle(
+          fontSize: badgeFontSize,
+          height: 1.0,
+          forceStrutHeight: true,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
+        textHeightBehavior: const TextHeightBehavior(
+          applyHeightToFirstAscent: false,
+          applyHeightToLastDescent: false,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
         style: TextStyle(
           color: foregroundColor,
-          fontSize: 8.75,
+          fontSize: badgeFontSize,
           fontWeight: FontWeight.w600,
-          height: 1,
+          height: 1.0,
+          leadingDistribution: TextLeadingDistribution.even,
           letterSpacing: 0.08,
         ),
       ),

@@ -207,7 +207,10 @@ class _DesktopTopMatchSectionState
                         ),
                       ),
                       const SizedBox(width: 8),
-                      DesktopQualityChip(quality: song.bestQuality),
+                      DesktopQualityChip(
+                        quality: song.bestQuality,
+                        source: song.source,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),

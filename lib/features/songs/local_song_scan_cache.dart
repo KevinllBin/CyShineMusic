@@ -10,7 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/artwork_disk_cache.dart';
 import '../../core/services/embedded_artwork_cache.dart';
+import '../../core/services/embedded_audio_tags.dart';
 import '../../core/services/local_audio_library_events.dart';
+import '../../core/services/m4a_codec_detector.dart';
 import '../../core/services/permission_service.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
@@ -67,7 +69,9 @@ class LocalSongScanCache extends ChangeNotifier {
         );
         _registerArtwork();
         notifyListeners();
-        if (!Platform.isAndroid || _snapshot!.backend == 'compatibility') {
+        if (!Platform.isAndroid ||
+            _snapshot!.backend == 'compatibility' ||
+            (_snapshot?.files.any((f) => f.needsAudioCodecProbe) ?? false)) {
           _warmMetadata();
         }
         unawaited(
@@ -264,7 +268,12 @@ class LocalSongScanCache extends ChangeNotifier {
         return;
       }
       final key = file.key;
-      final row = event.tags == null ? file : file.withMetadata(event.tags);
+      var row = event.tags == null ? file : file.withMetadata(event.tags);
+      if (row.needsAudioCodecProbe) {
+        final detected = await detectM4aAudioCodec(row.path);
+        if (_disposed || _eventRevisions[eventKey] != revision) return;
+        row = row.withAudioCodec(detected ?? row.extension.toLowerCase());
+      }
       _mutations[key] = (revision: revision, file: row);
       for (final alias in row.aliases) {
         _aliases[localSongPathKey(alias)] = key;
@@ -341,15 +350,19 @@ class LocalSongScanCache extends ChangeNotifier {
     }
   }
 
+  bool _needsMetadataRead(LocalSongFileSnapshot file) =>
+      (!Platform.isAndroid || _snapshot?.backend == 'compatibility') &&
+      !file.metadataRead &&
+      !isContentLocation(file.path);
+
+  bool _needsHydration(LocalSongFileSnapshot file) =>
+      _needsMetadataRead(file) || file.needsAudioCodecProbe;
+
   void _warmMetadata() {
     if (_disposed || _metadataFuture != null) return;
     _metadataFuture = _hydrateMetadata().whenComplete(() {
       _metadataFuture = null;
-      if (!_disposed &&
-          (_snapshot?.files.any(
-                (file) => !file.metadataRead && !isContentLocation(file.path),
-              ) ??
-              false)) {
+      if (!_disposed && (_snapshot?.files.any(_needsHydration) ?? false)) {
         _warmMetadata();
       }
     });
@@ -360,31 +373,44 @@ class LocalSongScanCache extends ChangeNotifier {
     var read = 0;
     while (!_disposed) {
       final pending =
-          _snapshot?.files
-              .where(
-                (file) => !file.metadataRead && !isContentLocation(file.path),
-              )
-              .take(2)
-              .toList() ??
-          [];
+          _snapshot?.files.where(_needsHydration).take(2).toList() ?? [];
       if (pending.isEmpty) break;
       await Future.wait(
         pending.map((file) async {
-          final tags = await EmbeddedArtworkCache.readForIndex(
-            file.path,
-            version: file.fingerprint,
-          );
+          final readTags = _needsMetadataRead(file);
+          final probeCodec = file.needsAudioCodecProbe;
+          final tagsFuture = readTags
+              ? EmbeddedArtworkCache.readForIndex(
+                  file.path,
+                  version: file.fingerprint,
+                )
+              : Future<EmbeddedAudioTags?>.value(null);
+          final codecFuture = probeCodec
+              ? detectM4aAudioCodec(file.path)
+              : Future<String?>.value(null);
+          final tags = await tagsFuture;
+          final detectedCodec = await codecFuture;
           if (_disposed) return;
           final current = _snapshot;
           if (current == null) return;
           final index = current.files.indexWhere((row) => row.key == file.key);
-          if (index < 0 ||
-              current.files[index].fingerprint != file.fingerprint ||
-              current.files[index].metadataRead) {
-            return;
+          if (index < 0) return;
+          final existing = current.files[index];
+          if (existing.fingerprint != file.fingerprint) return;
+
+          var updated = existing;
+          if (readTags && !existing.metadataRead) {
+            updated = updated.withMetadata(tags);
           }
+          if (probeCodec && existing.audioCodec == null) {
+            updated = updated.withAudioCodec(
+              detectedCodec ?? existing.extension.toLowerCase(),
+            );
+          }
+          if (identical(updated, existing)) return;
+
           final files = [...current.files];
-          files[index] = current.files[index].withMetadata(tags);
+          files[index] = updated;
           _snapshot = current.withFiles(files);
           read++;
           _notifyTimer ??= Timer(const Duration(milliseconds: 120), () {

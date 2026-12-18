@@ -152,6 +152,45 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Windows win-v release tag triggers update dialog and opens URI', (
+    tester,
+  ) async {
+    const windowsReleaseUri =
+        'https://github.com/KevinllBin/CyShineMusic/releases/tag/win-v1.1.0';
+    final service = _FakeAppUpdateService(
+      release: AppRelease(
+        version: Version(1, 1, 0),
+        tagName: 'win-v1.1.0',
+        pageUri: Uri.parse(windowsReleaseUri),
+        title: 'CyshineMusic Windows 1.1.0',
+      ),
+    );
+    final launchedUris = <Uri>[];
+    AppUpdateCheckOutcome? outcome;
+    await _pumpHarness(
+      tester,
+      service: service,
+      launcher: (uri) async {
+        launchedUris.add(uri);
+        return true;
+      },
+      onOutcome: (value) => outcome = value,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('check-update')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('app-update-dialog')), findsOneWidget);
+    expect(find.textContaining('1.0.1  →  1.1.0'), findsOneWidget);
+    expect(find.textContaining('CyshineMusic Windows 1.1.0'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('app-update-open-release')));
+    await tester.pumpAndSettle();
+
+    expect(launchedUris, [Uri.parse(windowsReleaseUri)]);
+    expect(outcome, AppUpdateCheckOutcome.updateAvailable);
+  });
+
   testWidgets('concurrent checks share one request and do not stack dialogs', (
     tester,
   ) async {

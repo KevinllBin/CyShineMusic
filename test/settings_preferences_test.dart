@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/api/dio_factory.dart';
+import 'package:cy_shine_music/core/app_info.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
 import 'package:cy_shine_music/core/services/desktop_window_service.dart';
@@ -498,6 +499,21 @@ void main() {
       expect(find.text('下载位置'), findsOneWidget);
       await pumpSection(SettingsSection.about);
       expect(find.text('检查更新'), findsOneWidget);
+      final checkUpdateRow = find.byKey(const ValueKey('check-update-setting'));
+      expect(
+        find.descendant(
+          of: checkUpdateRow,
+          matching: find.text(fallbackAppVersion),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: checkUpdateRow,
+          matching: find.textContaining(appDisplayName),
+        ),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -825,7 +841,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows settings hide Android/mobile/car-only options and drop minimize icon',
+    'Windows settings hide Android/mobile/car-only options and show minimize-to-tray icon',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 1400));
@@ -849,7 +865,7 @@ void main() {
       }
 
       // Overview: downloads section drops the permission prefix and minimize
-      // toggle renders without a leading icon.
+      // toggle renders with its tray icon.
       await pumpSection(null);
       expect(find.text('下载与目录'), findsOneWidget);
       expect(find.text('权限、下载与目录'), findsNothing);
@@ -862,7 +878,7 @@ void main() {
           of: minimizeRow,
           matching: find.byType(SettingsSymbolBubble),
         ),
-        findsNothing,
+        findsOneWidget,
       );
 
       // Network: built-in Android picker, Apple Music, and network adapter are hidden.
@@ -907,12 +923,12 @@ void main() {
       expect(find.text('背景模糊'), findsOneWidget);
       expect(find.text('跳过启动页'), findsOneWidget);
       expect(find.text('歌单详情动态配色'), findsOneWidget);
-      expect(find.text('平台按钮位置'), findsOneWidget);
       expect(find.text('动态流光'), findsOneWidget);
       expect(find.text('关闭歌词视图模糊'), findsOneWidget);
       expect(find.text('方形专辑封面'), findsOneWidget);
       expect(find.text('应用图标'), findsNothing);
       expect(find.text('导航模式'), findsNothing);
+      expect(find.text('平台按钮位置'), findsNothing);
       expect(find.text('车机/Pad 模式'), findsNothing);
       expect(find.text('车机显示适配'), findsNothing);
       expect(find.text('车机界面大小'), findsNothing);

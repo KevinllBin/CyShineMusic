@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/app_info.dart';
+import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../../../core/ui/widgets/batch_selection_button.dart';
 import '../../../core/ui/widgets/header_control_style.dart';
@@ -160,8 +161,9 @@ class ShellHeader extends ConsumerWidget {
       case '/search':
         return '搜索';
       case '/history':
+        return '播放历史';
       case '/downloads':
-        return '下载';
+        return '下载管理';
       case '/songs':
         return '歌曲';
       case '/player':
@@ -422,7 +424,7 @@ class SongsHeader extends StatelessWidget {
           const SizedBox(width: _songsHeaderActionGap),
           _SongsHeaderIconButton(
             tooltip: '歌单管理',
-            icon: Icons.queue_music_rounded,
+            glyphIcon: MusicActionGlyphs.sidebarPlaylists,
             onPressed: state.onOpenPlaylists,
           ),
         ],
@@ -434,7 +436,7 @@ class SongsHeader extends StatelessWidget {
         else
           _SongsHeaderIconButton(
             tooltip: state.searchLabel,
-            icon: Icons.search_rounded,
+            glyphIcon: MusicActionGlyphs.navSearch,
             onPressed: state.onSearch,
           ),
         const SizedBox(width: _songsHeaderActionGap),
@@ -575,10 +577,16 @@ class _LibraryOverflowMenu extends StatelessWidget {
               onPressed: updatingPlaylist ? null : onUpdatePlaylist,
             ),
           prism.PopupMenuItem(
-            label: '下载历史',
+            label: '播放历史',
             glyph: prism_glyphs.AppGlyphs.clock,
             executeImmediately: true,
-            onPressed: onOpenHistory ?? () => context.go('/downloads'),
+            onPressed: onOpenHistory ?? () => context.go('/history'),
+          ),
+          prism.PopupMenuItem(
+            label: '下载历史',
+            glyph: prism_glyphs.AppGlyphs.cloudDownload,
+            executeImmediately: true,
+            onPressed: () => context.go('/downloads'),
           ),
         ],
       ),

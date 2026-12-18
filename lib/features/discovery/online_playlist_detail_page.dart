@@ -30,6 +30,7 @@ import '../../core/ui/container_transform.dart';
 import '../../core/ui/route_settle.dart';
 import '../../core/ui/widgets/batch_selection_button.dart';
 import '../downloads/download_history_store.dart';
+import '../history/playback_history_store.dart';
 import '../downloads/download_progress.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
@@ -1198,6 +1199,18 @@ class _OnlinePlaylistDetailPageState
       return;
     }
     final player = ref.read(playerControllerProvider.notifier);
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: OnlineCollectionKind.playlist,
+            id: playlist.id,
+            name: playlist.name,
+            source: MusicSource.all,
+            coverUrl: playlist.coverUrl,
+            route: '/playlists/${Uri.encodeComponent(playlist.id)}',
+          ),
+    );
     player.setPlaybackMode(PlayerPlaybackMode.shuffle);
     await player.playFromPlaylistQueue(entry, queue, playlistId: playlist.id);
   }
@@ -1217,6 +1230,22 @@ class _OnlinePlaylistDetailPageState
     final entry = _matchingQueueEntry(queue, selectedEntry);
     if (entry == null) return false;
     final player = ref.read(playerControllerProvider.notifier);
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: widget.kind,
+            id: playlist.id,
+            name: playlist.name,
+            source: playlist.source,
+            coverUrl: playlist.coverUrl,
+            route: onlineCollectionRoute(
+              widget.kind,
+              playlist.source,
+              playlist.id,
+            ),
+          ),
+    );
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);
       return true;

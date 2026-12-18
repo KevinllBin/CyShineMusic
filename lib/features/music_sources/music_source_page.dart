@@ -1,26 +1,37 @@
-import '../settings/widgets/settings_sheet.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/api/api_client.dart';
 import '../../core/music_sources/music_source_controller.dart';
-import '../../core/music_sources/music_source_models.dart';
 import '../../core/music_sources/music_source_metadata_parser.dart';
+import '../../core/music_sources/music_source_models.dart';
 import '../../core/services/permission_service.dart';
 import '../../core/services/storage_browser_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
-import '../shell/shell_bottom_area.dart';
-import '../shell/widgets/scrolling_page_header.dart';
-import '../shell/shell_toolbar_visibility.dart';
+import '../settings/widgets/settings_sheet.dart';
 import '../settings/widgets/storage_folder_picker_sheet.dart';
+import '../shell/shell_bottom_area.dart';
+import '../shell/shell_toolbar_visibility.dart';
+import '../shell/widgets/scrolling_page_header.dart';
 import 'music_source_import_dialog.dart';
 import 'widgets/music_source_card.dart';
+
+bool get _isDesktopSourcePage =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS);
 
 class MusicSourcePage extends ConsumerStatefulWidget {
   const MusicSourcePage({super.key});
@@ -36,51 +47,63 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
   @override
   Widget build(BuildContext context) {
     final sourceState = ref.watch(musicSourceControllerProvider);
-    return CustomScrollView(
-      key: const PageStorageKey('music-source-scroll'),
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      slivers: [
-        const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            0,
-            16,
-            ShellBottomArea.contentPadding(context, 126),
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _ImportToolbar(
-                  busy:
-                      _importing ||
-                      _checkingId != null ||
-                      sourceState.valueOrNull?.activatingId != null,
-                  onFile: _importFile,
-                  onUrl: _importUrl,
-                ),
-                const SizedBox(height: 22),
-                sourceState.when(
-                  loading: () => const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(40),
-                      child: CircularProgressIndicator(),
+    final isDesktop = _isDesktopSourcePage;
+    final loaded = sourceState.valueOrNull;
+    final summary = loaded == null
+        ? null
+        : loaded.records.isEmpty
+        ? '暂未导入音源'
+        : '已导入 ${loaded.records.length} 个 · 已启用 ${loaded.enabledIds.length}/$kMaxEnabledMusicSourceCount';
+
+    return SlidableAutoCloseBehavior(
+      child: CustomScrollView(
+        key: const PageStorageKey('music-source-scroll'),
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        slivers: [
+          const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              isDesktop ? 4 : 0,
+              16,
+              ShellBottomArea.contentPadding(context, 126),
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _ImportToolbar(
+                    isDesktop: isDesktop,
+                    summary: summary,
+                    busy:
+                        _importing ||
+                        _checkingId != null ||
+                        loaded?.activatingId != null,
+                    onFile: _importFile,
+                    onUrl: _importUrl,
+                  ),
+                  const SizedBox(height: 18),
+                  sourceState.when(
+                    loading: () => const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(40),
+                        child: CircularProgressIndicator(),
+                      ),
                     ),
+                    error: (error, _) => _MessagePanel(
+                      icon: Icons.error_outline_rounded,
+                      message: '读取音源失败：$error',
+                    ),
+                    data: _buildSources,
                   ),
-                  error: (error, _) => _MessagePanel(
-                    icon: Icons.error_outline_rounded,
-                    message: '读取音源失败：$error',
-                  ),
-                  data: (value) => _buildSources(value),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -89,48 +112,135 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
       return const _MessagePanel(
         icon: Icons.audio_file_outlined,
         message: '还没有音源',
+        subtitle: '通过本地文件或 URL 导入自定义音源脚本',
       );
     }
+
+    final isDesktop = _isDesktopSourcePage;
+    final scheme = Theme.of(context).colorScheme;
+    final cardColor = prism.SurfaceLevel.card.colorOf(
+      prism.Theme.of(context).colorScheme,
+    );
+    final busy =
+        _importing || _checkingId != null || value.activatingId != null;
+    final enabledRecords = value.enabledRecords;
+    final disabledRecords = [
+      for (final record in value.records)
+        if (!value.isEnabled(record.id)) record,
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text(
-              '已导入音源',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const Spacer(),
-            Text(
-              '已启用 ${value.enabledIds.length}/$kMaxEnabledMusicSourceCount',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        for (var index = 0; index < value.records.length; index++) ...[
-          MusicSourceCard(
-            record: value.records[index],
-            enabled: value.isEnabled(value.records[index].id),
-            priority: value.priorityOf(value.records[index].id),
-            busy:
-                _importing || _checkingId != null || value.activatingId != null,
-            activating:
-                value.activatingId == value.records[index].id ||
-                _checkingId == value.records[index].id,
-            onToggle: (enabled) => _toggle(value.records[index], enabled),
-            onDelete: () => _delete(value.records[index]),
-            onUpdate: () => _checkUpdate(value.records[index]),
+        if (enabledRecords.isNotEmpty) ...[
+          _SectionHeader(
+            title: '已启用',
+            hint: enabledRecords.length > 1 ? '拖拽调整解析顺序' : null,
+            trailing: '${enabledRecords.length}/$kMaxEnabledMusicSourceCount',
           ),
-          if (index != value.records.length - 1) const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          _SourceGroupContainer(
+            isDesktop: isDesktop,
+            cardColor: cardColor,
+            child: ReorderableListView.builder(
+              key: const ValueKey('enabled-music-sources-list'),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: enabledRecords.length,
+              onReorderItem: (oldIndex, newIndex) =>
+                  unawaited(_reorderEnabled(oldIndex, newIndex)),
+              proxyDecorator: (child, index, animation) {
+                return Material(
+                  color: cardColor,
+                  elevation: 6,
+                  shadowColor: scheme.shadow.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(isDesktop ? 8 : 14),
+                  clipBehavior: Clip.antiAlias,
+                  child: child,
+                );
+              },
+              itemBuilder: (context, index) {
+                final record = enabledRecords[index];
+                return MusicSourceCard(
+                  key: ValueKey('enabled-source-${record.id}'),
+                  record: record,
+                  enabled: true,
+                  priority: index + 1,
+                  dragIndex: index,
+                  canReorder: enabledRecords.length > 1,
+                  showBottomDivider: index != enabledRecords.length - 1,
+                  busy: busy,
+                  activating:
+                      value.activatingId == record.id ||
+                      _checkingId == record.id,
+                  onToggle: (enabled) => _toggle(record, enabled),
+                  onDelete: () => _delete(record),
+                  onUpdate: () => _checkUpdate(record),
+                  onPromotePrimary: index > 0
+                      ? () => unawaited(_promotePrimary(record))
+                      : null,
+                );
+              },
+            ),
+          ),
+        ],
+        if (disabledRecords.isNotEmpty) ...[
+          if (enabledRecords.isNotEmpty) const SizedBox(height: 18),
+          _SectionHeader(
+            title: '未启用',
+            hint: enabledRecords.isEmpty ? '开启开关即可启用' : null,
+            trailing: '${disabledRecords.length}',
+          ),
+          const SizedBox(height: 8),
+          _SourceGroupContainer(
+            isDesktop: isDesktop,
+            cardColor: cardColor,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var index = 0; index < disabledRecords.length; index++)
+                  MusicSourceCard(
+                    key: ValueKey('disabled-source-${disabledRecords[index].id}'),
+                    record: disabledRecords[index],
+                    enabled: false,
+                    priority: null,
+                    showBottomDivider: index != disabledRecords.length - 1,
+                    busy: busy,
+                    activating:
+                        value.activatingId == disabledRecords[index].id ||
+                        _checkingId == disabledRecords[index].id,
+                    onToggle: (enabled) =>
+                        _toggle(disabledRecords[index], enabled),
+                    onDelete: () => _delete(disabledRecords[index]),
+                    onUpdate: () => _checkUpdate(disabledRecords[index]),
+                  ),
+              ],
+            ),
+          ),
         ],
       ],
     );
+  }
+
+  Future<void> _reorderEnabled(int oldIndex, int newIndex) async {
+    try {
+      await ref
+          .read(musicSourceControllerProvider.notifier)
+          .reorderEnabled(oldIndex, newIndex);
+    } catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _promotePrimary(MusicSourceRecord record) async {
+    try {
+      await ref
+          .read(musicSourceControllerProvider.notifier)
+          .promoteToPrimary(record.id);
+    } catch (error) {
+      _showError(error);
+    }
   }
 
   Future<void> _importFile() async {
@@ -324,22 +434,69 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
 
 class _ImportToolbar extends StatelessWidget {
   const _ImportToolbar({
+    required this.isDesktop,
+    required this.summary,
     required this.busy,
     required this.onFile,
     required this.onUrl,
   });
 
+  final bool isDesktop;
+  final String? summary;
   final bool busy;
   final VoidCallback onFile;
   final VoidCallback onUrl;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (isDesktop) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              summary ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            height: 38,
+            child: FilledButton.icon(
+              onPressed: busy ? null : onFile,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              icon: const Icon(Icons.file_open_rounded, size: 18),
+              label: const Text('本地导入'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 38,
+            child: OutlinedButton.icon(
+              onPressed: busy ? null : onUrl,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              icon: const Icon(Icons.link_rounded, size: 18),
+              label: const Text('URL 导入'),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Row(
       children: [
         Expanded(
           child: SizedBox(
-            height: 48,
+            height: 44,
             child: FilledButton.icon(
               onPressed: busy ? null : onFile,
               icon: const Icon(Icons.file_open_rounded, size: 20),
@@ -350,7 +507,7 @@ class _ImportToolbar extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: SizedBox(
-            height: 48,
+            height: 44,
             child: OutlinedButton.icon(
               onPressed: busy ? null : onUrl,
               icon: const Icon(Icons.link_rounded, size: 20),
@@ -363,11 +520,97 @@ class _ImportToolbar extends StatelessWidget {
   }
 }
 
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.title,
+    this.hint,
+    required this.trailing,
+  });
+
+  final String title;
+  final String? hint;
+  final String trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          if (hint != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              hint!,
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          const Spacer(),
+          Text(
+            trailing,
+            style: TextStyle(
+              color: scheme.onSurfaceVariant,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceGroupContainer extends StatelessWidget {
+  const _SourceGroupContainer({
+    required this.isDesktop,
+    required this.cardColor,
+    required this.child,
+  });
+
+  final bool isDesktop;
+  final Color cardColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(isDesktop ? 10 : 18),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(
+            alpha: isDesktop ? 0.28 : 0.22,
+          ),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
 class _MessagePanel extends StatelessWidget {
-  const _MessagePanel({required this.icon, required this.message});
+  const _MessagePanel({
+    required this.icon,
+    required this.message,
+    this.subtitle,
+  });
 
   final IconData icon;
   final String message;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -379,6 +622,16 @@ class _MessagePanel extends StatelessWidget {
           Icon(icon, size: 38, color: scheme.outline),
           const SizedBox(height: 12),
           Text(message, style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitle!,
+              style: TextStyle(
+                color: scheme.outline,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
         ],
       ),
     );

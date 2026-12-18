@@ -6,7 +6,7 @@ import 'dart:io';
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dynamic_color/dynamic_color.dart';
@@ -14,6 +14,7 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'core/app_info.dart';
 import 'core/services/app_logger.dart';
+import 'core/services/app_font_service.dart';
 import 'core/services/permission_service.dart';
 import 'core/services/saf_storage.dart';
 import 'core/services/storage_location.dart';
@@ -295,6 +296,18 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
 
   @override
   Widget build(BuildContext context) {
+    final fontFamily = ref.watch(
+      appFontSettingsProvider.select((s) => s.fontFamily),
+    );
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final fontFamilyFallback = AppTheme.fontFallbackFor(
+      platform: defaultTargetPlatform,
+      locales: locales,
+      fontFamily: fontFamily,
+    );
+    final textScale = ref.watch(appTextScaleProvider);
     final settings = ref.watch(
       settingsProvider.select(
         (s) => (
@@ -353,6 +366,8 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                 settings.colorStyle,
               ),
               style: settings.colorStyle,
+              fontFamily: fontFamily,
+              fontFamilyFallback: fontFamilyFallback,
             );
             final darkTheme = AppTheme.fromScheme(
               AppTheme.schemeFor(
@@ -361,6 +376,8 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                 settings.colorStyle,
               ),
               style: settings.colorStyle,
+              fontFamily: fontFamily,
+              fontFamilyFallback: fontFamilyFallback,
             );
             final isDark = switch (themeMode) {
               ThemeMode.light => false,
@@ -408,21 +425,26 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                   child: CarDisplayViewport(
                     enabled: settings.carDisplayEnabled,
                     sizeFactor: settings.carDisplaySize,
-                    child: PrismEnvironment(
-                      wrapLiquidGlass: false,
-                      child: _AppLiquidGlassHost(
-                        child: AppToastOverlay(
-                          child: MusicSourceUpdatePrompt(
-                            navigatorKey: rootNavigatorKey,
-                            ready: _sourceUpdatePromptsReady,
-                            child: StartupGate(
-                              skipStartupScreen: settings.skipStartupScreen,
-                              prewarmRouteTree:
-                                  Platform.isWindows ||
-                                  Platform.isLinux ||
-                                  Platform.isMacOS,
-                              onReady: _onStartupReady,
-                              child: child ?? const SizedBox.shrink(),
+                    child: _AppTextScaleScope(
+                      scale: textScale.enable ? textScale.scale : null,
+                      child: PrismEnvironment(
+                        fontFamily: fontFamily,
+                        fontFamilyFallback: fontFamilyFallback,
+                        wrapLiquidGlass: false,
+                        child: _AppLiquidGlassHost(
+                          child: AppToastOverlay(
+                            child: MusicSourceUpdatePrompt(
+                              navigatorKey: rootNavigatorKey,
+                              ready: _sourceUpdatePromptsReady,
+                              child: StartupGate(
+                                skipStartupScreen: settings.skipStartupScreen,
+                                prewarmRouteTree:
+                                    Platform.isWindows ||
+                                    Platform.isLinux ||
+                                    Platform.isMacOS,
+                                onReady: _onStartupReady,
+                                child: child ?? const SizedBox.shrink(),
+                              ),
                             ),
                           ),
                         ),
@@ -472,5 +494,26 @@ class _AppLiquidGlassHost extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(settingsProvider.select((s) => s.liquidGlassMode));
     return PrismLiquidGlassLayer(mode: mode, child: child);
+  }
+}
+
+class _AppTextScaleScope extends StatelessWidget {
+  const _AppTextScaleScope({required this.scale, required this.child});
+
+  final double? scale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final systemFactor = systemTextScaleOf(context);
+    final factor = (scale ?? systemFactor)
+        .clamp(kMinTextScale, kMaxTextScale)
+        .toDouble();
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(factor),
+      ),
+      child: child,
+    );
   }
 }

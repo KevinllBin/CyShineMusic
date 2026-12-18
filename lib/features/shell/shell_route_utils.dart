@@ -62,6 +62,7 @@ bool isPlayerReturnLocation(String location) {
     '/' ||
     '/search' ||
     '/downloads' ||
+    '/history' ||
     '/songs' ||
     '/songs/search' ||
     '/settings' ||

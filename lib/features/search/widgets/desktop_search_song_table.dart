@@ -440,7 +440,10 @@ class _DesktopSearchSongRowState extends ConsumerState<_DesktopSearchSongRow> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    DesktopQualityChip(quality: widget.music.bestQuality),
+                    DesktopQualityChip(
+                      quality: widget.music.bestQuality,
+                      source: widget.music.source,
+                    ),
                   ],
                 ),
                 if (!widget.showArtistColumn) ...[

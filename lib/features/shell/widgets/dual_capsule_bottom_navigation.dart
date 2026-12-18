@@ -177,22 +177,22 @@ class _FloatingCapsuleNavBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selectedIndex = switch (toolbarIndexFor(location)) {
-      0 => 0,
-      1 => 1,
-      _ => 2,
-    };
+    final selectedIndex = toolbarIndexFor(location);
     const destinations = [
       prism.NavigationDockDestination(
         glyph: prism_glyphs.AppGlyphs.dashboard,
         label: '发现',
       ),
       prism.NavigationDockDestination(
-        glyph: MusicActionGlyphs.musicLibrary,
+        glyph: MusicActionGlyphs.sidebarSongs,
         label: '歌曲',
       ),
       prism.NavigationDockDestination(
-        glyph: prism_glyphs.AppGlyphs.settings,
+        glyph: prism_glyphs.AppGlyphs.clock,
+        label: '历史',
+      ),
+      prism.NavigationDockDestination(
+        glyph: MusicActionGlyphs.navSettings,
         label: '设置',
       ),
     ];
@@ -209,7 +209,7 @@ class _FloatingCapsuleNavBar extends ConsumerWidget {
           ref,
           location,
           routeLocation,
-          const ['/', '/songs', '/settings'][index],
+          const ['/', '/songs', '/history', '/settings'][index],
         ),
       ),
     );

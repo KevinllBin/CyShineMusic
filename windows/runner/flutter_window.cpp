@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <dwrite.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <shellapi.h>
@@ -14,6 +15,7 @@
 #include <cwchar>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -22,6 +24,7 @@
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "dwrite.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
 
@@ -74,6 +77,99 @@ bool IsTaskbarLightTheme() {
       L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
       L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
   return status == ERROR_SUCCESS && light != 0;
+}
+
+std::wstring ReadLocalizedFontName(IDWriteLocalizedStrings* names,
+                                   UINT32 index) {
+  UINT32 length = 0;
+  if (FAILED(names->GetStringLength(index, &length)) || length == 0) {
+    return L"";
+  }
+  std::wstring buffer(length + 1, L'\0');
+  if (FAILED(names->GetString(index, buffer.data(), length + 1))) {
+    return L"";
+  }
+  buffer.resize(length);
+  return buffer;
+}
+
+flutter::EncodableList EnumerateInstalledSystemFonts() {
+  flutter::EncodableList result;
+  IDWriteFactory* factory = nullptr;
+  if (FAILED(DWriteCreateFactory(
+          DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+          reinterpret_cast<IUnknown**>(&factory))) ||
+      factory == nullptr) {
+    return result;
+  }
+
+  IDWriteFontCollection* collection = nullptr;
+  if (FAILED(factory->GetSystemFontCollection(&collection, TRUE)) ||
+      collection == nullptr) {
+    factory->Release();
+    return result;
+  }
+
+  wchar_t user_locale[LOCALE_NAME_MAX_LENGTH] = {};
+  const bool has_user_locale =
+      GetUserDefaultLocaleName(user_locale, LOCALE_NAME_MAX_LENGTH) > 0;
+
+  std::unordered_set<std::string> seen_families;
+  const UINT32 family_count = collection->GetFontFamilyCount();
+  for (UINT32 i = 0; i < family_count; ++i) {
+    IDWriteFontFamily* family = nullptr;
+    if (FAILED(collection->GetFontFamily(i, &family)) || family == nullptr) {
+      continue;
+    }
+
+    IDWriteLocalizedStrings* names = nullptr;
+    if (SUCCEEDED(family->GetFamilyNames(&names)) && names != nullptr &&
+        names->GetCount() > 0) {
+      UINT32 en_index = 0;
+      BOOL en_exists = FALSE;
+      if (FAILED(names->FindLocaleName(L"en-us", &en_index, &en_exists)) ||
+          !en_exists) {
+        en_index = 0;
+      }
+
+      UINT32 display_index = en_index;
+      if (has_user_locale) {
+        UINT32 local_index = 0;
+        BOOL local_exists = FALSE;
+        if (SUCCEEDED(names->FindLocaleName(user_locale, &local_index,
+                                            &local_exists)) &&
+            local_exists) {
+          display_index = local_index;
+        }
+      }
+
+      const std::wstring family_wide = ReadLocalizedFontName(names, en_index);
+      const std::wstring display_wide =
+          ReadLocalizedFontName(names, display_index);
+      const std::string family_utf8 = Utf8FromUtf16(family_wide.c_str());
+      const std::string display_utf8 =
+          display_wide.empty() ? family_utf8
+                               : Utf8FromUtf16(display_wide.c_str());
+
+      if (!family_utf8.empty() && seen_families.insert(family_utf8).second) {
+        flutter::EncodableMap entry;
+        entry[flutter::EncodableValue("family")] =
+            flutter::EncodableValue(family_utf8);
+        entry[flutter::EncodableValue("displayName")] =
+            flutter::EncodableValue(display_utf8);
+        result.push_back(flutter::EncodableValue(std::move(entry)));
+      }
+    }
+
+    if (names != nullptr) {
+      names->Release();
+    }
+    family->Release();
+  }
+
+  collection->Release();
+  factory->Release();
+  return result;
 }
 
 int GetThumbIconSizeForDpi(HWND hwnd, UINT dpi_override) {
@@ -832,6 +928,9 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
           } else {
             result->Success();
           }
+        } else if (method == "getSystemFonts") {
+          result->Success(
+              flutter::EncodableValue(EnumerateInstalledSystemFonts()));
         } else {
           result->NotImplemented();
         }

@@ -12,11 +12,12 @@ import '../../../theme/app_motion.dart';
 import '../../discovery/discovery_controller.dart';
 
 /// Cap-height centered PrismUI badge showing the highest audio quality offered
-/// by [music] (`Hi-Res`, `臻品`, `全景声`, `FLAC`, `320K`, etc.).
+/// by [music] (`Hi-Res`, `臻品`, `Atmos+`, `Atmos`, `FLAC`/`ALAC`, `320K`/`AAC`).
 class DesktopQualityChip extends StatelessWidget {
-  const DesktopQualityChip({super.key, required this.quality});
+  const DesktopQualityChip({super.key, required this.quality, this.source});
 
   final Quality quality;
+  final MusicSource? source;
 
   @override
   Widget build(BuildContext context) {
@@ -28,10 +29,15 @@ class DesktopQualityChip extends StatelessWidget {
         scheme.tertiaryContainer.withValues(alpha: isDark ? 0.56 : 0.82),
         scheme.onTertiaryContainer,
       ),
-      Quality.atmosPlus || Quality.atmos => (
-        '全景声',
-        scheme.tertiaryContainer.withValues(alpha: isDark ? 0.52 : 0.78),
-        scheme.onTertiaryContainer,
+      Quality.atmosPlus => (
+        'Atmos+',
+        scheme.primaryContainer.withValues(alpha: isDark ? 0.64 : 0.88),
+        scheme.onPrimaryContainer,
+      ),
+      Quality.atmos => (
+        'Atmos',
+        scheme.primaryContainer.withValues(alpha: isDark ? 0.52 : 0.78),
+        scheme.onPrimaryContainer,
       ),
       Quality.hires || Quality.flac24bit => (
         'Hi-Res',
@@ -39,12 +45,12 @@ class DesktopQualityChip extends StatelessWidget {
         isDark ? scheme.tertiary : scheme.onTertiaryContainer,
       ),
       Quality.flac || Quality.wav || Quality.ape => (
-        'FLAC',
+        source == MusicSource.am ? 'ALAC' : 'FLAC',
         scheme.primary.withValues(alpha: isDark ? 0.20 : 0.11),
         scheme.primary,
       ),
       Quality.k320 => (
-        '320K',
+        source == MusicSource.am ? 'AAC' : '320K',
         scheme.surfaceContainerHighest.withValues(alpha: isDark ? 0.65 : 0.9),
         scheme.onSurfaceVariant,
       ),
@@ -52,7 +58,12 @@ class DesktopQualityChip extends StatelessWidget {
       Quality.k128 => ('', Colors.transparent, Colors.transparent),
     };
     if (label.isEmpty) return const SizedBox.shrink();
-    return prism.TonalChip(label: label, color: bg, foregroundColor: fg);
+    return prism.TonalChip(
+      label: label,
+      color: bg,
+      foregroundColor: fg,
+      shape: prism.AppShape.all(3),
+    );
   }
 }
 

@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/app_font_service.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../theme/app_motion.dart';
+import '../../../theme/app_theme.dart';
 import '../lyric_parser.dart';
 import 'karaoke_line_text.dart';
 import 'lyric_typography.dart';
@@ -208,6 +210,17 @@ class _LyricLineTileState extends ConsumerState<LyricLineTile> {
             (weight: settings.lyricFontWeight, size: settings.lyricFontSize),
       ),
     );
+    final lyricFontFamily = ref.watch(
+      appFontSettingsProvider.select((s) => s.fontFamily),
+    );
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final lyricFallback = AppTheme.fontFallbackFor(
+      platform: Theme.of(context).platform,
+      locales: locales,
+      fontFamily: lyricFontFamily,
+    );
     final blurDisabled = ref.watch(
       settingsProvider.select((settings) => settings.lyricViewBlurDisabled),
     );
@@ -229,7 +242,8 @@ class _LyricLineTileState extends ConsumerState<LyricLineTile> {
     // Color, focus scale and per-character lift only affect painting.
     final mainStyle = TextStyle(
       color: ink.withValues(alpha: mainAlpha),
-      fontFamilyFallback: kPlayerFontFallback,
+      fontFamily: lyricFontFamily,
+      fontFamilyFallback: lyricFallback,
       fontSize: font.size,
       fontWeight: FontWeight(font.weight.round()),
       fontVariations: [FontVariation.weight(font.weight)],
@@ -238,7 +252,8 @@ class _LyricLineTileState extends ConsumerState<LyricLineTile> {
     );
     final subStyle = TextStyle(
       color: ink.withValues(alpha: subAlpha),
-      fontFamilyFallback: kPlayerFontFallback,
+      fontFamily: lyricFontFamily,
+      fontFamilyFallback: lyricFallback,
       fontSize: lyricTranslationFontSize(font.size),
       fontWeight: FontWeight(secondaryWeight.round()),
       fontVariations: [FontVariation.weight(secondaryWeight)],
