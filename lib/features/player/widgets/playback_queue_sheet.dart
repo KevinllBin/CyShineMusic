@@ -10,18 +10,30 @@ import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/tagger.dart';
-import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/app_sheet.dart';
+import '../../../core/ui/cover_image_source.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../player_controller.dart';
 import 'player_palette.dart';
 
 const _queueEntryHeight = 66.0;
-const _queueEntrySpacing = 6.0;
-const _queueEntryRadius = 18.0;
-const _queueItemExtent = _queueEntryHeight + _queueEntrySpacing;
-const _queueListTopPadding = 12.0;
+const _queueDividerHeight = 1.0;
+const _queueListTopPadding = 4.0;
+const _queueCoverSize = 48.0;
+const _queueHorizontalPadding = 16.0;
+const _queueCoverGap = 12.0;
+const _queueDividerIndent =
+    _queueHorizontalPadding + _queueCoverSize + _queueCoverGap;
+
+double _queueEntryHeightFor(BuildContext context) {
+  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+  return math.max(
+    _queueEntryHeight,
+    (14.5 * 1.25 + 12.0 * 1.2) * textScale + 4.0 + 18.0,
+  );
+}
 
 class PlaybackQueueButton extends StatelessWidget {
   const PlaybackQueueButton({
@@ -132,32 +144,58 @@ class _PlaybackQueueSheet extends ConsumerWidget {
     final countLabel = currentPosition == null
         ? '$count 首'
         : '$currentPosition / $count 首';
+    final scheme = prism.Theme.of(context).colorScheme;
+    final topDivider = Divider(
+      height: 1,
+      thickness: 0.6,
+      color: scheme.outlineVariant.withValues(alpha: 0.28),
+    );
     return AppSheetLayout(
       title: '播放列表',
       subtitle: '$countLabel · ${vm.mode.label}${count > 0 ? ' · 左滑可移除' : ''}',
       body: vm.queue.isNotEmpty
-          ? _PlaybackQueueList(
-              queue: vm.queue,
-              queueIndex: vm.queueIndex,
-              track: track,
-              playing: vm.playing,
-              loading: vm.loading,
-              onSelect: controller.playQueueItem,
-              onRemove: controller.removeQueueEntry,
+          ? Column(
+              children: [
+                topDivider,
+                Expanded(
+                  child: _PlaybackQueueList(
+                    queue: vm.queue,
+                    queueIndex: vm.queueIndex,
+                    track: track,
+                    playing: vm.playing,
+                    loading: vm.loading,
+                    onSelect: controller.playQueueItem,
+                    onRemove: controller.removeQueueEntry,
+                  ),
+                ),
+              ],
             )
           : track == null
           ? const _PlaybackQueueEmpty()
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          : Column(
               children: [
-                _PlaybackQueueSwipeRow(
-                  key: ValueKey(track.id),
-                  onRemove: vm.loading
-                      ? null
-                      : () => controller.removeStandaloneTrack(track.id),
-                  child: _PlaybackQueueCurrentTrackTile(
-                    track: track,
-                    playing: vm.playing,
+                topDivider,
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(
+                      top: _queueListTopPadding,
+                      bottom: 20,
+                    ),
+                    children: [
+                      _PlaybackQueueSwipeRow(
+                        key: ValueKey(track.id),
+                        onRemove: vm.loading
+                            ? null
+                            : () => controller.removeStandaloneTrack(track.id),
+                        child: SizedBox(
+                          height: _queueEntryHeightFor(context),
+                          child: _PlaybackQueueCurrentTrackTile(
+                            track: track,
+                            playing: vm.playing,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -199,20 +237,22 @@ class _PlaybackQueueListState extends State<_PlaybackQueueList> {
     super.dispose();
   }
 
-  double _initialScrollOffset(double viewportHeight) {
+  double _initialScrollOffset(double viewportHeight, double entryHeight) {
     final currentIndex =
         widget.queueIndex >= 0 && widget.queueIndex < widget.queue.length
         ? widget.queueIndex
         : 0;
+    final itemExtent = entryHeight + _queueDividerHeight;
     final currentItemCenter =
-        _queueListTopPadding +
-        currentIndex * _queueItemExtent +
-        _queueEntryHeight / 2;
+        _queueListTopPadding + currentIndex * itemExtent + entryHeight / 2;
     return math.max(0, currentItemCenter - viewportHeight / 2);
   }
 
   @override
   Widget build(BuildContext context) {
+    final entryHeight = _queueEntryHeightFor(context);
+    final itemExtent = entryHeight + _queueDividerHeight;
+    final scheme = prism.Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (_scrollController == null) {
@@ -227,6 +267,7 @@ class _PlaybackQueueListState extends State<_PlaybackQueueList> {
             controller.jumpTo(
               _initialScrollOffset(
                 constraints.maxHeight,
+                entryHeight,
               ).clamp(0.0, controller.position.maxScrollExtent),
             );
           });
@@ -235,14 +276,12 @@ class _PlaybackQueueListState extends State<_PlaybackQueueList> {
           child: ListView.builder(
             key: const ValueKey('playback-queue-list'),
             controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(
-              14,
-              _queueListTopPadding,
-              14,
-              18,
+            padding: const EdgeInsets.only(
+              top: _queueListTopPadding,
+              bottom: 18,
             ),
             itemCount: widget.queue.length,
-            itemExtent: _queueItemExtent,
+            itemExtent: itemExtent,
             findChildIndexCallback: (key) {
               final entry = (key as ValueKey<DownloadHistoryEntry>).value;
               final index = widget.queue.indexOf(entry);
@@ -251,22 +290,36 @@ class _PlaybackQueueListState extends State<_PlaybackQueueList> {
             itemBuilder: (context, index) {
               final entry = widget.queue[index];
               final active = index == widget.queueIndex;
-              return Padding(
+              final isLast = index == widget.queue.length - 1;
+              return Column(
                 key: ValueKey(entry),
-                padding: const EdgeInsets.only(bottom: _queueEntrySpacing),
-                child: _PlaybackQueueSwipeRow(
-                  onRemove: active && widget.loading
-                      ? null
-                      : () => widget.onRemove(entry),
-                  child: _PlaybackQueueEntryTile(
-                    key: ValueKey('playback-queue-entry-$index'),
-                    entry: entry,
-                    active: active,
-                    playing: active && widget.playing,
-                    currentTrack: active ? widget.track : null,
-                    onTap: () => widget.onSelect(index),
+                children: [
+                  Expanded(
+                    child: _PlaybackQueueSwipeRow(
+                      onRemove: active && widget.loading
+                          ? null
+                          : () => widget.onRemove(entry),
+                      child: _PlaybackQueueEntryTile(
+                        key: ValueKey('playback-queue-entry-$index'),
+                        entry: entry,
+                        active: active,
+                        playing: active && widget.playing,
+                        currentTrack: active ? widget.track : null,
+                        onTap: () => widget.onSelect(index),
+                      ),
+                    ),
                   ),
-                ),
+                  if (isLast)
+                    const SizedBox(height: _queueDividerHeight)
+                  else
+                    Divider(
+                      height: _queueDividerHeight,
+                      thickness: 0.7,
+                      indent: _queueDividerIndent,
+                      endIndent: _queueHorizontalPadding,
+                      color: scheme.outlineVariant.withValues(alpha: 0.3),
+                    ),
+                ],
               );
             },
           ),
@@ -291,27 +344,22 @@ class _PlaybackQueueSwipeRow extends StatelessWidget {
       customSemanticsActions: {
         const CustomSemanticsAction(label: '从播放列表移除'): onRemove,
       },
-      child: ClipRSuperellipse(
-        borderRadius: const BorderRadius.all(
-          Radius.circular(_queueEntryRadius),
+      child: Slidable(
+        groupTag: 'playback-queue',
+        endActionPane: ActionPane(
+          motion: const BehindMotion(),
+          extentRatio: 0.26,
+          children: [
+            SlidableAction(
+              onPressed: (_) => onRemove(),
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+              icon: Icons.remove_circle_outline_rounded,
+              label: '移除',
+            ),
+          ],
         ),
-        child: Slidable(
-          groupTag: 'playback-queue',
-          endActionPane: ActionPane(
-            motion: const BehindMotion(),
-            extentRatio: 0.26,
-            children: [
-              SlidableAction(
-                onPressed: (_) => onRemove(),
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-                icon: Icons.remove_circle_outline_rounded,
-                label: '移除',
-              ),
-            ],
-          ),
-          child: child,
-        ),
+        child: child,
       ),
     );
   }
@@ -344,74 +392,25 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
       artist.trim().isEmpty ? '未知歌手' : artist.trim(),
       if (album.trim().isNotEmpty) album.trim(),
     ].join(' · ');
+    final rawQuality = entry.qualityCode.trim();
+    final qualityLabel = switch (rawQuality.toLowerCase()) {
+      'atmos_plus' => 'Atmos+',
+      'atmos' => 'Atmos',
+      _ => rawQuality.toUpperCase(),
+    };
 
-    return prism.Card(
-      radius: _queueEntryRadius,
-      isSelected: active,
-      onPressed: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
-        child: Row(
-          children: [
-            _QueueArtwork(
-              path: entry.savedPath,
-              url: entry.picUrl,
-              bytes: active ? currentTrack?.coverBytes : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: active
-                          ? prism.Theme.of(context).colorScheme.onSurface
-                          : prism.Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.86),
-                      fontSize: 14.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      height: 1.15,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: prism.Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (active)
-              _PlaybackStateIcon(playing: playing)
-            else
-              Text(
-                entry.qualityCode.toUpperCase(),
-                style: TextStyle(
-                  color: prism.Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-          ],
-        ),
+    return _PlaybackQueueRow(
+      title: title,
+      subtitle: subtitle,
+      active: active,
+      playing: playing,
+      artwork: _QueueArtwork(
+        path: entry.savedPath,
+        url: entry.picUrl,
+        bytes: active ? currentTrack?.coverBytes : null,
       ),
+      qualityLabel: qualityLabel,
+      onTap: onTap,
     );
   }
 }
@@ -428,60 +427,162 @@ class _PlaybackQueueCurrentTrackTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subtitle = [
-      track.artist,
+      track.artist.trim().isEmpty ? '未知歌手' : track.artist.trim(),
       if (track.album.trim().isNotEmpty) track.album.trim(),
     ].join(' · ');
-    return prism.Card(
-      radius: _queueEntryRadius,
-      inert: true,
-      padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
-      child: Row(
-        children: [
-          _QueueArtwork(
-            path: track.localPath,
-            url: track.coverUrl,
-            bytes: track.coverBytes,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: prism.Theme.of(context).colorScheme.onSurface,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
+    return _PlaybackQueueRow(
+      title: track.title,
+      subtitle: subtitle,
+      active: true,
+      playing: playing,
+      artwork: _QueueArtwork(
+        path: track.localPath,
+        url: track.coverUrl,
+        bytes: track.coverBytes,
+      ),
+    );
+  }
+}
+
+class _PlaybackQueueRow extends StatelessWidget {
+  const _PlaybackQueueRow({
+    required this.title,
+    required this.subtitle,
+    required this.active,
+    required this.playing,
+    required this.artwork,
+    this.qualityLabel,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool active;
+  final bool playing;
+  final Widget artwork;
+  final String? qualityLabel;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = prism.Theme.of(context).colorScheme;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final backgroundColor = active
+        ? scheme.primaryContainer.withValues(alpha: 0.22)
+        : Colors.transparent;
+    final titleColor = active ? scheme.primary : scheme.onSurface;
+    final subtitleColor = active
+        ? scheme.primary.withValues(alpha: 0.82)
+        : scheme.onSurfaceVariant;
+    final showQuality =
+        !active && qualityLabel != null && qualityLabel!.isNotEmpty;
+
+    return AnimatedContainer(
+      duration: reduceMotion ? Duration.zero : AppMotion.short,
+      curve: AppMotion.emphasized,
+      color: backgroundColor,
+      child: Material(
+        color: Colors.transparent,
+        child: Semantics(
+          button: onTap != null,
+          selected: active,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _queueHorizontalPadding,
+                vertical: 9,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  artwork,
+                  const SizedBox(width: _queueCoverGap),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          strutStyle: const StrutStyle(
+                            fontSize: 14.5,
+                            height: 1.25,
+                            forceStrutHeight: true,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
+                          textHeightBehavior: const TextHeightBehavior(
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
+                          style: TextStyle(
+                            color: titleColor,
+                            fontSize: 14.5,
+                            fontWeight: active
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            height: 1.25,
+                            leadingDistribution: TextLeadingDistribution.even,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          strutStyle: const StrutStyle(
+                            fontSize: 12,
+                            height: 1.2,
+                            forceStrutHeight: true,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
+                          textHeightBehavior: const TextHeightBehavior(
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
+                          style: TextStyle(
+                            color: subtitleColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                            height: 1.2,
+                            leadingDistribution: TextLeadingDistribution.even,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: prism.Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+                  if (active) ...[
+                    const SizedBox(width: 12),
+                    _PlaybackStateIcon(playing: playing, color: scheme.primary),
+                  ] else if (showQuality) ...[
+                    const SizedBox(width: 12),
+                    Text(
+                      qualityLabel!,
+                      style: TextStyle(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          _PlaybackStateIcon(playing: playing),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _PlaybackStateIcon extends StatefulWidget {
-  const _PlaybackStateIcon({required this.playing});
+  const _PlaybackStateIcon({required this.playing, this.color});
 
   final bool playing;
+  final Color? color;
 
   @override
   State<_PlaybackStateIcon> createState() => _PlaybackStateIconState();
@@ -530,6 +631,7 @@ class _PlaybackStateIconState extends State<_PlaybackStateIcon>
 
   @override
   Widget build(BuildContext context) {
+    final color = widget.color ?? prism.Theme.of(context).colorScheme.primary;
     return SizedBox.square(
       dimension: 24,
       child: AnimatedSwitcher(
@@ -539,11 +641,12 @@ class _PlaybackStateIconState extends State<_PlaybackStateIcon>
                 key: const ValueKey('playing-bars'),
                 animation: _controller,
                 animate: !_animationsDisabled,
+                color: color,
               )
             : Icon(
                 Icons.play_arrow_rounded,
                 key: ValueKey('play-arrow'),
-                color: prism.Theme.of(context).colorScheme.onSurface,
+                color: color,
                 size: 24,
               ),
       ),
@@ -556,9 +659,11 @@ class _AnimatedPlayingBars extends AnimatedWidget {
     super.key,
     required Animation<double> animation,
     required this.animate,
+    required this.color,
   }) : super(listenable: animation);
 
   final bool animate;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -585,7 +690,7 @@ class _AnimatedPlayingBars extends AnimatedWidget {
                 width: 2.6,
                 height: barHeights[index],
                 decoration: BoxDecoration(
-                  color: prism.Theme.of(context).colorScheme.onSurface,
+                  color: color,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -728,23 +833,21 @@ class _QueueArtworkState extends State<_QueueArtwork> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = prism.Theme.of(context).colorScheme;
+    final coverRadius = CoverRadius.track(mobile: 10);
     final placeholder = Container(
       key: const ValueKey('queue-artwork-placeholder'),
-      width: 50,
-      height: 50,
+      width: _queueCoverSize,
+      height: _queueCoverSize,
       decoration: BoxDecoration(
-        color: prism.Theme.of(
-          context,
-        ).colorScheme.onSurface.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(13),
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(coverRadius),
       ),
       alignment: Alignment.center,
       child: Icon(
         Icons.music_note_rounded,
-        color: prism.Theme.of(
-          context,
-        ).colorScheme.onSurface.withValues(alpha: 0.42),
-        size: 22,
+        color: scheme.onSurfaceVariant,
+        size: 20,
       ),
     );
     final resolvedBytes = _hasBytes(widget.bytes)
@@ -756,14 +859,14 @@ class _QueueArtworkState extends State<_QueueArtwork> {
         key: ValueKey(
           'queue-artwork-memory:${_normalizedPath(widget.path) ?? identityHashCode(resolvedBytes)}',
         ),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(coverRadius),
         child: Image.memory(
           resolvedBytes!,
-          width: 50,
-          height: 50,
+          width: _queueCoverSize,
+          height: _queueCoverSize,
           fit: BoxFit.cover,
-          cacheWidth: 150,
-          cacheHeight: 150,
+          cacheWidth: 144,
+          cacheHeight: 144,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => placeholder,
         ),
@@ -774,15 +877,15 @@ class _QueueArtworkState extends State<_QueueArtwork> {
           ? placeholder
           : ClipRRect(
               key: ValueKey('queue-artwork-network:$normalized'),
-              borderRadius: BorderRadius.circular(13),
+              borderRadius: BorderRadius.circular(coverRadius),
               child: CachedNetworkImage(
                 imageUrl: normalized,
                 httpHeaders: CoverImageSource.headersFor(normalized),
-                width: 50,
-                height: 50,
+                width: _queueCoverSize,
+                height: _queueCoverSize,
                 fit: BoxFit.cover,
-                memCacheWidth: 150,
-                memCacheHeight: 150,
+                memCacheWidth: 144,
+                memCacheHeight: 144,
                 placeholder: (_, _) => placeholder,
                 errorWidget: (_, _, _) => placeholder,
               ),

@@ -16,8 +16,8 @@ import '../sdk/catalog_sdk.dart';
 import '../sdk/catalog/qs_catalog.dart';
 import '../sdk/catalog/apple_music_catalog.dart';
 import '../sdk/catalog/ceru_apple_music_client.dart';
-import '../sdk/catalog/ikun_apple_music_client.dart';
 import '../sdk/internal/builders.dart';
+import '../sdk/leaderboard_catalog.dart';
 import '../sdk/leaderboard_sdk.dart';
 import '../sdk/music_sdk.dart' as sdk;
 import '../sdk/playlist_catalog_sdk.dart';
@@ -31,10 +31,8 @@ class MusicApi {
     Iterable<MusicSource> enabledSearchSources = kDefaultEnabledSearchSources,
     Iterable<MusicSource> searchSourceOrder = kDefaultDiscoverySourceOrder,
     AppleMusicCatalog? appleMusic,
-    IkunAppleMusicClient? ikunAppleMusic,
     CeruAppleMusicClient? ceruAppleMusic,
-    Future<AppleMusicService>? appleMusicService,
-    Future<String?> Function(AppleMusicService)? readAppleMusicCard,
+    Future<String?> Function()? readAppleMusicCard,
   }) : _enabledSearchSources = Set<MusicSource>.unmodifiable(
          enabledSearchSources.where(
            (source) => source != MusicSource.am || appleMusic != null,
@@ -42,36 +40,17 @@ class MusicApi {
        ),
        _searchSourceOrder = List<MusicSource>.unmodifiable(searchSourceOrder),
        _appleMusic = appleMusic,
-       _ikunAppleMusic = ikunAppleMusic,
        _ceruAppleMusic = ceruAppleMusic,
-       _appleMusicService = appleMusicService,
        _readAppleMusicCard = readAppleMusicCard;
 
   final Set<MusicSource> _enabledSearchSources;
   final List<MusicSource> _searchSourceOrder;
   final AppleMusicCatalog? _appleMusic;
-  final IkunAppleMusicClient? _ikunAppleMusic;
   final CeruAppleMusicClient? _ceruAppleMusic;
-  final Future<AppleMusicService>? _appleMusicService;
-  final Future<String?> Function(AppleMusicService)? _readAppleMusicCard;
-
-  Future<AppleMusicService> get _activeAppleMusicService =>
-      _appleMusicService ?? Future.value(AppleMusicService.directory);
-
-  IkunAppleMusicClient get _ikunCatalog =>
-      _ikunAppleMusic ??
-      (throw const AppleMusicException('ikun Apple Music 服务不可用'));
+  final Future<String?> Function()? _readAppleMusicCard;
 
   AppleMusicCatalog get _appleCatalog =>
       _appleMusic ?? (throw const AppleMusicException('Apple Music 目录不可用'));
-
-  Future<String> _appleCard(AppleMusicService service) async {
-    final card = await _readAppleMusicCard?.call(service);
-    if (card == null || card.isEmpty) {
-      throw AppleMusicException(appleMusicCardRequiredMessage(service));
-    }
-    return card;
-  }
 
   // Local: hits each music platform directly. There is no CancelToken here —
   // the aggregator and 5 platform SDKs don't thread it through to SdkHttp, so
@@ -88,14 +67,13 @@ class MusicApi {
         _enabledSearchSources.contains(MusicSource.am);
     if (source == MusicSource.am ||
         (includeAppleMusic && _enabledSearchSources.length == 1)) {
-      final service = await _activeAppleMusicService;
-      final result = await _searchAppleSongs(service, keyword, page, limit);
+      final result = await _appleCatalog.searchSongs(keyword, page, limit);
       return SearchResponse(
         list: sortByKeyword(result.songs, keyword),
         page: page,
         limit: limit,
         allPage: result.hasMore ? page + 1 : page,
-        total: result.total ?? result.songs.length,
+        total: result.songs.length,
         source: source,
       );
     }
@@ -134,6 +112,13 @@ class MusicApi {
           : const [],
     );
   }
+
+  Future<List<String>> searchHotWords(MusicSource source) =>
+      sdk.MusicSdkAggregator.hotWords(
+        source: source,
+        enabledSources: _enabledSearchSources,
+        sourceOrder: _searchSourceOrder,
+      );
 
   // Local: parallel tip from each platform with round-robin merge.
   Future<List<String>> searchTip({
@@ -181,9 +166,6 @@ class MusicApi {
         : _enabledSearchSources.contains(source)
         ? [source]
         : <MusicSource>[];
-    final appleService = sources.contains(MusicSource.am)
-        ? await _activeAppleMusicService
-        : AppleMusicService.directory;
     final notices = <String>[];
     if (category == SearchCategory.all &&
         !sources.any((s) => CatalogSdk.supports(s, SearchCategory.artists))) {
@@ -213,14 +195,9 @@ class MusicApi {
           }
           return;
         }
-        final targets = sources.where((s) {
-          if (s == MusicSource.am &&
-              appleService == AppleMusicService.ikun &&
-              type == SearchCategory.playlists) {
-            return false;
-          }
-          return CatalogSdk.supports(s, type);
-        }).toList();
+        final targets = sources
+            .where((s) => CatalogSdk.supports(s, type))
+            .toList();
         if (targets.isEmpty) {
           if (category == SearchCategory.all) return;
           notices.add(
@@ -232,13 +209,7 @@ class MusicApi {
           targets.map((s) async {
             try {
               return await (s == MusicSource.am
-                      ? _searchAppleCatalog(
-                          appleService,
-                          keyword,
-                          type,
-                          page,
-                          pageSize,
-                        )
+                      ? _appleCatalog.search(keyword, type, page, pageSize)
                       : CatalogSdk.search(keyword, s, type, page, pageSize))
                   .timeout(const Duration(seconds: 25));
             } catch (_) {
@@ -308,8 +279,9 @@ class MusicApi {
     MusicSource source = MusicSource.all,
     int? maxTracks,
   }) async {
-    // Saved artist/album collections retain a typed origin, so refresh never
-    // treats an album ID as a playlist ID from the same platform.
+    // Saved artist/album/leaderboard collections retain a typed origin, so
+    // refresh routes to the right endpoint instead of treating a board or
+    // album ID as a regular playlist ID on the same platform.
     if (input.startsWith('artist:') || input.startsWith('album:')) {
       final result = await _catalogDetail(
         source,
@@ -328,10 +300,48 @@ class MusicApi {
         trackCount: result.trackCount,
       );
     }
+    if (input.startsWith('leaderboard:')) {
+      final boardId = input.substring('leaderboard:'.length);
+      final result = await getLeaderboard(
+        source: source,
+        boardId: boardId,
+        maxTracks: maxTracks,
+      );
+      return PlaylistInfo(
+        id: input,
+        name: result.name,
+        source: result.source,
+        tracks: result.tracks,
+        coverUrl: result.coverUrl,
+        creator: result.creator,
+        description: result.description,
+        playCount: result.playCount,
+        trackCount: result.trackCount,
+      );
+    }
+    if (source != MusicSource.all &&
+        source != MusicSource.wy &&
+        leaderboardCatalogFor(
+          source,
+        ).any((board) => board.boardId == input || board.id == input)) {
+      final result = await getLeaderboard(
+        source: source,
+        boardId: input,
+        maxTracks: maxTracks,
+      );
+      return PlaylistInfo(
+        id: input,
+        name: result.name,
+        source: result.source,
+        tracks: result.tracks,
+        coverUrl: result.coverUrl,
+        creator: result.creator,
+        description: result.description,
+        playCount: result.playCount,
+        trackCount: result.trackCount,
+      );
+    }
     if (source == MusicSource.am) {
-      if (await _activeAppleMusicService == AppleMusicService.ikun) {
-        throw const AppleMusicException('ikun 暂未提供 Apple Music 歌单详情');
-      }
       return _appleCatalog.detail(
         input,
         kind: OnlineCollectionKind.playlist,
@@ -390,57 +400,14 @@ class MusicApi {
   }
 
   Future<LyricInfo> _appleLyric(MusicInfo music) async {
-    final service = await _activeAppleMusicService;
-    if (service == AppleMusicService.directory) {
+    final card = await _readAppleMusicCard?.call();
+    if (card == null || card.isEmpty) {
       return const LyricInfo(lyric: '');
     }
-    final card = await _appleCard(service);
-    return switch (service) {
-      AppleMusicService.ikun => _ikunCatalog.getLyric(card, music),
-      AppleMusicService.ceru =>
-        (_ceruAppleMusic ??
-                (throw const AppleMusicException('聆澜 Apple Music 服务不可用')))
-            .getLyric(card, music),
-      AppleMusicService.directory => const LyricInfo(lyric: ''),
-    };
-  }
-
-  Future<({List<MusicInfo> songs, bool hasMore, int? total})> _searchAppleSongs(
-    AppleMusicService service,
-    String keyword,
-    int page,
-    int limit,
-  ) async {
-    if (service == AppleMusicService.ikun) {
-      return _ikunCatalog.searchSongs(
-        await _appleCard(service),
-        keyword,
-        page,
-        limit,
-      );
-    }
-    // The Ceru plugin reads Apple Music's public catalogue for metadata.
-    final result = await _appleCatalog.searchSongs(keyword, page, limit);
-    return (songs: result.songs, hasMore: result.hasMore, total: null);
-  }
-
-  Future<CatalogResult> _searchAppleCatalog(
-    AppleMusicService service,
-    String keyword,
-    SearchCategory category,
-    int page,
-    int limit,
-  ) async {
-    if (service == AppleMusicService.ikun) {
-      return _ikunCatalog.search(
-        await _appleCard(service),
-        keyword,
-        category,
-        page,
-        limit,
-      );
-    }
-    return _appleCatalog.search(keyword, category, page, limit);
+    final client =
+        _ceruAppleMusic ??
+        (throw const AppleMusicException('聆澜 Apple Music 服务不可用'));
+    return client.getLyric(card, music);
   }
 
   Future<PlaylistInfo> _catalogDetail(
@@ -450,15 +417,6 @@ class MusicApi {
     int? maxTracks,
   }) async {
     if (source == MusicSource.am) {
-      final service = await _activeAppleMusicService;
-      if (service == AppleMusicService.ikun) {
-        return _ikunCatalog.detail(
-          await _appleCard(service),
-          id,
-          artist: artist,
-          maxTracks: maxTracks,
-        );
-      }
       return _appleCatalog.detail(
         id,
         kind: artist ? OnlineCollectionKind.artist : OnlineCollectionKind.album,
@@ -490,11 +448,8 @@ final musicApiProvider = Provider<MusicApi>((ref) {
     enabledSearchSources: enabledSearchSources,
     searchSourceOrder: searchSourceOrder,
     appleMusic: ref.watch(appleMusicCatalogProvider),
-    ikunAppleMusic: ref.watch(ikunAppleMusicClientProvider),
     ceruAppleMusic: ref.watch(ceruAppleMusicClientProvider),
-    appleMusicService: ref.watch(appleMusicServiceProvider.future),
-    readAppleMusicCard: (service) =>
-        ref.read(appleMusicCardFor(service).future),
+    readAppleMusicCard: () => ref.read(ceruAppleMusicCardProvider.future),
   );
 });
 

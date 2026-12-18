@@ -9,20 +9,17 @@ import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import 'settings_action.dart';
 import 'settings_sheet.dart';
 
-const _services = [AppleMusicService.ikun, AppleMusicService.ceru];
-
 class AppleMusicSettingsAction extends ConsumerWidget {
   const AppleMusicSettingsAction({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(appleMusicServiceProvider);
+    final card = ref.watch(ceruAppleMusicCardProvider);
     return SettingsAction(
       icon: Icons.library_music_outlined,
       title: 'Apple Music',
-      value: service.when(
-        data: (value) =>
-            value == AppleMusicService.directory ? '未导入卡密' : value.label,
+      value: card.when(
+        data: (value) => value == null ? '未导入聆澜卡密' : '聆澜',
         loading: () => '正在读取',
         error: (_, _) => '读取失败',
       ),
@@ -45,42 +42,26 @@ class _AppleMusicSettingsDialog extends ConsumerStatefulWidget {
 
 class _AppleMusicSettingsDialogState
     extends ConsumerState<_AppleMusicSettingsDialog> {
-  final _inputs = {
-    for (final service in _services) service: TextEditingController(),
-  };
-  AppleMusicService? _selection;
+  final _input = TextEditingController();
   String? _error;
   bool _saving = false;
 
   @override
   void dispose() {
-    for (final input in _inputs.values) {
-      input.dispose();
-    }
+    _input.dispose();
     super.dispose();
   }
 
-  Future<void> _save(AppleMusicService? service) async {
-    if (_saving) return;
+  Future<void> _save() async {
+    final card = _input.text.trim();
+    if (_saving || card.isEmpty) return;
     FocusScope.of(context).unfocus();
-    if (service == null) {
-      setState(() => _error = '请选择使用的服务');
-      return;
-    }
     setState(() {
-      _selection = service;
       _saving = true;
       _error = null;
     });
     try {
-      await ref
-          .read(appleMusicServiceProvider.notifier)
-          .save(
-            service,
-            cards: _inputs.map(
-              (service, input) => MapEntry(service, input.text),
-            ),
-          );
+      await ref.read(ceruAppleMusicCardProvider.notifier).save(card);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -90,33 +71,15 @@ class _AppleMusicSettingsDialogState
       return;
     }
     if (!mounted) return;
-    showAppToast(context, '已使用 ${service.label}', type: AppToastType.success);
+    showAppToast(context, '已保存聆澜卡密', type: AppToastType.success);
     Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final current = ref.watch(
-      appleMusicServiceProvider.select((state) => state.valueOrNull),
+    final hasCard = ref.watch(
+      ceruAppleMusicCardProvider.select((card) => card.valueOrNull != null),
     );
-    final hasCard = {
-      for (final service in _services)
-        service: ref.watch(
-          appleMusicCardFor(service).select((card) => card.valueOrNull != null),
-        ),
-    };
-    final available = [
-      for (final service in _services)
-        if (hasCard[service]! || _inputs[service]!.text.trim().isNotEmpty)
-          service,
-    ];
-    final selected =
-        _selection ??
-        (_services.contains(current)
-            ? current
-            : available.length == 1
-            ? available.single
-            : null);
 
     return PopScope(
       canPop: !_saving,
@@ -126,41 +89,35 @@ class _AppleMusicSettingsDialogState
         actions: [
           AppConfirmationButtons(
             onCancel: _saving ? null : () => Navigator.of(context).pop(),
-            onConfirm: _saving || available.isEmpty
-                ? null
-                : () => _save(selected),
+            onConfirm: _saving || _input.text.trim().isEmpty ? null : _save,
             confirmChild: Text(_saving ? '正在保存…' : '保存'),
           ),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
+          spacing: 6,
           children: [
-            for (final service in _services)
-              _cardField(service, hasCard: hasCard[service]!),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
-              children: [
-                const Text('使用的服务'),
-                ExcludeFocus(
-                  excluding: _saving,
-                  child: AbsorbPointer(
-                    absorbing: _saving,
-                    child: prism.SegmentedControl<AppleMusicService>(
-                      segments: [
-                        for (final service in _services)
-                          (service, service.label),
-                      ],
-                      value: selected ?? AppleMusicService.directory,
-                      onChanged: (service) => setState(() {
-                        _selection = service;
-                        _error = null;
-                      }),
-                    ),
-                  ),
+            const Text('聆澜卡密'),
+            Semantics(
+              label: '聆澜卡密',
+              child: prism.TextField(
+                controller: _input,
+                enabled: !_saving,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                autofillHints: null,
+                keyboardType: TextInputType.visiblePassword,
+                textInputAction: TextInputAction.done,
+                maxLength: 4096,
+                decoration: prism.InputDecoration(
+                  hintText: hasCard ? '已导入，可输入新卡密替换' : '输入聆澜卡密',
+                  counterText: '',
                 ),
-              ],
+                onChanged: (_) => setState(() => _error = null),
+                onSubmitted: (_) => _save(),
+              ),
             ),
             if (_error case final error?)
               Text(
@@ -170,39 +127,6 @@ class _AppleMusicSettingsDialogState
           ],
         ),
       ),
-    );
-  }
-
-  Widget _cardField(AppleMusicService service, {required bool hasCard}) {
-    final label = '${service.label} 卡密';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
-        Text(label),
-        Semantics(
-          label: label,
-          child: prism.TextField(
-            controller: _inputs[service],
-            enabled: !_saving,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            enableIMEPersonalizedLearning: false,
-            autofillHints: null,
-            keyboardType: TextInputType.visiblePassword,
-            textInputAction: service == AppleMusicService.ikun
-                ? TextInputAction.next
-                : TextInputAction.done,
-            maxLength: 4096,
-            decoration: prism.InputDecoration(
-              hintText: hasCard ? '已导入，留空保留' : '输入卡密',
-              counterText: '',
-            ),
-            onChanged: (_) => setState(() => _error = null),
-          ),
-        ),
-      ],
     );
   }
 }

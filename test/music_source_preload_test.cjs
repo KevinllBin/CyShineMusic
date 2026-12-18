@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const preload = fs.readFileSync('android/app/src/main/assets/music_source_preload.js', 'utf8');
+const preload = fs.readFileSync('assets/music_source_preload.js', 'utf8');
 
 function runtime() {
   const events = [];

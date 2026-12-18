@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../theme/app_theme.dart';
 import '../search_history_store.dart';
 
 class SearchHistorySuggestions extends ConsumerWidget {
-  const SearchHistorySuggestions({super.key, required this.onSelected});
+  const SearchHistorySuggestions({
+    super.key,
+    required this.onSelected,
+    this.chipStyle = false,
+  });
 
   final ValueChanged<String> onSelected;
+
+  /// Renders recent searches as a compact horizontal wrap of pill chips
+  /// (used on the standalone Search empty state).
+  final bool chipStyle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -15,17 +24,75 @@ class SearchHistorySuggestions extends ConsumerWidget {
     final scheme = theme.colorScheme;
     if (history.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(chipStyle ? 4 : 18),
         child: Text(
           '暂无搜索记录',
-          style: theme.textTheme.bodyMedium?.copyWith(
+          style: (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+            fontSize: chipStyle ? 13 : null,
             color: scheme.onSurfaceVariant,
+            fontFamilyFallback: AppTheme.fontFallback,
           ),
         ),
       );
     }
 
     final store = ref.read(searchHistoryProvider.notifier);
+    if (chipStyle) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '最近搜索',
+                  style: (theme.textTheme.bodySmall ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurfaceVariant,
+                        fontFamilyFallback: AppTheme.fontFallback,
+                      ),
+                ),
+              ),
+              TextButton(
+                onPressed: store.clear,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: scheme.onSurfaceVariant,
+                  textStyle: (theme.textTheme.bodySmall ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        fontFamilyFallback: AppTheme.fontFallback,
+                      ),
+                ),
+                child: const Text('清空'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              for (final keyword in history)
+                _HistoryPillChip(
+                  key: ValueKey(keyword),
+                  keyword: keyword,
+                  onTap: () => onSelected(keyword),
+                  onDelete: () => store.remove(keyword),
+                ),
+            ],
+          ),
+        ],
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -60,6 +127,79 @@ class SearchHistorySuggestions extends ConsumerWidget {
             onTap: () => onSelected(keyword),
           ),
       ],
+    );
+  }
+}
+
+class _HistoryPillChip extends StatefulWidget {
+  const _HistoryPillChip({
+    super.key,
+    required this.keyword,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final String keyword;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  State<_HistoryPillChip> createState() => _HistoryPillChipState();
+}
+
+class _HistoryPillChipState extends State<_HistoryPillChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fill = _hovered
+        ? scheme.onSurface.withValues(alpha: 0.06)
+        : scheme.onSurface.withValues(alpha: 0.03);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        color: fill,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
+                child: Text(
+                  widget.keyword,
+                  style: (theme.textTheme.bodyMedium ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w400,
+                        color: scheme.onSurface,
+                        fontFamilyFallback: AppTheme.fontFallback,
+                      ),
+                ),
+              ),
+            ),
+            InkWell(
+              onTap: widget.onDelete,
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 14,
+                  color: scheme.onSurfaceVariant.withValues(
+                    alpha: _hovered ? 0.9 : 0.62,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -27,7 +27,7 @@ class CryptoUtil {
       PKCS7Padding(),
       ECBBlockCipher(AESEngine()),
     )..init(true, PaddedBlockCipherParameters(KeyParameter(key), null));
-    return cipher.process(data);
+    return _encryptPadded(cipher, data);
   }
 
   static Uint8List aesDecryptEcbPkcs7(Uint8List data, Uint8List key) {
@@ -52,7 +52,19 @@ class CryptoUtil {
               null,
             ),
           );
-    return cipher.process(data);
+    return _encryptPadded(cipher, data);
+  }
+
+  static Uint8List _encryptPadded(
+    PaddedBlockCipherImpl cipher,
+    Uint8List data,
+  ) {
+    if (data.isNotEmpty) return cipher.process(data);
+    // For empty input PointyCastle's process() computes a negative block
+    // offset. PKCS#7 still requires one full block of padding.
+    final output = Uint8List(cipher.blockSize);
+    cipher.doFinal(data, 0, output, 0);
+    return output;
   }
 
   // Raw RSA encryption with no padding: c = m^e mod n.

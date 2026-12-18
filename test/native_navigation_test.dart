@@ -129,7 +129,7 @@ void main() {
     'native player is visible for tracks and loading, including pause',
     (tester) async {
       final harness = await _pumpApp(tester, initialState: const PlayerState());
-      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.byType(NavigationDestination), findsNWidgets(4));
       expect(find.byTooltip('播放页'), findsNothing);
       expect(_miniPlayer, findsNothing);
 
@@ -231,7 +231,7 @@ void main() {
       );
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        2,
+        3,
       );
       await _tapTab(tester, '歌曲');
       expect(harness.location, '/songs');

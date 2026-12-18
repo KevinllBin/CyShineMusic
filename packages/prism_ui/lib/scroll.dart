@@ -17,7 +17,7 @@ import 'inherited.dart';
 
 const _restThickness = 6.0;
 const _activeThickness = 10.0;
-const _crossAxisMargin = 2.0;
+const _crossAxisMargin = 1.0;
 const _minThumbLength = 48.0;
 const _bottomInsetGap = 8.0;
 

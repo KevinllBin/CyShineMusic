@@ -8,6 +8,7 @@ import '../../theme/app_motion.dart';
 import '../shell/player_transition.dart';
 import 'player_controller.dart';
 import 'widgets/album_cluster.dart';
+import 'widgets/desktop_player_view.dart';
 import 'widgets/immersive_background.dart';
 import 'widgets/immersive_album_art.dart';
 import 'widgets/lyrics_panel.dart';
@@ -22,6 +23,10 @@ class PlayerPage extends ConsumerStatefulWidget {
     required this.progress,
     required this.active,
     required this.onDismissRequested,
+    this.lyricsProgress,
+    this.desktop = false,
+    this.onToggleQueue,
+    this.showBottomCapsule = true,
   });
 
   final String returnLocation;
@@ -29,6 +34,11 @@ class PlayerPage extends ConsumerStatefulWidget {
   /// Shell-owned reveal progress: 0 is the capsule, 1 is the full player.
   /// Background and controls follow separate phases of this same progress.
   final Animation<double> progress;
+
+  /// Optional dedicated second-stage reveal progress for desktop lyrics so
+  /// they can glide upward after the canvas & vinyl settle and dissolve
+  /// immediately on close.
+  final Animation<double>? lyricsProgress;
 
   /// True only while `/player` is the active route. The page stays mounted
   /// below that (during a pull, or parked at progress 0), so anything with
@@ -39,6 +49,16 @@ class PlayerPage extends ConsumerStatefulWidget {
   /// Asks the shell to slide the page away and navigate to [target], or to
   /// the remembered return location when omitted.
   final void Function([String? target]) onDismissRequested;
+
+  /// Uses the minimalist desktop vinyl + lyrics + bottom-capsule player layout.
+  final bool desktop;
+
+  /// Optional desktop queue drawer toggle forwarded from [DesktopAppShell].
+  final VoidCallback? onToggleQueue;
+
+  /// Whether [DesktopPlayerView] renders its own bottom capsule. False when
+  /// [DesktopAppShell] hosts one unified capsule across both shell and player.
+  final bool showBottomCapsule;
 
   @override
   ConsumerState<PlayerPage> createState() => _PlayerPageState();
@@ -74,6 +94,64 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         );
       }
     });
+
+    if (widget.desktop) {
+      final baseTheme = Theme.of(context);
+      final darkScheme = ColorScheme.dark(
+        primary: baseTheme.colorScheme.primary,
+        secondary: baseTheme.colorScheme.secondary,
+        surface: const Color(0xFF101012),
+        surfaceContainerLow: const Color(0xFF121215),
+        onSurface: Colors.white,
+        onSurfaceVariant: const Color(0xB8FFFFFF),
+      );
+      return IgnorePointer(
+        ignoring: !widget.active,
+        child: Theme(
+          data: baseTheme.copyWith(
+            brightness: Brightness.dark,
+            colorScheme: darkScheme,
+            scaffoldBackgroundColor: Colors.transparent,
+          ),
+          child: Scaffold(
+            key: PlayerTransitionScope.maybeOf(context)?.pageKey,
+            backgroundColor: Colors.transparent,
+            resizeToAvoidBottomInset: false,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  key: const ValueKey('player-backdrop'),
+                  child: FadeTransition(
+                    opacity: widget.progress.drive(const PlayerPhase(0, 0.14)),
+                    child: RepaintBoundary(
+                      child: ImmersiveBackground(
+                        revealProgress: widget.progress,
+                      ),
+                    ),
+                  ),
+                ),
+                if (showEmpty)
+                  FadeTransition(
+                    opacity: widget.progress.drive(
+                      const PlayerPhase(0.25, 0.85),
+                    ),
+                    child: const _EmptyPlayer(),
+                  )
+                else
+                  DesktopPlayerView(
+                    onDismissRequested: widget.onDismissRequested,
+                    onToggleQueue: widget.onToggleQueue,
+                    showBottomCapsule: widget.showBottomCapsule,
+                    progress: widget.progress,
+                    lyricsProgress: widget.lyricsProgress,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     // Back handling and pop scoping live in AppShell: this subtree is a
     // sibling of the route content rather than the route itself, so a

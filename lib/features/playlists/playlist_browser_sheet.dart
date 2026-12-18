@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_sheet.dart';
+import '../../core/ui/cover_radius.dart';
 import '../../core/ui/widgets/app_navigation_button.dart';
 import 'playlist_models.dart';
 import 'playlist_store.dart';
@@ -243,7 +244,7 @@ class _PlaylistSheetTile extends StatelessWidget {
         leading: PlaylistCover(
           playlist: playlist,
           size: 44,
-          radius: 12,
+          radius: CoverRadius.track(mobile: 12),
           placeholder: Container(
             width: 44,
             height: 44,
@@ -275,7 +276,7 @@ class _PlaylistSheetTile extends StatelessWidget {
         leading: PlaylistCover(
           playlist: playlist,
           size: 44,
-          radius: 14,
+          radius: CoverRadius.track(mobile: 14),
           placeholder: Container(
             width: 44,
             height: 44,

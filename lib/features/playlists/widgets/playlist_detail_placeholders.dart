@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -50,11 +52,17 @@ class MissingPlaylist extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
     return Center(
       child: FilledButton.tonalIcon(
-        onPressed: () => context.go('/playlists'),
-        icon: const Icon(Icons.queue_music_rounded),
-        label: const Text('前往歌单管理'),
+        onPressed: () => context.go(isDesktop ? '/songs' : '/playlists'),
+        icon: Icon(
+          isDesktop ? Icons.library_music_rounded : Icons.queue_music_rounded,
+        ),
+        label: Text(isDesktop ? '前往歌曲' : '前往歌单管理'),
       ),
     );
   }

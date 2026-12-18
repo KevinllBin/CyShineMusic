@@ -1,3 +1,6 @@
+import 'liquid_glass.dart';
+import 'press_sparkle.dart';
+
 export 'activate_box.dart';
 export 'animated_entries.dart';
 export 'app.dart';
@@ -98,3 +101,7 @@ export 'package:prism_ui/slider.dart';
 export 'package:prism_ui/text_field.dart';
 export 'package:prism_ui/theme_data.dart';
 export 'package:prism_ui/text_selection_controls.dart';
+
+/// Compiles Prism UI's optional runtime shaders before the first interaction.
+Future<void> prewarmPrismUi() =>
+    Future.wait([prewarmLiquidGlass(), PressSparkles.prewarm()]);

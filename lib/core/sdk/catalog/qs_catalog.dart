@@ -9,7 +9,7 @@ import '../../models/search_category.dart';
 import '../internal/builders.dart';
 import '../qs_sdk.dart';
 
-// The upstream search endpoint serves fixed 20-item pages; it rejects `count`.
+// PC web catalog categories use a 20-item cursor offset.
 const int qsSearchPageSize = 20;
 final qishuiCatalog = QsCatalog(qishuiSdk);
 
@@ -17,82 +17,19 @@ class QsCatalog {
   QsCatalog(this._sdk);
   final QsSdk _sdk;
   final _searchCache = <String, ({DateTime expires, Future<Map> value})>{};
-  Future<Map<String, String>>? _device;
-  Future<void> _requestTail = Future.value();
-  DateTime? _lastRead;
 
-  Future<Map> _get(String path, {Map<String, String> query = const {}}) {
-    final result = _requestTail.then((_) async {
-      final device = await (_device ??= _registerDevice());
-      final elapsed = _lastRead == null
-          ? 600
-          : DateTime.now().difference(_lastRead!).inMilliseconds;
-      if (elapsed < 600) {
-        await Future<void>.delayed(Duration(milliseconds: 600 - elapsed));
-      }
-      try {
-        return await _sdk.request(path, query: {...device, ...query});
-      } on QsEmptyResponseException {
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        return await _sdk.request(path, query: {...device, ...query});
-      } finally {
-        _lastRead = DateTime.now();
-      }
-    });
-    _requestTail = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return result;
-  }
-
-  Future<Map<String, String>> _registerDevice() async {
+  Future<Map> _get(
+    String path, {
+    Map<String, String> query = const {},
+    bool webSearch = false,
+  }) async {
+    Future<Map> read() =>
+        _sdk.request(path, query: query, webSearch: webSearch);
     try {
-      final uuid = _uuid();
-      final data = await _sdk.request(
-        '/service/2/desktop/device_register/',
-        query: {
-          'device_platform': 'PC',
-          'os': 'Windows',
-          'app_version': '3.7.0',
-        },
-        body: {
-          'header': {
-            'device_id': '',
-            'install_id': '',
-            'os': 'Windows',
-            'device_platform': 'PC',
-            'sdk_version': '1.0',
-            'sdk_version_code': 1,
-            'aid': 386088,
-            'mc': '00:00:00:00:00:00',
-            'channel': 'official',
-            'package': 'com.soda.music',
-            'language': 'zh-CN',
-            'app_version': '3.7.0',
-            'os_version': 'Windows 10: 10.0',
-            'device_model': 'no detected',
-            'time_zone': 'Asia/Shanghai',
-            'tz_name': 'Asia/Shanghai',
-            'tz_offset': 0,
-            'resolution': 'no detected',
-            'app_region': 'cn',
-            'app_language': 'zh-CN',
-            'display_name': '汽水音乐',
-            'pc_uuid': uuid,
-            'pc_serial': '',
-          },
-          'gen_time': DateTime.now().millisecondsSinceEpoch,
-          'magic_tag': 'ss_app_log',
-        },
-      );
-      final did = _text(data['device_id_str']);
-      final iid = _text(data['install_id_str']);
-      if (did == null || iid == null) throw Exception('汽水音乐搜索初始化失败');
-      return {'device_id': did, 'iid': iid, 'fp': did};
-    } catch (_) {
-      _device = null;
-      rethrow;
+      return await read();
+    } on QsEmptyResponseException {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      return read();
     }
   }
 
@@ -103,14 +40,17 @@ class QsCatalog {
     if (cached != null && cached.expires.isAfter(now)) return cached.value;
     if (_searchCache.length >= 24) _searchCache.remove(_searchCache.keys.first);
     final result = _get(
-      '/luna/search/$type',
+      '/luna/pc/search/$type',
+      webSearch: true,
       query: {
+        'count': '$qsSearchPageSize',
         'q': keyword,
         'cursor': '${((page < 1 ? 1 : page) - 1) * qsSearchPageSize}',
         'search_id': _uuid(),
-        'search_method': 'track',
+        'search_method': 'input',
         'from_search_id': '',
         'search_scene': '',
+        'debug_params': '',
       },
     );
     // The same upstream page is shared by the platform and aggregate searches.
@@ -131,15 +71,26 @@ class QsCatalog {
     int page = 1,
     int limit = qsSearchPageSize,
   }) async {
-    final result = await _search(keyword, 'track', page);
+    // The anonymous track endpoint returns a blank response. The overview
+    // contains real matches but has no second page, even for artist queries.
+    final query = keyword.trim();
+    if (query.isEmpty || page > 1) {
+      return (list: const <MusicInfo>[], hasMore: false);
+    }
+    final groups = await _groups(query, 'all', 1);
+    final rows = [
+      for (final group in groups)
+        if (group['id'] == 'top_results' || group['id'] == 'tracks')
+          ..._rows(group),
+    ];
     return (
       list: dedupeMusic([
-        for (final item in result.items)
+        for (final item in rows)
           if (QsSdk.parseTrack(_map(_map(item['entity'])['track']))
               case final MusicInfo music)
             music,
       ]).take(limit.clamp(1, qsSearchPageSize)).toList(growable: false),
-      hasMore: result.hasMore,
+      hasMore: false,
     );
   }
 
@@ -149,8 +100,8 @@ class QsCatalog {
       '/luna/pc/sug',
       query: {
         'q': keyword.trim(),
-        'sug_scene': 'search_sug',
-        'sug_search_id': '',
+        'sug_scene': 'main',
+        'sug_search_id': _uuid(),
       },
     );
     if (data['sugs'] is! List) throw Exception('汽水音乐搜索建议加载失败');
@@ -160,24 +111,21 @@ class QsCatalog {
     }.toList(growable: false);
   }
 
-  Future<({List<Map> items, bool hasMore})> _search(
-    String keyword,
-    String type,
-    int page,
-  ) async {
-    if (keyword.trim().isEmpty) return (items: const <Map>[], hasMore: false);
+  Future<Iterable<Map>> _groups(String keyword, String type, int page) async {
+    if (keyword.trim().isEmpty) return const [];
     final data = await _searchData(keyword.trim(), type, page);
+    if (data['result_groups'] == null &&
+        _map(data['extra'])['empty_search'] == 1) {
+      return const [];
+    }
     if (data['result_groups'] is! List) throw Exception('汽水音乐搜索加载失败');
-    final group = _maps(
-      data['result_groups'],
-    ).where((item) => item['id'] == '${type}s').firstOrNull;
-    if (group == null) return (items: const <Map>[], hasMore: false);
+    return _maps(data['result_groups']);
+  }
+
+  static Iterable<Map> _rows(Map group) {
     final rows = group['data'] ?? group['items'];
     if (rows is! List) throw Exception('汽水音乐搜索返回了无效数据');
-    return (
-      items: rows.whereType<Map>().toList(),
-      hasMore: group['has_more'] == true,
-    );
+    return rows.whereType<Map>();
   }
 
   Future<CatalogResult> search(
@@ -192,10 +140,11 @@ class QsCatalog {
       SearchCategory.playlists => 'playlist',
       _ => throw ArgumentError.value(category),
     };
-    final result = await _search(keyword, type, page);
+    final groups = await _groups(keyword, type, page);
+    final group = groups.where((g) => g['id'] == '${type}s').firstOrNull;
     final items = <CatalogItem>[];
     final seen = <String>{};
-    for (final row in result.items) {
+    for (final row in group == null ? const <Map>[] : _rows(group)) {
       final info = _map(_map(row['entity'])[type]);
       final id = _text(info['id']);
       final name = _text(info['title'] ?? info['name']);
@@ -230,7 +179,7 @@ class QsCatalog {
           .take(limit.clamp(1, qsSearchPageSize))
           .toList(growable: false),
       total: items.length,
-      hasMore: result.hasMore,
+      hasMore: items.isNotEmpty && group?['has_more'] == true,
     );
   }
 

@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 /// Keeps the list viewport stable while its title scrolls behind floating controls.
 class ScrollingPageHeader extends StatefulWidget {
@@ -31,7 +32,16 @@ class _ScrollingPageHeaderState extends State<ScrollingPageHeader> {
       0.0,
       double.infinity,
     );
-    if (_offset.value != next) _offset.value = next;
+    if (_offset.value == next) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _offset.value == next) return;
+        _offset.value = next;
+      });
+      return;
+    }
+    _offset.value = next;
   }
 
   @override

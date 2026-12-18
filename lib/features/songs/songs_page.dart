@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
 import '../../core/models/enums.dart';
+import '../../core/models/online_collection_kind.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/embedded_audio_tags.dart';
 import '../../core/storage/settings_store.dart';
@@ -17,6 +21,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/app_refresh_indicator.dart';
 import '../../theme/app_motion.dart';
 import '../downloads/download_history_store.dart';
+import '../history/playback_history_store.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
 import '../search/widgets/quality_picker_sheet.dart';
@@ -25,6 +30,7 @@ import '../playlists/playlist_models.dart';
 import '../playlists/online_playlist_updater.dart';
 import '../playlists/resolved_playlist_track.dart';
 import '../playlists/playlist_store.dart';
+import '../playlists/widgets/playlist_submenu_items.dart';
 import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
@@ -33,6 +39,7 @@ import 'scanned_song_file.dart';
 import 'song_search.dart';
 import 'songs_toolbar_state.dart';
 import 'songs_playback_location.dart';
+import 'widgets/song_actions_menu.dart';
 import 'widgets/song_row.dart';
 import 'widgets/songs_batch_action_bar.dart';
 import 'widgets/songs_placeholders.dart';
@@ -70,6 +77,11 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   final Set<String> _selectedIds = <String>{};
   final Set<String> _updatingPlaylistIds = <String>{};
   List<ScannedSongFile>? _scannedFiles;
+  LocalSongScanSnapshot? _displayedScan;
+  Map<String, String> _artworkVersions = const {};
+  (List<ScannedSongFile>, List<DownloadHistoryEntry>, SongSortMode, bool)?
+  _sortedInputs;
+  List<DownloadHistoryEntry> _sortedSongs = const [];
   String? _scanError;
   ProviderSubscription<List<String>>? _localMusicDirSubscription;
   late final StateController<SongsToolbarState> _toolbarStateController;
@@ -102,20 +114,26 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     unawaited(_initializeScan());
   }
 
-  void _seedFromScanCache() {
+  bool _seedFromScanCache() {
     // Restore against the real list on the first frame; an empty loading frame
     // would clamp PageStorage's saved scroll offset back to zero.
     final snapshot = _scanCache.snapshot;
     if (snapshot == null ||
+        identical(snapshot, _displayedScan) ||
         !snapshot.matchesDirectories(
           ref.read(settingsProvider).localMusicDirs,
         )) {
-      return;
+      return false;
     }
+    _displayedScan = snapshot;
     _scannedFiles = [
       for (final file in snapshot.files) ScannedSongFile.fromSnapshot(file),
     ];
     _scanError = snapshot.error;
+    _artworkVersions = {
+      for (final file in _scannedFiles!) _pathKey(file.path): file.fingerprint,
+    };
+    return true;
   }
 
   @override
@@ -199,19 +217,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   }
 
   void _handleScanCacheChanged() {
-    if (!mounted) return;
-    final snapshot = _scanCache.snapshot;
-    if (snapshot == null) return;
-    final currentDirectories = ref.read(settingsProvider).localMusicDirs;
-    if (!snapshot.matchesDirectories(currentDirectories)) return;
-
-    final files = [
-      for (final file in snapshot.files) ScannedSongFile.fromSnapshot(file),
-    ];
-    setState(() {
-      _scannedFiles = files;
-      _scanError = snapshot.error;
-    });
+    if (mounted && _seedFromScanCache()) setState(() {});
   }
 
   Future<void> _scanLocalMusicFolder() {
@@ -223,6 +229,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   List<DownloadHistoryEntry> _songs(List<DownloadHistoryEntry> history) {
     final scannedFiles = _scannedFiles;
     if (scannedFiles == null) return const [];
+    final inputs = (scannedFiles, history, _sortMode, _ascending);
+    if (_sortedInputs == inputs) return _sortedSongs;
     final historyByPath = <String, DownloadHistoryEntry>{};
     for (final entry in history) {
       final path = entry.savedPath;
@@ -259,7 +267,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     }
 
     out.sort(_ascending ? compare : (a, b) => compare(b, a));
-    return out;
+    _sortedInputs = inputs;
+    return _sortedSongs = out;
   }
 
   ({
@@ -316,7 +325,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       singer: _preferTag(tags?.artist, entry.singer),
       albumName: _preferTag(tags?.album, entry.albumName),
       sourceCode: entry.sourceCode,
-      qualityCode: entry.qualityCode,
+      qualityCode: _resolvedQualityCode(entry, file),
       status: entry.status,
       createdAt: file.createdAt,
       modifiedAt: file.modifiedAt,
@@ -326,6 +335,30 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       sizeBytes: file.sizeBytes,
       musicJson: entry.musicJson,
     );
+  }
+
+  String _resolvedQualityCode(
+    DownloadHistoryEntry entry,
+    ScannedSongFile file,
+  ) {
+    final codec = file.audioCodec?.trim().toLowerCase() ?? '';
+    if (codec == 'alac' || codec == 'aac') {
+      final code = entry.qualityCode.trim().toLowerCase();
+      if (code.isEmpty || code == 'm4a' || code == 'mp4' || code == 'm4b') {
+        return codec;
+      }
+      if (codec == 'alac' && code == Quality.flac.code) {
+        return 'alac';
+      }
+      if (codec == 'aac' &&
+          entry.sourceCode == MusicSource.am.code &&
+          (code == Quality.k320.code ||
+              code == Quality.k192.code ||
+              code == Quality.k128.code)) {
+        return 'aac';
+      }
+    }
+    return entry.qualityCode;
   }
 
   DownloadHistoryEntry _syntheticEntryFor(
@@ -339,7 +372,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       singer: _preferTag(tags?.artist, file.artist),
       albumName: _preferTag(tags?.album, ''),
       sourceCode: MusicSource.all.code,
-      qualityCode: file.extension.toLowerCase(),
+      qualityCode: file.effectiveQualityCode,
       status: DownloadHistoryStatus.completed,
       createdAt: file.createdAt,
       modifiedAt: file.modifiedAt,
@@ -377,6 +410,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       _restoreToolbarAfterSearchFocus();
     }
     final player = ref.read(playerControllerProvider.notifier);
+    if (playlistMode) _recordLocalPlaylistPlayback(playlistId);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);
     } else if (playlistMode) {
@@ -384,6 +418,27 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     } else {
       await player.playFromHistoryQueue(entry, queue);
     }
+  }
+
+  void _recordLocalPlaylistPlayback(String? playlistId) {
+    if (playlistId == null) return;
+    final playlist = ref
+        .read(localPlaylistsProvider)
+        .where((item) => item.id == playlistId)
+        .firstOrNull;
+    if (playlist == null) return;
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: OnlineCollectionKind.playlist,
+            id: playlist.id,
+            name: playlist.name,
+            source: MusicSource.all,
+            coverUrl: playlist.coverUrl,
+            route: '/playlists/${Uri.encodeComponent(playlist.id)}',
+          ),
+    );
   }
 
   Future<void> _locateCurrentSong() async {
@@ -609,6 +664,110 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
   Future<void> _deleteSong(DownloadHistoryEntry entry) => _deleteSongs([entry]);
 
+  Future<({bool confirmed, bool moveToTrash})> _confirmDesktopDelete(
+    List<DownloadHistoryEntry> entries,
+  ) async {
+    final useRecycleBin = Platform.isWindows;
+    var permanentlyDelete = !useRecycleBin;
+    final previewNames = [
+      for (final entry in entries.take(5))
+        entry.name.trim().isNotEmpty
+            ? entry.name.trim()
+            : entry.savedPath ?? '',
+    ];
+    final summary = entries.length == 1
+        ? '“${previewNames.first}”'
+        : '${previewNames.join('\n')}'
+              '${entries.length > 5 ? '\n等共 ${entries.length} 首歌曲' : ''}';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final isPermanent = permanentlyDelete;
+          final scheme = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            icon: const Icon(Icons.delete_outline_rounded),
+            title: Text(
+              entries.length == 1 ? '删除这首歌曲？' : '删除选中的 ${entries.length} 首歌曲？',
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isPermanent
+                        ? '将永久删除所选本地音乐文件，并清理对应的下载记录和歌单引用。此操作无法撤销。'
+                        : '将把所选本地音乐文件移至系统回收站，并清理对应的下载记录和歌单引用。',
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    summary,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (useRecycleBin) ...[
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setDialogState(
+                        () => permanentlyDelete = !permanentlyDelete,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: Checkbox(
+                                key: const ValueKey(
+                                  'songs-delete-permanent-checkbox',
+                                ),
+                                value: permanentlyDelete,
+                                onChanged: (value) => setDialogState(
+                                  () => permanentlyDelete = value ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text('永久删除（跳过回收站）'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const ValueKey('songs-delete-confirm-button'),
+                style: isPermanent
+                    ? FilledButton.styleFrom(
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                      )
+                    : null,
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(isPermanent ? '永久删除' : '移至回收站'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    return (confirmed: confirmed == true, moveToTrash: !permanentlyDelete);
+  }
+
   Future<void> _deleteSongs(List<DownloadHistoryEntry> entries) async {
     if (_deletingFiles) return;
     final paths = entries
@@ -621,12 +780,32 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     final history = ref.read(downloadHistoryProvider);
     final historyNotifier = ref.read(downloadHistoryProvider.notifier);
     final playlists = ref.read(localPlaylistsProvider.notifier);
+    final player = ref.read(playerControllerProvider.notifier);
     final scanCache = _scanCache;
     final wasBatch = _batchMode;
     try {
-      final result = await SafStorage.deleteFiles(paths);
+      var moveToTrash = true;
+      var wasPlaying = false;
+      if (!Platform.isAndroid) {
+        final decision = await _confirmDesktopDelete(entries);
+        if (!decision.confirmed || !mounted) return;
+        moveToTrash = decision.moveToTrash;
+        wasPlaying = await player.releaseLocalPathsBeforeDelete(
+          paths.map(_pathKey).toSet(),
+          pathKey: scanCache.pathKey,
+        );
+      }
+      final result = await SafStorage.deleteFiles(
+        paths,
+        moveToTrash: moveToTrash,
+      );
       final deletedKeys = result.deletedPaths.map(_pathKey).toSet();
       if (deletedKeys.isNotEmpty) {
+        await player.removeDeletedLocalPaths(
+          deletedKeys,
+          pathKey: scanCache.pathKey,
+          resumeIfCurrentRemoved: wasPlaying,
+        );
         for (final path in result.deletedPaths) {
           await playlists.removeLocalPathFromAll(
             path,
@@ -659,6 +838,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         }
       }
       if (!mounted) return;
+      final movedToWindowsTrash = Platform.isWindows && moveToTrash;
       if (result.failed.isNotEmpty) {
         showAppToast(
           context,
@@ -673,7 +853,9 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       } else {
         showAppToast(
           context,
-          '已删除 ${deletedKeys.length} 个文件',
+          movedToWindowsTrash
+              ? '已移至回收站（${deletedKeys.length} 个文件）'
+              : '已删除 ${deletedKeys.length} 个文件',
           type: AppToastType.success,
         );
       }
@@ -736,7 +918,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
   }
 
   void _openHistory() {
-    context.go('/downloads');
+    context.go('/history');
   }
 
   void _openSearch() {
@@ -1024,17 +1206,14 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final playlists = ref.watch(localPlaylistsProvider);
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
     final selectedPlaylistId = ref.watch(songsLibraryPlaylistIdProvider);
     LocalPlaylist? selectedPlaylist;
     if (selectedPlaylistId != null) {
-      for (final playlist in playlists) {
-        if (playlist.id == selectedPlaylistId) {
-          selectedPlaylist = playlist;
-          break;
-        }
-      }
-      if (selectedPlaylist == null) {
+      if (isDesktop) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted ||
               ref.read(songsLibraryPlaylistIdProvider) != selectedPlaylistId) {
@@ -1042,6 +1221,23 @@ class _SongsPageState extends ConsumerState<SongsPage> {
           }
           ref.read(songsLibraryPlaylistIdProvider.notifier).select(null);
         });
+      } else {
+        for (final playlist in ref.watch(localPlaylistsProvider)) {
+          if (playlist.id == selectedPlaylistId) {
+            selectedPlaylist = playlist;
+            break;
+          }
+        }
+        if (selectedPlaylist == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                ref.read(songsLibraryPlaylistIdProvider) !=
+                    selectedPlaylistId) {
+              return;
+            }
+            ref.read(songsLibraryPlaylistIdProvider.notifier).select(null);
+          });
+        }
       }
     }
     final playlistMode = selectedPlaylist != null;
@@ -1069,10 +1265,6 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         );
       }),
     );
-    final artworkVersionByPath = <String, String>{
-      for (final file in _scannedFiles ?? const <ScannedSongFile>[])
-        _pathKey(file.path): file.fingerprint,
-    };
     final selectedCount = songs
         .where((entry) => _selectedIds.contains(entry.id))
         .length;
@@ -1134,16 +1326,17 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             )
           else
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                0,
-                12,
-                _batchMode ? 12 : ShellBottomArea.contentPadding(context, 104),
+              padding: EdgeInsets.only(
+                bottom:
+                    _batchMode && defaultTargetPlatform != TargetPlatform.windows
+                    ? 12
+                    : ShellBottomArea.contentPadding(context, 104),
               ),
               sliver: SliverList.separated(
                 key: _songsListKey,
                 itemCount: songs.length,
-                separatorBuilder: (_, _) => const SongListDivider(),
+                separatorBuilder: (_, _) =>
+                    SongListDivider(indent: isDesktop ? 80 : 78, endIndent: 16),
                 itemBuilder: (context, index) {
                   final entry = songs[index];
                   final path = entry.savedPath;
@@ -1158,7 +1351,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                     entry: entry,
                     artworkVersion: path == null
                         ? null
-                        : artworkVersionByPath[_pathKey(path)],
+                        : _artworkVersions[_pathKey(path)],
                     playing: playing,
                     playingActive: playing && playbackIdentity.playing,
                     batchMode: _batchMode,
@@ -1190,6 +1383,41 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                           }
                         : () => _deleteSong(entry),
                     playlistMode: playlistMode,
+                    batchContextMenuItemsBuilder: (menuContext) {
+                      final selectedEntries = [
+                        for (final item in songs)
+                          if (_selectedIds.contains(item.id)) item,
+                      ];
+                      return SongActionsMenu.batchItems(
+                        onPlaySelected: selectedEntries.isEmpty
+                            ? null
+                            : () => unawaited(
+                                _play(
+                                  selectedEntries.first,
+                                  selectedEntries,
+                                  replaceQueue: true,
+                                ),
+                              ),
+                        addToPlaylistSubItems: playlistMode
+                            ? const []
+                            : buildAddEntriesToPlaylistSubmenuItems(
+                                context: menuContext,
+                                ref: ref,
+                                entriesBuilder: () => selectedEntries,
+                              ),
+                        onDeleteSelected: selectedEntries.isEmpty
+                            ? null
+                            : playlistMode
+                            ? () => unawaited(
+                                _removeSelectedFromPlaylist(
+                                  selectedPlaylist!,
+                                  songs,
+                                ),
+                              )
+                            : () => unawaited(_confirmDeleteSelected(songs)),
+                        deleteLabel: playlistMode ? '移出歌单' : '删除选中歌曲',
+                      );
+                    },
                   );
                 },
               ),
@@ -1200,7 +1428,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      bottomNavigationBar: _batchMode
+      bottomNavigationBar:
+          _batchMode && defaultTargetPlatform != TargetPlatform.windows
           ? SongsBatchActionBar(
               selectedCount: selectedCount,
               onDelete: selectedCount == 0

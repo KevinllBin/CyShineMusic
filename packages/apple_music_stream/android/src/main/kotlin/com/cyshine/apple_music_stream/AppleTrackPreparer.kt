@@ -30,36 +30,24 @@ class PreparedAppleTrack(
 
 class AppleServiceException(message: String, val httpStatus: Int? = null) : IOException(message)
 
-enum class ApplePlaybackService(val wireName: String, private val host: String, val label: String) {
-    IKUN("ikun", "c.wwwweb.top", "ikun"),
-    CERU("ceru", "source.shiqianjiang.cn", "聆澜");
+private val ceruOrigin = URI("https://source.shiqianjiang.cn")
 
-    internal fun endpoint(value: String): URI {
-        val endpoint = URI("https://$host").resolve(value)
-        require(endpoint.scheme == "https" && endpoint.host == host &&
-            endpoint.port in setOf(-1, 443) && endpoint.rawUserInfo == null) { "Apple Music 模板接口无效" }
-        return endpoint
-    }
+internal fun ceruKeyEndpoint(value: String): URI {
+    val endpoint = ceruOrigin.resolve(value)
+    require(endpoint.scheme == ceruOrigin.scheme && endpoint.host == ceruOrigin.host &&
+        endpoint.port in setOf(-1, 443) && endpoint.rawUserInfo == null) { "Apple Music 模板接口无效" }
+    return endpoint
+}
 
-    internal fun templateData(envelope: JSONObject): JSONObject {
-        if (this == IKUN || envelope.has("code")) {
-            when (val code = envelope.optInt("code")) {
-                200 -> Unit
-                401, 403 -> throw AppleServiceException("$label 卡密无效或已过期，请在设置中重新导入", code)
-                else -> throw AppleServiceException("Apple Music 解密模板获取失败", code)
-            }
-        }
-        return envelope.optJSONObject("data") ?: if (this == CERU) {
-            envelope
-        } else {
-            throw AppleServiceException("Apple Music 解密模板无效")
+internal fun ceruTemplateData(envelope: JSONObject): JSONObject {
+    if (envelope.has("code")) {
+        when (val code = envelope.optInt("code")) {
+            200 -> Unit
+            401, 403 -> throw AppleServiceException("聆澜卡密无效或已过期，请在设置中重新导入", code)
+            else -> throw AppleServiceException("Apple Music 解密模板获取失败", code)
         }
     }
-
-    companion object {
-        internal fun fromWireName(name: String?): ApplePlaybackService? =
-            if (name == null) IKUN else entries.firstOrNull { it.wireName == name }
-    }
+    return envelope.optJSONObject("data") ?: envelope
 }
 
 class AppleTrackPreparer(
@@ -71,10 +59,9 @@ class AppleTrackPreparer(
         adamId: String,
         keyEndpoint: String,
         card: String,
-        service: ApplePlaybackService = ApplePlaybackService.IKUN,
         codec: String? = null,
     ): PreparedAppleTrack {
-        val endpoint = service.endpoint(keyEndpoint)
+        val endpoint = ceruKeyEndpoint(keyEndpoint)
         val playlist = timed("playlist") {
             val text = sharedAppleHttpClient.newCall(Request.Builder().url(url).build()).awaitBody()
             val variant = selectAppleVariantUrl(url, text, codec)
@@ -106,7 +93,7 @@ class AppleTrackPreparer(
                     init to header
                 }
                 timed("template") {
-                    loadTemplates(playlist, endpoint, adamId, card, service, templates)
+                    loadTemplates(playlist, endpoint, adamId, card, templates)
                 }
                 indexedTrack.await()
             }
@@ -123,7 +110,6 @@ class AppleTrackPreparer(
         endpoint: URI,
         adamId: String,
         card: String,
-        service: ApplePlaybackService,
         templates: MutableMap<String, AppleSampleDecryptor>,
     ) {
         for (segment in playlist.segments) {
@@ -134,8 +120,8 @@ class AppleTrackPreparer(
             val body = JSONObject().put("source", "am").put("musicId", musicId)
                 .put("uri", segment.keyUri).toString().toRequestBody("application/json".toMediaType())
             val request = Request.Builder().url(endpoint.toString()).header("X-Api-Key", card).post(body).build()
-            val json = JSONObject(appleCredentialHttpClient.newCall(request).awaitBody(service))
-            templates[segment.keyUri] = TemariTemplate(service.templateData(json).toString())
+            val json = JSONObject(appleCredentialHttpClient.newCall(request).awaitBody(authenticated = true))
+            templates[segment.keyUri] = TemariTemplate(ceruTemplateData(json).toString())
         }
     }
 

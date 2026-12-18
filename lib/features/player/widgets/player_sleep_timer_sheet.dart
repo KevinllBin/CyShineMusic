@@ -2,8 +2,10 @@ import '../../settings/widgets/settings_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../shell/shell_toolbar_visibility.dart';
 import '../sleep_timer_controller.dart';
 
@@ -169,7 +171,10 @@ class _PlayerSleepTimerSheetState
           prism.FilledButton.icon(
             key: const ValueKey('sleep-timer-start'),
             onPressed: valid ? () => _start(minutes) : null,
-            icon: const Icon(Icons.timer_outlined),
+            icon: const prism_icons.GlyphIcon(
+              MusicPlayerGlyphs.sleepTimer,
+              size: 18,
+            ),
             label: Text(remaining == null ? '开启定时' : '重新计时'),
           ),
           if (remaining != null) ...[

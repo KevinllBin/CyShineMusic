@@ -9,6 +9,7 @@ import 'package:bass_player/bass_player.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -139,6 +140,8 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   StreamSubscription<void>? _becomingNoisySubscription;
   bool _resumeAfterInterruption = false;
   bool _ducked = false;
+  double _volume = 1.0;
+  double get _effectiveVolume => _ducked ? _volume * 0.2 : _volume;
   int _pauseGeneration = 0;
 
   Duration _loadTimeoutFor(Uri sourceUri) {
@@ -227,9 +230,28 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
       ? BassProcessingState.ready
       : _player.processingState;
 
+  Duration? _spectrumFrame;
+  BassAudioSpectrum? _frameSpectrum;
+
+  /// The vinyl and the bottom strip share one FFT read on a given tick.
+  BassAudioSpectrum? sampleAudioSpectrum() {
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase != SchedulerPhase.transientCallbacks) {
+      return _player.sampleSpectrum();
+    }
+    final frame = scheduler.currentFrameTimeStamp;
+    if (_spectrumFrame != frame) {
+      _spectrumFrame = frame;
+      _frameSpectrum = _player.sampleSpectrum();
+    }
+    return _frameSpectrum;
+  }
+
   Future<void> initializeEngine() async {
     final info = await _player.initialize();
     _engineInitialized = true;
+    // The desktop volume may have been restored before BASS had a backend.
+    if (_effectiveVolume != 1.0) await _player.setVolume(_effectiveVolume);
     final pendingEqualizer = _pendingEqualizer;
     _pendingEqualizer = null;
     if (pendingEqualizer != null) {
@@ -284,7 +306,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     if (event.type == AudioInterruptionType.duck) {
       _ducked = event.begin;
-      await _player.setVolume(event.begin ? 0.2 : 1);
+      await _player.setVolume(_effectiveVolume);
       return;
     }
     if (event.begin) {
@@ -302,10 +324,15 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     _resumeAfterInterruption = false;
     if (_ducked) {
       _ducked = false;
-      await _player.setVolume(1);
+      await _player.setVolume(_volume);
     }
     if (pauseGeneration != _pauseGeneration) return;
     await play();
+  }
+
+  Future<void> setVolume(double volume) {
+    _volume = volume.clamp(0.0, 1.0);
+    return _player.setVolume(_effectiveVolume);
   }
 
   void bindTransportCallbacks({
@@ -343,6 +370,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     int? queueIndex,
   }) async {
     _loadGeneration++;
+    _player.cancelPendingWindowsLoad();
     _retryAfterSourceFailure = null;
     if (!_trackTransitionActive) {
       _mediaItemBeforeTransition = _currentMediaItem;
@@ -543,6 +571,12 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   void publishQueue(List<MediaItem> items, {int? currentIndex}) {
     _queueIndex = currentIndex;
     queue.add(List<MediaItem>.unmodifiable(items.map(_withVivoPlaybackMode)));
+    _broadcastState(_player.snapshot);
+  }
+
+  void updateQueueIndex(int? index) {
+    if (_queueIndex == index) return;
+    _queueIndex = index;
     _broadcastState(_player.snapshot);
   }
 

@@ -2,19 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/settings_store.dart';
+import '../../../theme/app_theme.dart';
 import '../../player/widgets/lyric_typography.dart';
-import '../../player/widgets/player_palette.dart';
 
 class LyricFontPreview extends StatelessWidget {
-  const LyricFontPreview({super.key, required this.weight, required this.size});
+  const LyricFontPreview({
+    super.key,
+    required this.weight,
+    required this.size,
+    this.fontFamily,
+  });
 
   final double weight;
   final double size;
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final lyricFallback = AppTheme.fontFallbackFor(
+      platform: Theme.of(context).platform,
+      locales: locales,
+      fontFamily: fontFamily,
+    );
     final secondaryWeight = lyricSecondaryFontWeight(weight);
     final height =
         scaler.scale(kLyricFontSizeMax) * 1.2 +
@@ -65,7 +79,8 @@ class LyricFontPreview extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: scheme.onSurface,
-                    fontFamilyFallback: kPlayerFontFallback,
+                    fontFamily: fontFamily,
+                    fontFamilyFallback: lyricFallback,
                     fontSize: size,
                     fontWeight: FontWeight(weight.round()),
                     fontVariations: [FontVariation.weight(weight)],
@@ -79,7 +94,8 @@ class LyricFontPreview extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: scheme.onSurface.withValues(alpha: 0.38),
-                    fontFamilyFallback: kPlayerFontFallback,
+                    fontFamily: fontFamily,
+                    fontFamilyFallback: lyricFallback,
                     fontSize: lyricTranslationFontSize(size),
                     fontWeight: FontWeight(secondaryWeight.round()),
                     fontVariations: [FontVariation.weight(secondaryWeight)],
@@ -105,6 +121,7 @@ class LyricStyleControl extends StatefulWidget {
     required this.min,
     required this.max,
     required this.step,
+    this.fontFamily,
     this.onChanged,
     this.onChangeEnd,
   });
@@ -115,6 +132,7 @@ class LyricStyleControl extends StatefulWidget {
   final double min;
   final double max;
   final double step;
+  final String? fontFamily;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
 
@@ -149,6 +167,14 @@ class LyricStyleControlState extends State<LyricStyleControl> {
   @override
   Widget build(BuildContext context) {
     final scheme = prism.Theme.of(context).colorScheme;
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final lyricFallback = AppTheme.fontFallbackFor(
+      platform: Theme.of(context).platform,
+      locales: locales,
+      fontFamily: widget.fontFamily,
+    );
     final weightControl = widget.step == 100;
     final value = _value;
     final sample = weightControl
@@ -180,7 +206,8 @@ class LyricStyleControlState extends State<LyricStyleControl> {
                         overflow: TextOverflow.ellipsis,
                         style: sample.copyWith(
                           color: scheme.onSurface,
-                          fontFamilyFallback: kPlayerFontFallback,
+                          fontFamily: widget.fontFamily,
+                          fontFamilyFallback: lyricFallback,
                         ),
                       ),
                     ),

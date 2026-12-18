@@ -52,7 +52,7 @@ Future<AppUpdateCheckOutcome> checkForAppUpdate(
     if (latest == null ||
         !isNewerAppVersion(
           currentVersion: packageInfo.version,
-          latestVersion: latest.tagName,
+          latestVersion: latest.version.toString(),
         )) {
       if (showFeedback) {
         showAppToast(

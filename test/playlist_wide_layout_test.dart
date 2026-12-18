@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/api/music_api.dart';
@@ -16,6 +17,7 @@ import 'package:cy_shine_music/features/discovery/online_playlist_detail_page.da
 import 'package:cy_shine_music/features/playlists/playlist_detail_page.dart';
 import 'package:cy_shine_music/features/playlists/playlist_models.dart';
 import 'package:cy_shine_music/features/playlists/playlist_store.dart';
+import 'package:cy_shine_music/theme/app_theme.dart';
 
 import 'helpers/prism_test_environment.dart';
 
@@ -270,6 +272,234 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Windows online detail automatically uses full-width Scheme A hero and table without CarPad mode',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _useViewport(tester, const Size(1440, 900));
+      final fake = _FakePlaylistApi();
+      final container = _newContainer(
+        await SharedPreferences.getInstance(),
+        musicApi: fake,
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            theme: _theme(),
+            home: const OnlinePlaylistDetailPage(
+              source: MusicSource.kw,
+              playlistId: '1',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-layout')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-banner')),
+        findsOneWidget,
+      );
+      expect(find.byKey(_wideLayoutKey), findsNothing);
+      expect(find.byKey(_headerKey), findsNothing);
+      // Table columns are rendered cleanly on desktop.
+      expect(find.text('#'), findsOneWidget);
+      expect(find.text('标题'), findsOneWidget);
+      expect(find.text('专辑'), findsOneWidget);
+      expect(find.text('时长'), findsOneWidget);
+      expect(find.text('Online track'), findsOneWidget);
+      expect(find.text('Test album'), findsOneWidget);
+      expect(find.text('03:30'), findsOneWidget);
+
+      // Track row hover surface stretches edge-to-edge across the full desktop
+      // viewport width while keeping columns aligned with the sticky header.
+      final trackRow = find.byKey(const ValueKey('kw:online-1'));
+      expect(trackRow, findsOneWidget);
+      final trackRowRect = tester.getRect(trackRow);
+      expect(trackRowRect.left, closeTo(0, 0.5));
+      expect(trackRowRect.right, closeTo(1440, 0.5));
+      expect(trackRowRect.width, closeTo(1440, 1.0));
+      expect(
+        tester.getRect(find.text('Test album')).left,
+        closeTo(tester.getRect(find.text('专辑')).left, 1.0),
+      );
+      expect(
+        tester.getRect(find.text('03:30')).right,
+        closeTo(tester.getRect(find.text('时长')).right, 1.0),
+      );
+
+      // Uses native Flutter buttons across the page while retaining Prism list,
+      // search, and press-surface primitives.
+      expect(find.byType(prism.SliverPrismList), findsOneWidget);
+      expect(find.byType(prism.SearchField), findsOneWidget);
+      expect(find.byType(prism.FilledButton), findsNothing);
+      expect(find.byType(prism.IconButton), findsNothing);
+      expect(find.byType(FilledButton), findsAtLeastNWidgets(2));
+      expect(find.byType(IconButton), findsAtLeastNWidgets(1));
+      expect(find.byType(prism.PressSurface), findsAtLeastNWidgets(1));
+      expect(find.byIcon(Icons.queue_play_next_rounded), findsNothing);
+      expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+
+      // Inline search filters tracks directly without opening a top-bar overlay.
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-playlist-inline-search')),
+        'no-such-song',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的歌曲'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      expect(find.text('Online track'), findsOneWidget);
+
+      // Inline batch mode uses PrismUI Checkbox and native Material batch pills.
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-playlist-batch-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(prism.Checkbox), findsOneWidget);
+      expect(find.byType(prism.FilledButton), findsNothing);
+      expect(find.text('已选 0 首'), findsOneWidget);
+      expect(find.text('批量下载'), findsOneWidget);
+      final selectAllButton = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('全选'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      final selectAllTextStyle = selectAllButton.style?.textStyle?.resolve({});
+      expect(selectAllTextStyle?.fontFamilyFallback, AppTheme.fontFallback);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1 首'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Windows online detail left-aligns batch load-all notice with track heading',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _useViewport(tester, const Size(1440, 900));
+      final fake = _FakePlaylistApi(totalTrackCount: 68);
+      final container = _newContainer(
+        await SharedPreferences.getInstance(),
+        musicApi: fake,
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            theme: _theme(),
+            home: const OnlinePlaylistDetailPage(
+              source: MusicSource.kw,
+              playlistId: '1',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('desktop-playlist-batch-toggle')),
+      );
+      await tester.pumpAndSettle();
+
+      final statusFinder = find.text('当前可选 1 / 68 首');
+      final loadAllFinder = find.text('加载全部');
+      final headingFinder = find.text('歌曲  1/68');
+
+      expect(statusFinder, findsOneWidget);
+      expect(loadAllFinder, findsOneWidget);
+      expect(headingFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: loadAllFinder, matching: find.byType(TextButton)),
+        findsOneWidget,
+      );
+      expect(find.byType(prism.FilledButton), findsNothing);
+      expect(find.byType(prism.IconButton), findsNothing);
+
+      final statusRect = tester.getRect(statusFinder);
+      final loadAllRect = tester.getRect(loadAllFinder);
+      final headingRect = tester.getRect(headingFinder);
+
+      // Left edge of "当前可选 ..." aligns flush with "歌曲  1/68" below it.
+      expect(statusRect.left, closeTo(headingRect.left, 1.0));
+      // "加载全部" stays on the left right next to the status text instead of
+      // being pushed to the right side of the window.
+      expect(loadAllRect.left, greaterThan(statusRect.right));
+      expect(loadAllRect.left - statusRect.right, lessThan(40));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Windows local playlist detail automatically uses Scheme A hero, multi-column table, and inline search',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await _useViewport(tester, const Size(1440, 900));
+      await _pumpLocalDetail(
+        tester,
+        playlist: _localPlaylist(online: true),
+        carPadMode: false,
+      );
+
+      expect(
+        find.byKey(const ValueKey('desktop-playlist-hero-layout')),
+        findsOneWidget,
+      );
+      expect(find.byKey(_wideLayoutKey), findsNothing);
+      expect(find.byKey(_playAllKey), findsOneWidget);
+      expect(find.byKey(_favoriteKey), findsOneWidget);
+      expect(find.text('专辑'), findsOneWidget);
+      expect(find.text('时长'), findsOneWidget);
+      expect(find.text('First song'), findsOneWidget);
+      expect(find.text('第二首'), findsOneWidget);
+
+      final firstRow = find.byKey(
+        const ValueKey('desktop-local-track-music:kw:track-1'),
+      );
+      expect(firstRow, findsOneWidget);
+      final firstRowRect = tester.getRect(firstRow);
+      expect(firstRowRect.left, closeTo(0, 0.5));
+      expect(firstRowRect.right, closeTo(1440, 0.5));
+      expect(firstRowRect.width, closeTo(1440, 1.0));
+      expect(
+        tester.getRect(find.text('Test album').first).left,
+        closeTo(tester.getRect(find.text('专辑')).left, 1.0),
+      );
+      expect(
+        tester.getRect(find.text('03:30').first).right,
+        closeTo(tester.getRect(find.text('时长')).right, 1.0),
+      );
+
+      // Inline search filters local tracks live.
+      await tester.enterText(
+        find.byKey(const ValueKey('desktop-playlist-inline-search')),
+        '第二首',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('desktop-local-track-music:kw:track-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('desktop-local-track-music:kw:track-2')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 ThemeData _theme() {
@@ -365,9 +595,10 @@ MusicInfo _music(String id, String name) {
 }
 
 class _FakePlaylistApi extends MusicApi {
-  _FakePlaylistApi({this.delayDetail = false});
+  _FakePlaylistApi({this.delayDetail = false, this.totalTrackCount = 1});
 
   final bool delayDetail;
+  final int totalTrackCount;
   final Completer<PlaylistInfo> _detail = Completer<PlaylistInfo>();
 
   PlaylistInfo get _playlist => PlaylistInfo(
@@ -377,7 +608,7 @@ class _FakePlaylistApi extends MusicApi {
     creator: '在线作者',
     description: '在线歌单简介',
     playCount: 1200,
-    trackCount: 1,
+    trackCount: totalTrackCount,
     tracks: [_music('online-1', 'Online track')],
   );
 

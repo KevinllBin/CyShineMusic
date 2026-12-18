@@ -23,4 +23,6 @@
 # cover most of this, but keep the safety net so a future plugin upgrade
 # doesn't quietly start failing again).
 -keep class io.flutter.plugin.** { *; }
--keep class io.flutter.embedding.** { *; }
+# This app uses CyShineApplication and no deferred components. Allow R8 to
+# remove Flutter's optional Play Store integration, which requires Play Core.
+-keep class !io.flutter.embedding.android.FlutterPlayStoreSplitApplication,!io.flutter.embedding.engine.deferredcomponents.PlayStoreDeferredComponentManager**,io.flutter.embedding.** { *; }

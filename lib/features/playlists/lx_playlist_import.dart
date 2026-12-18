@@ -350,3 +350,25 @@ String? _optionalText(Object? value) {
 void _putIfNotNull(Map<String, dynamic> target, String key, Object? value) {
   if (value != null) target[key] = value;
 }
+
+String formatLxPlaylistImportMessage({
+  required List<String> importedNames,
+  required int trackCount,
+  required int resolvedCoverCount,
+  required int skippedPlaylistCount,
+  required int skippedTrackCount,
+}) {
+  final message = importedNames.length == 1
+      ? '已导入“${importedNames.single}”，共 $trackCount 首'
+      : '已导入 ${importedNames.length} 个洛雪歌单，共 $trackCount 首';
+  final coverMessage = resolvedCoverCount > 0
+      ? '，补全 $resolvedCoverCount 张封面'
+      : '';
+  final skippedParts = <String>[
+    if (skippedPlaylistCount > 0) '$skippedPlaylistCount 个无效歌单',
+    if (skippedTrackCount > 0) '$skippedTrackCount 首无效或不支持的歌曲',
+  ];
+  return skippedParts.isEmpty
+      ? '$message$coverMessage'
+      : '$message$coverMessage，跳过 ${skippedParts.join('、')}';
+}

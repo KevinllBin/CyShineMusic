@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/icons.dart' as prism_glyph;
@@ -44,7 +46,11 @@ class SongsBatchActionBar extends StatelessWidget {
                       icon: playlistMode
                           ? MusicActionGlyphs.playlistRemove
                           : MusicActionGlyphs.trash,
-                      label: playlistMode ? '移出歌单' : '永久删除',
+                      label: playlistMode
+                          ? '移出歌单'
+                          : (defaultTargetPlatform == TargetPlatform.windows
+                                ? '删除'
+                                : '永久删除'),
                       onPressed: onDelete,
                       enabledColor: scheme.error,
                     ),

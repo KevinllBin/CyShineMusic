@@ -11,15 +11,39 @@ class PrismEnvironment extends StatelessWidget {
     super.key,
     required this.child,
     this.mode = LiquidGlassMode.standard,
+    this.wrapLiquidGlass = true,
+    this.fontFamily,
+    this.fontFamilyFallback,
   });
 
   final Widget child;
   final LiquidGlassMode mode;
 
+  /// Whether to wrap [child] in [PrismLiquidGlassLayer]. Set to `false` when
+  /// the caller mounts a narrower reactive [PrismLiquidGlassLayer] inside
+  /// [child] so changing [LiquidGlassMode] does not rebuild [prism.Theme] or
+  /// [prism.MeasureScope].
+  final bool wrapLiquidGlass;
+  final String? fontFamily;
+  final List<String>? fontFamilyFallback;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final resolvedFallback =
+        fontFamilyFallback ??
+        AppTheme.fontFallbackFor(
+          platform: defaultTargetPlatform,
+          locales: locales,
+          fontFamily: fontFamily,
+        );
+    final content = wrapLiquidGlass
+        ? PrismLiquidGlassLayer(mode: mode, child: child)
+        : child;
     return prism.Theme(
       data: prism.ThemeData(
         colorScheme: prism.ColorScheme(
@@ -52,7 +76,8 @@ class PrismEnvironment extends StatelessWidget {
           shadow: scheme.shadow,
           scrim: scheme.scrim,
         ),
-        fontFamilyFallback: AppTheme.fontFallback,
+        fontFamily: fontFamily,
+        fontFamilyFallback: resolvedFallback,
       ),
       child: Builder(
         builder: (context) => prism.MeasureScope(
@@ -63,18 +88,35 @@ class PrismEnvironment extends StatelessWidget {
           child: prism.ViewScope(
             size: size,
             isMobile: size.width < 600,
-            child: prism.LiquidGlassScope(
-              enabled: mode != LiquidGlassMode.none,
-              quality: mode == LiquidGlassMode.ultra
-                  ? prism.LiquidGlassQuality.ultra
-                  : prism.LiquidGlassQuality.standard,
-              child: prism.LiquidGlassHost(
-                enabled: mode != LiquidGlassMode.none,
-                child: child,
-              ),
-            ),
+            child: content,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Hosts [prism.LiquidGlassScope] and [prism.LiquidGlassHost] for [mode].
+class PrismLiquidGlassLayer extends StatelessWidget {
+  const PrismLiquidGlassLayer({
+    super.key,
+    required this.mode,
+    required this.child,
+  });
+
+  final LiquidGlassMode mode;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return prism.LiquidGlassScope(
+      enabled: mode != LiquidGlassMode.none,
+      quality: mode == LiquidGlassMode.ultra
+          ? prism.LiquidGlassQuality.ultra
+          : prism.LiquidGlassQuality.standard,
+      child: prism.LiquidGlassHost(
+        enabled: mode != LiquidGlassMode.none,
+        child: child,
       ),
     );
   }

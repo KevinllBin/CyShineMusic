@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/services/app_font_service.dart';
 import '../../../core/storage/settings_store.dart';
 import 'lyric_font_controls.dart';
 import 'settings_action.dart';
@@ -17,6 +18,9 @@ class LyricsAppearanceSettings extends ConsumerWidget {
         (settings) =>
             (weight: settings.lyricFontWeight, size: settings.lyricFontSize),
       ),
+    );
+    final fontFamily = ref.watch(
+      appFontSettingsProvider.select((settings) => settings.fontFamily),
     );
     final notifier = ref.read(settingsProvider.notifier);
     final isDefault =
@@ -64,6 +68,7 @@ class LyricsAppearanceSettings extends ConsumerWidget {
                     min: kLyricFontWeightMin,
                     max: kLyricFontWeightMax,
                     step: 100,
+                    fontFamily: fontFamily,
                     onChangeEnd: (value) => notifier.setLyricFontStyle(
                       weight: value,
                       size: ref.read(settingsProvider).lyricFontSize,
@@ -78,6 +83,7 @@ class LyricsAppearanceSettings extends ConsumerWidget {
                     min: kLyricFontSizeMin,
                     max: kLyricFontSizeMax,
                     step: 1,
+                    fontFamily: fontFamily,
                     onChangeEnd: (value) => notifier.setLyricFontStyle(
                       weight: ref.read(settingsProvider).lyricFontWeight,
                       size: value,

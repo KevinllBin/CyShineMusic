@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +13,8 @@ import 'package:cy_shine_music/core/music_sources/music_source_models.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_store.dart';
 import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
+
+import 'helpers/fake_music_source_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -263,42 +264,19 @@ void main() {
   });
 
   test('runtime serializes source load and resolve as one operation', () async {
-    const channel = MethodChannel('test/music-source-serialized');
     final events = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          switch (call.method) {
-            case 'load':
-              final arguments = Map<String, dynamic>.from(
-                call.arguments as Map,
-              );
-              events.add('load:${arguments['id']}');
-              await Future<void>.delayed(const Duration(milliseconds: 10));
-              return {
-                'sources': {
-                  'kw': {
-                    'actions': ['musicUrl'],
-                    'qualitys': ['128k'],
-                  },
-                },
-              };
-            case 'resolve':
-              final marker = events.last.startsWith('load:first')
-                  ? 'first'
-                  : 'second';
-              events.add('resolve:$marker');
-              await Future<void>.delayed(const Duration(milliseconds: 10));
-              return {'url': 'https://audio.test/$marker.mp3'};
-            case 'dispose':
-              return null;
-          }
-          return null;
-        });
-    addTearDown(() async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
-    final runtime = MusicSourceRuntime(Dio(), channel: channel);
+    final engine = FakeMusicSourceEngine();
+    engine.onLoad = (arguments) async {
+      events.add('load:${arguments['id']}');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    };
+    engine.onResolve = (_) async {
+      final marker = events.last.startsWith('load:first') ? 'first' : 'second';
+      events.add('resolve:$marker');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      return {'url': 'https://audio.test/$marker.mp3'};
+    };
+    final runtime = MusicSourceRuntime(Dio(), engine: engine);
     final first = _record('first');
     final second = _record('second');
 
@@ -370,8 +348,7 @@ class _MemorySourceStore extends MusicSourceStore {
 }
 
 class _FakeRuntime extends MusicSourceRuntime {
-  _FakeRuntime(this.responses)
-    : super(Dio(), channel: const MethodChannel('test/fake-source-runtime'));
+  _FakeRuntime(this.responses) : super(Dio());
 
   final Map<String, Object> responses;
   final List<String> calls = [];

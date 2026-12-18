@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="./logo.png" width="112" alt="CyShineMusic Logo">
-  <h1>CyShineMusic</h1>
-  <p>栖弦 - 面向 Android 的自定义源音乐播放器</p>
+  <img src="./logo.png" width="112" alt="CyshineMusic Logo">
+  <h1>CyshineMusic</h1>
+  <p>面向 Android 的自定义源音乐播放器</p>
   <p>
     <a href="https://github.com/KevinllBin/CyShineMusic"><strong>项目主页</strong></a>
     ·
@@ -13,14 +13,14 @@
 </div>
 
 <div align="center">
-  <img src="./screenshots/showcase-player.png" width="760" alt="栖弦播放器展示，蓝色与绿色封面取色界面">
+  <img src="./screenshots/showcase-player.png" width="760" alt="CyshineMusic 播放器展示，蓝色与绿色封面取色界面">
   <br>
-  <img src="./screenshots/showcase-lyrics.png" width="760" alt="栖弦逐字歌词展示，蓝色与粉色歌词界面">
+  <img src="./screenshots/showcase-lyrics.png" width="760" alt="CyshineMusic 逐字歌词展示，蓝色与粉色歌词界面">
 </div>
 
 ## 项目简介
 
-CyShineMusic 是一个使用 Flutter 构建的 Android 音乐客户端，提供自定义源管理、音乐检索、下载管理、本地歌曲库和播放器能力。项目重点放在移动端体验、本地媒体整理、歌词展示和 Material 3 界面。
+CyshineMusic 是一个使用 Flutter 构建的 Android 音乐客户端，提供自定义源管理、音乐检索、下载管理、本地歌曲库和播放器能力。项目重点放在移动端体验、本地媒体整理、歌词展示和 Material 3 界面。
 
 项目不内置或分发任何音乐内容。用户需要自行配置可用的自定义源，并自行确认相关内容来源的合法性。
 
@@ -29,7 +29,7 @@ CyShineMusic 是一个使用 Flutter 构建的 Android 音乐客户端，提供�
 欢迎加入 QQ 群交流使用问题、功能建议和开发想法：`949229928`。
 
 <div align="center">
-  <img src="./screenshots/qq-group.jpg" width="260" alt="CyShineMusic QQ 交流群二维码">
+  <img src="./screenshots/qq-group.jpg" width="260" alt="CyshineMusic QQ 交流群二维码">
   <br>
   <sub>QQ 群：949229928</sub>
 </div>
@@ -96,8 +96,8 @@ flutter build apk --target-platform=android-arm64
 ```
 
 构建渠道由当前 Git 分支自动决定：`main` 生成包名
-`com.cyshine.music`、应用名“栖弦”的正式版，`dev` 生成包名
-`com.cyshine.music.dev`、应用名“栖弦dev”的开发版，两者可同时安装。Release
+`com.cyshine.music`、应用名“CyshineMusic”的正式版，`dev` 生成包名
+`com.cyshine.music.dev`、应用名“CyshineMusic dev”的开发版，两者可同时安装。Release
 构建分别使用固定签名；签名文件配置见 `android/signing/README.md`。
 
 构建产物位于：

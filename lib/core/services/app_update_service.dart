@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pub_semver/pub_semver.dart';
@@ -7,7 +9,12 @@ import '../api/dio_factory.dart';
 import '../storage/settings_store.dart';
 
 const _githubApiBaseUrl = 'https://api.github.com';
-const _latestReleasePath = '/repos/KevinllBin/CyShineMusic/releases/latest';
+const _releasesPath = '/repos/KevinllBin/CyShineMusic/releases';
+
+enum AppReleasePlatform { android, windows }
+
+AppReleasePlatform currentAppReleasePlatform() =>
+    Platform.isWindows ? AppReleasePlatform.windows : AppReleasePlatform.android;
 
 class AppRelease {
   const AppRelease({
@@ -24,33 +31,52 @@ class AppRelease {
 }
 
 class AppUpdateService {
-  AppUpdateService({required Dio dio}) : _dio = dio;
+  AppUpdateService({required Dio dio, AppReleasePlatform? platform})
+    : _dio = dio,
+      _platform = platform ?? currentAppReleasePlatform();
 
   final Dio _dio;
+  final AppReleasePlatform _platform;
 
   Future<AppRelease?> fetchLatestRelease() async {
-    final response = await _dio.get<Object?>(_latestReleasePath);
-    final data = response.data;
-    if (data is! Map) {
-      throw const FormatException('GitHub release response is not an object');
-    }
-    if (data['draft'] == true || data['prerelease'] == true) return null;
-
-    final tagName = data['tag_name']?.toString().trim() ?? '';
-    final pageValue = data['html_url']?.toString().trim() ?? '';
-    final version = parseAppVersion(tagName);
-    final pageUri = Uri.tryParse(pageValue);
-    if (version == null || !_isGithubReleaseUri(pageUri)) {
-      throw const FormatException('GitHub release fields are invalid');
-    }
-
-    final name = data['name']?.toString().trim();
-    return AppRelease(
-      version: version,
-      tagName: tagName,
-      pageUri: pageUri!,
-      title: name == null || name.isEmpty ? tagName : name,
+    final response = await _dio.get<Object?>(
+      _releasesPath,
+      queryParameters: const {'per_page': 30},
     );
+    final data = response.data;
+    if (data is! List) {
+      throw const FormatException('GitHub releases response is not a list');
+    }
+
+    AppRelease? best;
+    for (final item in data) {
+      if (item is! Map) {
+        throw const FormatException('GitHub release entry is not an object');
+      }
+      if (item['draft'] == true || item['prerelease'] == true) continue;
+
+      final tagName = item['tag_name']?.toString().trim() ?? '';
+      final version = parseReleaseTagVersion(tagName, platform: _platform);
+      if (version == null) continue;
+
+      final pageValue = item['html_url']?.toString().trim() ?? '';
+      final pageUri = Uri.tryParse(pageValue);
+      if (!_isGithubReleaseUri(pageUri)) {
+        throw const FormatException('GitHub release fields are invalid');
+      }
+
+      final name = item['name']?.toString().trim();
+      final candidate = AppRelease(
+        version: version,
+        tagName: tagName,
+        pageUri: pageUri!,
+        title: name == null || name.isEmpty ? tagName : name,
+      );
+      if (best == null || candidate.version > best.version) {
+        best = candidate;
+      }
+    }
+    return best;
   }
 }
 
@@ -58,9 +84,10 @@ final appUpdateServiceProvider = Provider<AppUpdateService>((ref) {
   final adapterMode = ref.watch(
     settingsProvider.select((settings) => settings.networkAdapterMode),
   );
-  final dio = _createGithubDio(adapterMode: adapterMode);
+  final platform = currentAppReleasePlatform();
+  final dio = _createGithubDio(adapterMode: adapterMode, platform: platform);
   ref.onDispose(dio.close);
-  return AppUpdateService(dio: dio);
+  return AppUpdateService(dio: dio, platform: platform);
 });
 
 typedef ExternalUriLauncher = Future<bool> Function(Uri uri);
@@ -68,6 +95,34 @@ typedef ExternalUriLauncher = Future<bool> Function(Uri uri);
 final externalUriLauncherProvider = Provider<ExternalUriLauncher>((ref) {
   return (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 });
+
+Version? parseReleaseTagVersion(
+  String tagName, {
+  required AppReleasePlatform platform,
+}) {
+  final trimmed = tagName.trim();
+  final String remainder;
+  switch (platform) {
+    case AppReleasePlatform.windows:
+      if (trimmed.length <= 5 ||
+          !trimmed.toLowerCase().startsWith('win-v')) {
+        return null;
+      }
+      remainder = trimmed.substring(5);
+    case AppReleasePlatform.android:
+      if (trimmed.length <= 1 ||
+          !(trimmed.startsWith('v') || trimmed.startsWith('V'))) {
+        return null;
+      }
+      remainder = trimmed.substring(1);
+  }
+  if (remainder.startsWith('v') || remainder.startsWith('V')) {
+    return null;
+  }
+  final parsed = parseAppVersion(remainder);
+  if (parsed == null || parsed.isPreRelease) return null;
+  return parsed;
+}
 
 Version? parseAppVersion(String value) {
   var normalized = value.trim();
@@ -92,7 +147,14 @@ bool isNewerAppVersion({
   return current != null && latest != null && latest > current;
 }
 
-Dio _createGithubDio({NetworkAdapterMode? adapterMode}) {
+Dio _createGithubDio({
+  NetworkAdapterMode? adapterMode,
+  required AppReleasePlatform platform,
+}) {
+  final userAgent = switch (platform) {
+    AppReleasePlatform.windows => 'CyShineMusic-Windows',
+    AppReleasePlatform.android => 'CyShineMusic-Android',
+  };
   return createDio(
     BaseOptions(
       baseUrl: _githubApiBaseUrl,
@@ -100,10 +162,10 @@ Dio _createGithubDio({NetworkAdapterMode? adapterMode}) {
       receiveTimeout: const Duration(seconds: 8),
       sendTimeout: const Duration(seconds: 5),
       responseType: ResponseType.json,
-      headers: const {
+      headers: {
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'CyShineMusic-Android',
+        'User-Agent': userAgent,
       },
     ),
     adapterMode: adapterMode,
@@ -114,5 +176,7 @@ bool _isGithubReleaseUri(Uri? uri) {
   if (uri == null || uri.scheme != 'https' || uri.host != 'github.com') {
     return false;
   }
-  return uri.path.startsWith('/KevinllBin/CyShineMusic/releases/');
+  return uri.path.toLowerCase().startsWith(
+    '/kevinllbin/cyshinemusic/releases/',
+  );
 }

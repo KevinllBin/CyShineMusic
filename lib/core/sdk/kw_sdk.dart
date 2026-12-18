@@ -69,6 +69,18 @@ class KwSdk {
     return 'https://img2.kuwo.cn/star/albumcover/$short';
   }
 
+  static Future<List<String>> hotWords() async {
+    final body = await SdkHttp.getJson(
+      'https://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo'
+      '&newver=2&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1'
+      '&notrace=0&uid=0&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1',
+      headers: const {'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 9;)'},
+    );
+    final rows = body['tagvalue'];
+    if (rows is! List) throw const FormatException('酷我热搜加载失败');
+    return [for (final row in rows.whereType<Map>()) decodeName(row['key'])];
+  }
+
   static Future<List<String>> tip(String keyword) async {
     final url =
         'https://tips.kuwo.cn/t.s?corp=kuwo&newver=3&p2p=1&notrace=0'

@@ -1,5 +1,5 @@
 name: bass_player
-description: Native BASS playback engine for CyShineMusic.
+description: Native BASS playback engine for CyshineMusic.
 version: 0.1.0
 publish_to: none
 

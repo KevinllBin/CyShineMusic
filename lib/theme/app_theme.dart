@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import 'app_motion.dart';
 import 'color_style.dart';
@@ -18,6 +19,16 @@ class AppTheme {
     'Microsoft YaHei',
   ];
 
+  static List<String> fontFallbackFor({
+    required TargetPlatform platform,
+    Iterable<Locale> locales = const [],
+    String? fontFamily,
+  }) => prism.appFontFamilyFallback(
+    platform: platform,
+    locales: locales,
+    fontFamily: fontFamily,
+  );
+
   static ThemeData light([
     Color seed = designSeed,
     AppColorStyle style = AppColorStyle.fallback,
@@ -31,7 +42,14 @@ class AppTheme {
   static ThemeData fromScheme(
     ColorScheme scheme, {
     AppColorStyle style = AppColorStyle.soft,
-  }) => _buildFromScheme(scheme, style: style);
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
+  }) => _buildFromScheme(
+    scheme,
+    style: style,
+    fontFamily: fontFamily,
+    fontFamilyFallback: fontFamilyFallback,
+  );
 
   /// 用给定风格展开种子色。设置页的风格预览也走这里，保证预览与实际一致。
   static ColorScheme schemeFor(
@@ -92,16 +110,20 @@ class AppTheme {
   static ThemeData _buildFromScheme(
     ColorScheme base, {
     AppColorStyle style = AppColorStyle.soft,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
   }) {
     final scheme = surfaceSchemeFor(base, style);
+    final resolvedFallback = fontFamilyFallback ?? fontFallback;
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
+      fontFamily: fontFamily,
 
       // NavigationBar 会把 32dp 的指示胶囊和标签在这个高度里垂直居中，
       // 内容本身约 52dp；再往下压会被 loose 约束挤扁并溢出到背景之外。
       navigationBarTheme: const NavigationBarThemeData(height: 64),
-      fontFamilyFallback: fontFallback,
+      fontFamilyFallback: resolvedFallback,
       scaffoldBackgroundColor: scheme.surface,
       visualDensity: VisualDensity.standard,
       splashFactory: InkRipple.splashFactory,
@@ -113,6 +135,8 @@ class AppTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: scheme.onSurface,
+          fontFamily: fontFamily,
+          fontFamilyFallback: resolvedFallback,
           fontSize: 22,
           fontWeight: FontWeight.w500,
         ),
@@ -244,6 +268,12 @@ extension AppColorScheme on ColorScheme {
   /// Match Prism's page level; its dark card level uses surfaceContainer.
   Color get appSettingsSurface =>
       brightness == Brightness.dark ? surface : surfaceContainer;
+
+  /// Slightly off-white / elevated dark canvas for the desktop Discovery page
+  /// so white/card tiles retain crisp separation.
+  Color get appDiscoverySurface => brightness == Brightness.dark
+      ? const Color(0xFF19191B)
+      : const Color(0xFFFAFAFA);
 
   Color get appSurface => surfaceContainerLow.withValues(alpha: 1);
 

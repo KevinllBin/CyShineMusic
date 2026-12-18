@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/services/embedded_audio_tags.dart';
+import '../../core/services/m4a_codec_detector.dart';
 import '../../core/services/storage_location.dart';
 
 @immutable
@@ -20,6 +21,7 @@ class LocalSongFileSnapshot {
     this.aliases = const [],
     this.tags,
     this.metadataRead = false,
+    this.audioCodec,
   });
 
   final String path;
@@ -34,30 +36,58 @@ class LocalSongFileSnapshot {
   final List<String> aliases;
   final EmbeddedAudioTags? tags;
   final bool metadataRead;
+  final String? audioCodec;
 
   String get key => localSongPathKey(path);
   String get fingerprint => '${modifiedAt.microsecondsSinceEpoch}:$sizeBytes';
+  bool get needsAudioCodecProbe =>
+      isM4aContainerExtension(extension) &&
+      audioCodec == null &&
+      !isContentLocation(path);
 
-  LocalSongFileSnapshot withMetadata(EmbeddedAudioTags? value) =>
-      LocalSongFileSnapshot(
-        path: path,
-        fileName: fileName,
-        extension: extension,
-        createdAt: createdAt,
-        modifiedAt: modifiedAt,
-        sizeBytes: sizeBytes,
-        directory: directory,
-        contentUri: contentUri,
-        aliases: aliases,
-        tags: value == null
-            ? null
-            : EmbeddedAudioTags(
-                title: value.title,
-                artist: value.artist,
-                album: value.album,
-              ),
-        metadataRead: true,
-      );
+  String get effectiveQualityCode {
+    final codec = audioCodec?.trim().toLowerCase() ?? '';
+    return codec.isNotEmpty ? codec : extension.toLowerCase();
+  }
+
+  LocalSongFileSnapshot withAudioCodec(String? value) => LocalSongFileSnapshot(
+    path: path,
+    fileName: fileName,
+    extension: extension,
+    createdAt: createdAt,
+    modifiedAt: modifiedAt,
+    sizeBytes: sizeBytes,
+    directory: directory,
+    contentUri: contentUri,
+    aliases: aliases,
+    tags: tags,
+    metadataRead: metadataRead,
+    audioCodec: value,
+  );
+
+  LocalSongFileSnapshot withMetadata(
+    EmbeddedAudioTags? value, {
+    String? audioCodec,
+  }) => LocalSongFileSnapshot(
+    path: path,
+    fileName: fileName,
+    extension: extension,
+    createdAt: createdAt,
+    modifiedAt: modifiedAt,
+    sizeBytes: sizeBytes,
+    directory: directory,
+    contentUri: contentUri,
+    aliases: aliases,
+    tags: value == null
+        ? null
+        : EmbeddedAudioTags(
+            title: value.title,
+            artist: value.artist,
+            album: value.album,
+          ),
+    metadataRead: true,
+    audioCodec: audioCodec ?? this.audioCodec,
+  );
 
   LocalSongFileSnapshot retainingMetadata(
     LocalSongFileSnapshot? previous, {
@@ -80,6 +110,7 @@ class LocalSongFileSnapshot {
       aliases: previous.aliases,
       tags: previous.tags,
       metadataRead: previous.metadataRead,
+      audioCodec: previous.audioCodec,
     );
   }
 
@@ -96,6 +127,7 @@ class LocalSongFileSnapshot {
         aliases: values.toSet().toList(),
         tags: tags,
         metadataRead: metadataRead,
+        audioCodec: audioCodec,
       );
 
   factory LocalSongFileSnapshot.fromJson(Map<String, dynamic> json) {
@@ -116,6 +148,7 @@ class LocalSongFileSnapshot {
       aliases:
           (json['aliases'] as List?)?.whereType<String>().toList() ?? const [],
       metadataRead: json['metadataRead'] == true,
+      audioCodec: json['audioCodec'] as String?,
       tags: tags is Map
           ? EmbeddedAudioTags(
               title: tags['title'] as String?,
@@ -137,6 +170,7 @@ class LocalSongFileSnapshot {
     if (contentUri != null) 'contentUri': contentUri,
     if (aliases.isNotEmpty) 'aliases': aliases,
     'metadataRead': metadataRead,
+    if (audioCodec != null) 'audioCodec': audioCodec,
     if (tags != null)
       'tags': {
         'title': tags!.title,

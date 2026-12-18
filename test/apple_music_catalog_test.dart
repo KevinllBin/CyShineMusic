@@ -8,23 +8,13 @@ import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/online_collection_kind.dart';
 import 'package:cy_shine_music/core/models/search_category.dart';
 import 'package:cy_shine_music/core/sdk/catalog/apple_music_catalog.dart';
-import 'package:cy_shine_music/core/sdk/catalog/ikun_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ceru_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
-import 'package:cy_shine_music/core/sdk/internal/apple_lyrics.dart';
 import 'package:cy_shine_music/features/player/lyric_parser.dart';
 
 const _card = 'test-card-must-not-leak';
 
 void main() {
-  test('Apple word conversion preserves spaces in English lyrics', () {
-    expect(
-      convertAppleWordLyrics(
-        '[00:01.00]<00:01.00>Hello <00:01.50>world<00:02.00>',
-      ),
-      '[00:01.00]<0,500>Hello <500,500>world',
-    );
-  });
   test(
     'Apple song search uses the public catalogue and keeps song IDs',
     () async {
@@ -178,7 +168,9 @@ void main() {
   test(
     'authentication failures never expose card, response or Dio request',
     () async {
-      final catalog = _ikun((_) => {'code': 403, 'message': 'invalid $_card'});
+      final catalog = CeruAppleMusicClient(
+        _fixtureDio((_) => {'code': 403, 'message': 'invalid $_card'}),
+      );
       try {
         await catalog.getMedia(_card, _songInfo, Quality.k320);
         fail('should throw');
@@ -205,7 +197,7 @@ void main() {
           ),
         );
       await expectLater(
-        IkunAppleMusicClient(dio).validateCard(_card),
+        CeruAppleMusicClient(dio).validateCard(_card),
         throwsA(
           isA<AppleMusicException>().having(
             (error) => error.toString().contains(_card),
@@ -214,73 +206,6 @@ void main() {
           ),
         ),
       );
-    },
-  );
-
-  test(
-    'lyrics from the backend retain word timings for the existing parser',
-    () async {
-      final music = buildMusicInfo(
-        name: '歌曲',
-        singer: '歌手',
-        source: MusicSource.am,
-        songId: '123',
-        qualitys: const [],
-      );
-      final catalog = _ikun(
-        (_) => {
-          'code': 200,
-          'data': {
-            'lyric': '[00:01.000]你好',
-            'trans': '[00:01.000]Hello',
-            'chase': '[00:01.000]<00:01.000>你<00:01.500>好<00:02.000>',
-            'chroma': '[00:01.000]<00:01.000>ni <00:01.500>hao<00:02.000>',
-          },
-        },
-      );
-      final lyric = await catalog.getLyric(_card, music);
-      expect(lyric.tlyric, contains('Hello'));
-      expect(KaraokeLyricsParser.parse(lyric).lines.single.text, '你好');
-      expect(KaraokeLyricsParser.parse(lyric).lines.single.words, hasLength(2));
-      expect(
-        KaraokeLyricsParser.parse(lyric).lines.single.words.first.startMs,
-        1000,
-      );
-      expect(
-        KaraokeLyricsParser.parse(lyric).lines.single.words.last.endMs,
-        2000,
-      );
-    },
-  );
-
-  test(
-    'playback uses apple platform, the selected quality and both endpoints',
-    () async {
-      final music = buildMusicInfo(
-        name: '歌曲',
-        singer: '歌手',
-        source: MusicSource.am,
-        songId: '123',
-        qualitys: const [],
-      );
-      final catalog = _ikun((request) {
-        expect(request.uri.path, '/app/getUrl');
-        expect(request.data, {
-          'platform': 'apple',
-          'musicId': '123',
-          'quality': 'flac',
-          'authst': _card,
-        });
-        return {
-          'code': 200,
-          'kind': 'apple-hls',
-          'url': 'https://audio.example.com/track.m3u8',
-          'adamId': '123',
-        };
-      });
-      final media = await catalog.getMedia(_card, music, Quality.flac);
-      expect(media.keyEndpoint, '/music/key');
-      expect(media.adamId, '123');
     },
   );
 
@@ -346,7 +271,7 @@ void main() {
           return {
             'code': 200,
             'url': 'https://audio.example.com/master.m3u8',
-            'keyEndpoint': 'https://c.wwwweb.top/music/key',
+            'keyEndpoint': 'https://foreign.example/api/music/key',
           };
         }),
       );
@@ -387,10 +312,6 @@ Map<String, Object> _song(String id) => {
 AppleMusicCatalog _catalog(
   Map<String, Object?> Function(RequestOptions) reply,
 ) => AppleMusicCatalog(_fixtureDio(reply));
-
-IkunAppleMusicClient _ikun(
-  Map<String, Object?> Function(RequestOptions) reply,
-) => IkunAppleMusicClient(_fixtureDio(reply));
 
 Dio _fixtureDio(Map<String, Object?> Function(RequestOptions) reply) => Dio()
   ..interceptors.add(

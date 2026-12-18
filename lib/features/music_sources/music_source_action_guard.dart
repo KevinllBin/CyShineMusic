@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/local_audio_source.dart';
 import '../../core/models/download_capabilities.dart';
-import '../../core/models/apple_music_service.dart';
 import '../../core/models/enums.dart';
 import '../../core/music_sources/music_source_controller.dart';
 import '../../core/storage/apple_music_card_store.dart';
@@ -17,13 +16,9 @@ Future<bool> ensureOnlineMusicSourcesAvailable(
   final container = ProviderScope.containerOf(context, listen: false);
   final requested = sources.toSet();
   if (requested.contains(MusicSource.am)) {
-    var service = AppleMusicService.directory;
     String? card;
     try {
-      service = await container.read(appleMusicServiceProvider.future);
-      if (service != AppleMusicService.directory) {
-        card = await container.read(appleMusicCardFor(service).future);
-      }
+      card = await container.read(ceruAppleMusicCardProvider.future);
     } catch (_) {
       /* Show a safe error below. */
     }
@@ -31,7 +26,7 @@ Future<bool> ensureOnlineMusicSourcesAvailable(
     if (card == null || card.isEmpty) {
       showAppToast(
         context,
-        appleMusicCardRequiredMessage(service),
+        appleMusicCardRequiredMessage,
         type: AppToastType.warning,
       );
       return false;

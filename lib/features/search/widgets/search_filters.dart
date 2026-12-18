@@ -12,7 +12,12 @@ import '../search_controller.dart';
 import 'platform_identity.dart';
 
 class SearchPlatformMenu extends ConsumerWidget {
-  const SearchPlatformMenu({super.key});
+  const SearchPlatformMenu({super.key, this.standaloneSearch = false});
+
+  /// True when mounted on the dedicated Search page (separated from Discovery),
+  /// so the capsule always displays and controls the active search source
+  /// rather than Discovery's platform selection.
+  final bool standaloneSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -22,15 +27,18 @@ class SearchPlatformMenu extends ConsumerWidget {
     final isSearchActive = ref.watch(
       searchControllerProvider.select((s) => s.isSearchActive),
     );
+    final controlsSearch = standaloneSearch || isSearchActive;
     final discoverySource = ref.watch(selectedDiscoverySourceProvider);
-    final enabled = ref.watch(
-      settingsProvider.select((s) => s.enabledSearchSources),
-    );
+    final enabled = ref.watch(effectiveSearchSourcesProvider);
     final order = ref.watch(
       settingsProvider.select((s) => s.discoverySourceOrder),
     );
-    final selected = isSearchActive ? searchSource : discoverySource;
-    final sources = isSearchActive
+    final resolvedSearchSource =
+        searchSource == MusicSource.all || enabled.contains(searchSource)
+        ? searchSource
+        : MusicSource.all;
+    final selected = controlsSearch ? resolvedSearchSource : discoverySource;
+    final sources = controlsSearch
         ? [
             MusicSource.all,
             ...{...order, ...enabled}.where(enabled.contains),
@@ -44,7 +52,7 @@ class SearchPlatformMenu extends ConsumerWidget {
         final selectedLabel = selected.fullName;
         return Semantics(
           button: true,
-          label: '${isSearchActive ? '搜索' : '发现'}平台：$selectedLabel',
+          label: '${controlsSearch ? '搜索' : '发现'}平台：$selectedLabel',
           child: prism.TonalButtonTheme(
             size: prism.TonalButtonSize.bar,
             glass: liquidGlass,
@@ -112,10 +120,10 @@ class SearchPlatformMenu extends ConsumerWidget {
               checked: source == selected,
               executeImmediately: true,
               onPressed: () {
-                if (isSearchActive) {
+                if (controlsSearch) {
                   ref.read(searchControllerProvider.notifier).setSource(source);
                 }
-                if (order.contains(source)) {
+                if (!standaloneSearch && order.contains(source)) {
                   ref.read(selectedDiscoverySourceProvider.notifier).state =
                       source;
                 }

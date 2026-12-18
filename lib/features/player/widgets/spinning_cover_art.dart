@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -24,12 +25,19 @@ class SpinningCoverArt extends ConsumerStatefulWidget {
     required this.size,
     required this.placeholder,
     this.boxShadow,
+    this.blurSigma = 0,
+    this.animateArtwork = true,
   });
 
   final PlayerTrack track;
   final double size;
   final Widget placeholder;
   final List<BoxShadow>? boxShadow;
+  final double blurSigma;
+
+  /// Lets a parent own the whole-track handoff animation. The desktop vinyl
+  /// stage uses this to avoid a second, delayed image fade inside the record.
+  final bool animateArtwork;
 
   @override
   ConsumerState<SpinningCoverArt> createState() => _SpinningCoverArtState();
@@ -110,11 +118,26 @@ class _SpinningCoverArtState extends ConsumerState<SpinningCoverArt>
           ),
           clipBehavior: Clip.antiAlias,
           child: RepaintBoundary(
-            child: PlayerArtworkImage(
-              url: normalized,
-              bytes: widget.track.coverBytes,
-              placeholder: widget.placeholder,
-            ),
+            child: widget.blurSigma > 0
+                ? ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: widget.blurSigma,
+                      sigmaY: widget.blurSigma,
+                      tileMode: TileMode.decal,
+                    ),
+                    child: PlayerArtworkImage(
+                      url: normalized,
+                      bytes: widget.track.coverBytes,
+                      placeholder: widget.placeholder,
+                      animate: widget.animateArtwork,
+                    ),
+                  )
+                : PlayerArtworkImage(
+                    url: normalized,
+                    bytes: widget.track.coverBytes,
+                    placeholder: widget.placeholder,
+                    animate: widget.animateArtwork,
+                  ),
           ),
         ),
       ),
