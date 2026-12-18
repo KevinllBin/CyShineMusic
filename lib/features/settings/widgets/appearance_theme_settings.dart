@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/desktop_window_service.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../theme/liquid_glass_mode.dart';
+import 'app_font_settings.dart';
+import 'app_text_scale_settings.dart';
 import 'settings_action.dart';
 import 'settings_menu.dart';
 import 'theme_color_settings.dart';
@@ -84,6 +86,8 @@ class AppearanceThemeSettings extends ConsumerWidget {
               ),
             ],
           ),
+        const AppFontSettingsSection(),
+        const AppTextScaleSettingsSection(),
       ],
     );
   }

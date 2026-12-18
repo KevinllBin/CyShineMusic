@@ -269,13 +269,20 @@ class WindowsBassBackend {
           'BASS_ChannelGetData',
         );
 
-    final ok = _init(_bassDeviceDefault, 48000, 0, nullptr, nullptr);
+    var ok = _init(_bassDeviceDefault, 48000, 0, nullptr, nullptr);
     if (ok == 0) {
       final code = _errorGetCode();
-      // BASS_ERROR_ALREADY (14) is fine if already initialized in process.
-      if (code != 14) {
+      // BASS_ERROR_ALREADY (14) means a previous Dart isolate (e.g. before a
+      // Flutter hot restart) left BASS initialized in the host process with
+      // potentially active orphaned streams. Free and re-initialize so stale
+      // audio is stopped cleanly instead of playing alongside the new isolate.
+      if (code == 14) {
+        _bassFree();
+        ok = _init(_bassDeviceDefault, 48000, 0, nullptr, nullptr);
+      }
+      if (ok == 0) {
         throw BassPlayerException(
-          code: code,
+          code: _errorGetCode(),
           message: 'BASS_Init failed on Windows',
           operation: 'initialize',
         );

@@ -4,6 +4,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/music_action_glyphs.dart';
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../downloads/download_progress.dart';
 import '../../shell/player_pull_scope.dart';
 import '../player_controller.dart';
@@ -110,7 +111,7 @@ class _SleepTimerButton extends ConsumerWidget {
         : formatSleepTimerRemaining(remaining);
     return _ChromeIconButton(
       key: const ValueKey('player-sleep-timer-button'),
-      icon: const Icon(Icons.timer_outlined),
+      icon: const GlyphIcon(MusicPlayerGlyphs.sleepTimer, fill: 0),
       tooltip: countdown == null ? '定时关闭音乐' : '定时关闭音乐 · 剩余 $countdown',
       onPressed: () => showPlayerSleepTimerSheet(context, ref),
       countdown: countdown,

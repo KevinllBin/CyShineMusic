@@ -20,7 +20,7 @@ void main() {
       '/settings/sources': '音源管理',
       '/settings/equalizer': '均衡器',
       '/playlists': '歌单管理',
-      '/downloads': '下载',
+      '/downloads': '下载管理',
       '/songs/search': '搜索本地歌曲',
       '/discover/leaderboards/kw': '排行榜',
     }.entries) {

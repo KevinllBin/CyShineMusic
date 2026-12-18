@@ -20,6 +20,24 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# Override Flutter's pubspec version when windows/version.txt is present so
+# Windows releases maintain an independent version without touching pubspec.yaml.
+set(WINDOWS_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../version.txt")
+if(EXISTS "${WINDOWS_VERSION_FILE}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WINDOWS_VERSION_FILE}")
+  file(READ "${WINDOWS_VERSION_FILE}" WINDOWS_VERSION_RAW)
+  string(STRIP "${WINDOWS_VERSION_RAW}" WINDOWS_VERSION_RAW)
+  if(WINDOWS_VERSION_RAW MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)\\+([0-9]+)$")
+    set(FLUTTER_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}+${CMAKE_MATCH_4}")
+    set(FLUTTER_VERSION_MAJOR "${CMAKE_MATCH_1}")
+    set(FLUTTER_VERSION_MINOR "${CMAKE_MATCH_2}")
+    set(FLUTTER_VERSION_PATCH "${CMAKE_MATCH_3}")
+    set(FLUTTER_VERSION_BUILD "${CMAKE_MATCH_4}")
+  else()
+    message(FATAL_ERROR "Invalid Windows version in ${WINDOWS_VERSION_FILE}: '${WINDOWS_VERSION_RAW}'. Expected MAJOR.MINOR.PATCH+BUILD.")
+  endif()
+endif()
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
@@ -33,7 +51,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "dwrite.lib")
 # Reserve an 8 MiB default thread stack (matching Linux/macOS/Android) so
 # QuickJS can safely run obfuscated music source scripts with a 4 MiB JS stack.
 target_link_options(${BINARY_NAME} PRIVATE "/STACK:8388608")

@@ -98,6 +98,42 @@ void main() {
     expect(router.routeInformationProvider.value.uri.path, '/playlists/night');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('history tab switches directly without redirecting to songs', (
+    tester,
+  ) async {
+    await _usePhoneViewport(tester);
+    final router = await _pumpApp(tester, initialLocation: '/playlists/night');
+
+    // From /playlists/night (branch 1) -> tap 历史 -> /history (branch 2).
+    await tester.tap(floatingShellTab('历史'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/history');
+
+    // Switch to 发现 -> back to 历史 -> still /history (never /songs).
+    await tester.tap(floatingShellTab('发现'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/');
+
+    await tester.tap(floatingShellTab('历史'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/history');
+
+    // Switch to 设置 -> back to 历史 -> still /history.
+    await tester.tap(floatingShellTab('设置'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/settings');
+
+    await tester.tap(floatingShellTab('历史'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/history');
+
+    // Songs branch still remembers /playlists/night.
+    await tester.tap(floatingShellTab('歌曲'));
+    await _pumpUi(tester);
+    expect(router.routeInformationProvider.value.uri.path, '/playlists/night');
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<GoRouter> _pumpApp(

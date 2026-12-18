@@ -12,6 +12,8 @@ class PrismEnvironment extends StatelessWidget {
     required this.child,
     this.mode = LiquidGlassMode.standard,
     this.wrapLiquidGlass = true,
+    this.fontFamily,
+    this.fontFamilyFallback,
   });
 
   final Widget child;
@@ -22,11 +24,23 @@ class PrismEnvironment extends StatelessWidget {
   /// [child] so changing [LiquidGlassMode] does not rebuild [prism.Theme] or
   /// [prism.MeasureScope].
   final bool wrapLiquidGlass;
+  final String? fontFamily;
+  final List<String>? fontFamilyFallback;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
+    final locales =
+        View.maybeOf(context)?.platformDispatcher.locales ??
+        WidgetsBinding.instance.platformDispatcher.locales;
+    final resolvedFallback =
+        fontFamilyFallback ??
+        AppTheme.fontFallbackFor(
+          platform: defaultTargetPlatform,
+          locales: locales,
+          fontFamily: fontFamily,
+        );
     final content = wrapLiquidGlass
         ? PrismLiquidGlassLayer(mode: mode, child: child)
         : child;
@@ -62,7 +76,8 @@ class PrismEnvironment extends StatelessWidget {
           shadow: scheme.shadow,
           scrim: scheme.scrim,
         ),
-        fontFamilyFallback: AppTheme.fontFallback,
+        fontFamily: fontFamily,
+        fontFamilyFallback: resolvedFallback,
       ),
       child: Builder(
         builder: (context) => prism.MeasureScope(

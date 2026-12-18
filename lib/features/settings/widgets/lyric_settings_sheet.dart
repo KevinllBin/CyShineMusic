@@ -1,9 +1,11 @@
-import 'lyric_font_controls.dart';
-import 'settings_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/services/app_font_service.dart';
 import '../../../core/storage/settings_store.dart';
+import 'lyric_font_controls.dart';
+import 'settings_sheet.dart';
 
 Future<({double weight, double size})> showLyricSettingsSheet(
   BuildContext context, {
@@ -28,7 +30,7 @@ Future<({double weight, double size})> showLyricSettingsSheet(
   return selected;
 }
 
-class _LyricSettingsSheet extends StatefulWidget {
+class _LyricSettingsSheet extends ConsumerStatefulWidget {
   const _LyricSettingsSheet({
     required this.weight,
     required this.size,
@@ -40,10 +42,11 @@ class _LyricSettingsSheet extends StatefulWidget {
   final ValueChanged<({double weight, double size})> onChanged;
 
   @override
-  State<_LyricSettingsSheet> createState() => _LyricSettingsSheetState();
+  ConsumerState<_LyricSettingsSheet> createState() =>
+      _LyricSettingsSheetState();
 }
 
-class _LyricSettingsSheetState extends State<_LyricSettingsSheet> {
+class _LyricSettingsSheetState extends ConsumerState<_LyricSettingsSheet> {
   late double _weight = widget.weight;
   late double _size = widget.size;
   final _weightKey = GlobalKey<LyricStyleControlState>();
@@ -73,6 +76,9 @@ class _LyricSettingsSheetState extends State<_LyricSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final lyricFontFamily = ref.watch(
+      appFontSettingsProvider.select((s) => s.fontFamily),
+    );
     final isDefault =
         _weight == kLyricFontWeightDefault && _size == kLyricFontSizeDefault;
     return SettingsSheetLayout(
@@ -88,7 +94,11 @@ class _LyricSettingsSheetState extends State<_LyricSettingsSheet> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           children: [
-            LyricFontPreview(weight: _weight, size: _size),
+            LyricFontPreview(
+              weight: _weight,
+              size: _size,
+              fontFamily: lyricFontFamily,
+            ),
             const SizedBox(height: 16),
             prism.Card(
               inert: true,
@@ -104,6 +114,7 @@ class _LyricSettingsSheetState extends State<_LyricSettingsSheet> {
                     min: kLyricFontWeightMin,
                     max: kLyricFontWeightMax,
                     step: 100,
+                    fontFamily: lyricFontFamily,
                     onChanged: (value) => _update(weight: value),
                   ),
                   const Padding(
@@ -118,6 +129,7 @@ class _LyricSettingsSheetState extends State<_LyricSettingsSheet> {
                     min: kLyricFontSizeMin,
                     max: kLyricFontSizeMax,
                     step: 1,
+                    fontFamily: lyricFontFamily,
                     onChanged: (value) => _update(size: value),
                   ),
                 ],

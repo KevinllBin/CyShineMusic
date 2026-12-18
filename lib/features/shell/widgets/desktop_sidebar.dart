@@ -215,7 +215,7 @@ class DesktopSidebar extends StatelessWidget {
         path: '/search',
         selected: location == '/search' || location == '/',
         destination: const prism.SidebarDestination(
-          glyph: prism_glyphs.AppGlyphs.search,
+          glyph: MusicActionGlyphs.navSearch,
           label: '搜索',
         ),
       ),
@@ -223,8 +223,16 @@ class DesktopSidebar extends StatelessWidget {
         path: '/downloads',
         selected: location == '/downloads',
         destination: const prism.SidebarDestination(
-          glyph: MusicActionGlyphs.download,
+          glyph: MusicActionGlyphs.navDownloads,
           label: '下载管理',
+        ),
+      ),
+      _SidebarEntry(
+        path: '/history',
+        selected: location == '/history',
+        destination: const prism.SidebarDestination(
+          glyph: prism_glyphs.AppGlyphs.clock,
+          label: '播放历史',
         ),
       ),
       _SidebarEntry(
@@ -232,7 +240,7 @@ class DesktopSidebar extends StatelessWidget {
         selected:
             location == '/settings' || location.startsWith('/settings/'),
         destination: const prism.SidebarDestination(
-          glyph: prism_glyphs.AppGlyphs.settings,
+          glyph: MusicActionGlyphs.navSettings,
           label: '设置',
           dividerBefore: true,
         ),
@@ -242,7 +250,7 @@ class DesktopSidebar extends StatelessWidget {
         selected: false,
         destination: prism.SidebarDestination(
           key: const ValueKey('desktop-sidebar-create-playlist'),
-          glyph: MusicActionGlyphs.playlistAdd,
+          glyph: MusicActionGlyphs.navCreatePlaylist,
           label: '新建歌单',
           dividerBefore: true,
           onTap: _openCreatePlaylistMenu,

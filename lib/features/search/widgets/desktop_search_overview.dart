@@ -350,7 +350,10 @@ class _OverviewCompactSongTileState
                           ),
                     ),
                   ),
-                  DesktopQualityChip(quality: widget.music.bestQuality),
+                  DesktopQualityChip(
+                    quality: widget.music.bestQuality,
+                    source: widget.music.source,
+                  ),
                 ],
               ),
               subtitle: Text(

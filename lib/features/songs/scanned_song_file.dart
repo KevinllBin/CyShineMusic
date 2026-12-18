@@ -16,6 +16,7 @@ class ScannedSongFile {
     required this.sizeBytes,
     this.tags,
     this.metadataRead = false,
+    this.audioCodec,
     String? identityPath,
   }) : _identityPath = identityPath;
 
@@ -30,6 +31,7 @@ class ScannedSongFile {
       sizeBytes: snapshot.sizeBytes,
       tags: snapshot.tags,
       metadataRead: snapshot.metadataRead,
+      audioCodec: snapshot.audioCodec,
     );
   }
 
@@ -43,7 +45,13 @@ class ScannedSongFile {
   final int sizeBytes;
   final EmbeddedAudioTags? tags;
   final bool metadataRead;
+  final String? audioCodec;
   String get fingerprint => '${modifiedAt.microsecondsSinceEpoch}:$sizeBytes';
+
+  String get effectiveQualityCode {
+    final codec = audioCodec?.trim().toLowerCase() ?? '';
+    return codec.isNotEmpty ? codec : extension.toLowerCase();
+  }
 
   LocalSongFileSnapshot toSnapshot() => LocalSongFileSnapshot(
     path: identityPath,
@@ -55,6 +63,7 @@ class ScannedSongFile {
     sizeBytes: sizeBytes,
     tags: tags,
     metadataRead: metadataRead,
+    audioCodec: audioCodec,
   );
 
   String get baseName => _baseNameOf(fileName);

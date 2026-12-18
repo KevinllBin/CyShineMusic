@@ -158,7 +158,7 @@ class _DesktopSearchViewState extends ConsumerState<DesktopSearchView> {
       singer: pick(tags?.artist, file.artist),
       albumName: pick(tags?.album, ''),
       sourceCode: MusicSource.all.code,
-      qualityCode: file.extension.toLowerCase(),
+      qualityCode: file.effectiveQualityCode,
       status: DownloadHistoryStatus.completed,
       createdAt: file.createdAt,
       modifiedAt: file.modifiedAt,

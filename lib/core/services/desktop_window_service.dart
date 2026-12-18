@@ -3,6 +3,19 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// A single installed Windows font family returned by DirectWrite.
+@immutable
+class SystemFontFamily {
+  const SystemFontFamily({required this.family, required this.displayName});
+
+  /// Canonical DirectWrite family name (e.g. `Microsoft YaHei`) passed to
+  /// Flutter's `TextStyle.fontFamily`.
+  final String family;
+
+  /// User-locale display name (e.g. `微软雅黑`), falling back to [family].
+  final String displayName;
+}
+
 /// A single entry in the native Windows system tray context menu.
 @immutable
 class DesktopTrayMenuItem {
@@ -409,6 +422,40 @@ class DesktopWindowService {
       return null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Enumerates installed Windows font families via DirectWrite
+  /// (`IDWriteFactory::GetSystemFontCollection`).
+  static Future<List<SystemFontFamily>> getSystemFonts() async {
+    if (!isSupported) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<Object?>>('getSystemFonts');
+      if (raw == null || raw.isEmpty) return const [];
+      final fonts = <SystemFontFamily>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final family = (item['family'] as String?)?.trim() ?? '';
+        if (family.isEmpty) continue;
+        final displayName = (item['displayName'] as String?)?.trim();
+        fonts.add(
+          SystemFontFamily(
+            family: family,
+            displayName:
+                (displayName == null || displayName.isEmpty) ? family : displayName,
+          ),
+        );
+      }
+      fonts.sort(
+        (a, b) => a.displayName.toLowerCase().compareTo(
+          b.displayName.toLowerCase(),
+        ),
+      );
+      return fonts;
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
     }
   }
 }

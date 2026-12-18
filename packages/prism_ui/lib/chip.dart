@@ -74,6 +74,7 @@ class TonalChip extends StatelessWidget {
   final String label;
   final Color color;
   final Color foregroundColor;
+  final OutlinedBorder shape;
   final VoidCallback? onPressed;
 
   const TonalChip({
@@ -81,6 +82,7 @@ class TonalChip extends StatelessWidget {
     required this.label,
     required this.color,
     required this.foregroundColor,
+    this.shape = AppShape.sm,
     this.onPressed,
   });
 
@@ -109,13 +111,13 @@ class TonalChip extends StatelessWidget {
     final onPressed = this.onPressed;
     if (onPressed == null) {
       return DecoratedBox(
-        decoration: ShapeDecoration(color: color, shape: AppShape.sm),
+        decoration: ShapeDecoration(color: color, shape: shape),
         child: content,
       );
     }
     return PressSurface(
       fill: color,
-      shape: AppShape.sm,
+      shape: shape,
       inkColor: foregroundColor,
       childFills: true,
       onPressed: onPressed,

@@ -59,8 +59,8 @@ void openPlayer(BuildContext context, {required String returnLocation}) {
   }
 }
 
-/// Both navigation styles use the original logical tab indices (0, 1, 3),
-/// regardless of where their buttons are displayed.
+/// Both navigation styles use the 4 logical tab indices (0: discovery,
+/// 1: songs, 2: history, 3: settings) matching `StatefulShellRoute` branches.
 void navigateToShellTab(
   BuildContext context,
   WidgetRef ref,
@@ -73,7 +73,7 @@ void navigateToShellTab(
   final switchesTab = toolbarIndexFor(location) != targetIndex;
   final navigation = ShellTabNavigationScope.maybeOf(context);
   if (switchesTab && navigation != null) {
-    navigation.goBranch(targetIndex == 3 ? 2 : targetIndex);
+    navigation.goBranch(targetIndex);
     return;
   }
   final target = switchesTab

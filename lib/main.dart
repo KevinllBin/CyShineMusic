@@ -11,6 +11,7 @@ import 'app.dart';
 import 'core/services/app_logger.dart';
 import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
+import 'core/services/app_font_service.dart';
 import 'core/storage/settings_store.dart';
 import 'features/player/player_audio_handler.dart';
 import 'features/player/player_controller.dart';
@@ -32,6 +33,7 @@ Future<void> main() async {
 
 Future<void> _startApp() async {
   final prefs = await SharedPreferences.getInstance();
+  await AppFontSettingsNotifier.restoreBeforeRunApp(prefs);
   AppLogger.configureRecording(prefs);
   await AppLogger.logEnvironment();
   DebugPaintGuard.install();

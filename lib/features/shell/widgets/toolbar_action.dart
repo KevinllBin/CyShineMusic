@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
 
 import '../../../theme/app_motion.dart';
 import 'playback_glyph.dart';
@@ -38,17 +39,19 @@ class ToolbarAction extends StatefulWidget {
     super.key,
     required this.tooltip,
     required this.label,
-    required this.icon,
+    this.icon,
+    this.glyph,
     required this.onPressed,
     required this.width,
     required this.height,
     this.selected = false,
     this.animatedPlayback = false,
-  });
+  }) : assert(icon != null || glyph != null);
 
   final String tooltip;
   final String label;
-  final IconData icon;
+  final IconData? icon;
+  final prism_icons.Glyph? glyph;
   final VoidCallback? onPressed;
   final double width;
   final double height;
@@ -120,6 +123,13 @@ class _ToolbarActionState extends State<ToolbarAction>
                   child: Center(
                     child: widget.animatedPlayback
                         ? AnimatedPlaybackGlyph(color: foregroundColor)
+                        : widget.glyph != null
+                        ? prism_icons.GlyphIcon(
+                            widget.glyph!,
+                            color: foregroundColor,
+                            size: iconSize,
+                            fill: selected ? 1 : 0,
+                          )
                         : Icon(
                             widget.icon,
                             color: foregroundColor,

@@ -10,6 +10,7 @@ import '../../../core/models/playlist_info.dart';
 import '../../../core/services/app_logger.dart';
 import '../../../core/ui/app_toast.dart';
 import '../../downloads/download_history_entry.dart';
+import '../../history/playback_history_store.dart';
 import '../../music_sources/music_source_action_guard.dart';
 import '../../player/player_controller.dart';
 import '../../playlists/playlist_models.dart';
@@ -55,6 +56,18 @@ Future<void> playOnlineCollectionFromDiscovery(
     final player = ref.read(playerControllerProvider.notifier);
     final api = ref.read(musicApiProvider);
     final playback = player.playFromPlaylistQueue(firstEntry, queue);
+    unawaited(
+      ref
+          .read(playbackHistoryProvider.notifier)
+          .recordCollection(
+            kind: kind,
+            id: playlist.id,
+            name: playlist.name,
+            source: playlist.source,
+            coverUrl: playlist.coverUrl,
+            route: onlineCollectionRoute(kind, playlist.source, playlist.id),
+          ),
+    );
 
     if (playlist.tracks.length < playlist.totalTracks) {
       unawaited(

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
 
+import '../../../core/ui/music_action_glyphs.dart';
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../player_controller.dart';
 import 'karaoke_lyrics_view.dart';
@@ -61,15 +64,15 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
     if (vm.lyricLoading) {
       transitionKey = 'lyric-loading';
       child = const _LyricStatus(
-        icon: Icons.graphic_eq_rounded,
+        glyph: MusicPlayerGlyphs.equalizer,
         title: '歌词加载中',
       );
     } else if (vm.lyrics.isEmpty) {
       transitionKey = 'lyric-empty';
       child = _LyricStatus(
-        icon: localWithoutLyrics
-            ? Icons.library_music_rounded
-            : Icons.lyrics_outlined,
+        glyph: localWithoutLyrics
+            ? MusicActionGlyphs.sidebarSongs
+            : MusicPlayerGlyphs.lyrics,
         title: localWithoutLyrics ? '本地播放' : '暂无歌词',
         subtitle: localWithoutLyrics ? '未找到歌词' : null,
       );
@@ -215,8 +218,8 @@ class _LyricsTranslationToggle extends StatelessWidget {
                         turns: showTranslation ? 0 : -0.08,
                         duration: duration,
                         curve: AppMotion.emphasized,
-                        child: Icon(
-                          Icons.translate_rounded,
+                        child: prism_icons.GlyphIcon(
+                          MusicPlayerGlyphs.translate,
                           color: playerInk(context).withValues(alpha: 0.76),
                           size: 16,
                         ),
@@ -266,9 +269,9 @@ class _LyricsTranslationToggle extends StatelessWidget {
 }
 
 class _LyricStatus extends StatelessWidget {
-  const _LyricStatus({required this.icon, required this.title, this.subtitle});
+  const _LyricStatus({required this.glyph, required this.title, this.subtitle});
 
-  final IconData icon;
+  final prism_icons.Glyph glyph;
   final String title;
   final String? subtitle;
 
@@ -280,7 +283,11 @@ class _LyricStatus extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 42, color: playerMuted(context)),
+            prism_icons.GlyphIcon(
+              glyph,
+              size: 40,
+              color: playerMuted(context),
+            ),
             const SizedBox(height: 12),
             Text(
               title,

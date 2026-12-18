@@ -8,8 +8,8 @@ final packageInfoProvider = FutureProvider<PackageInfo>((ref) {
   return PackageInfo.fromPlatform();
 });
 
-final appVersionLabelProvider = Provider<String>((ref) {
-  final version = ref
+final appVersionProvider = Provider<String>((ref) {
+  return ref
       .watch(packageInfoProvider)
       .maybeWhen(
         data: (info) {
@@ -18,6 +18,8 @@ final appVersionLabelProvider = Provider<String>((ref) {
         },
         orElse: () => fallbackAppVersion,
       );
+});
 
-  return '$appDisplayName $version';
+final appVersionLabelProvider = Provider<String>((ref) {
+  return '$appDisplayName ${ref.watch(appVersionProvider)}';
 });

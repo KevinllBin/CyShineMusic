@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
 import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
 import '../../../core/ui/app_toast.dart';
 import '../../../core/ui/music_action_glyphs.dart';
+import '../../../core/ui/music_player_glyphs.dart';
+import '../../../core/ui/music_settings_glyphs.dart';
 import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../playlists/widgets/add_music_to_playlist.dart';
 import '../../search/widgets/quality_picker_sheet.dart';
@@ -32,16 +35,17 @@ String formatDesktopPlayerTime(Duration value) {
   return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
 }
 
-IconData desktopPlaybackModeIcon(PlayerPlaybackMode mode) => switch (mode) {
-  PlayerPlaybackMode.sequence => Icons.repeat_rounded,
-  PlayerPlaybackMode.shuffle => Icons.shuffle_rounded,
-  PlayerPlaybackMode.repeatOne => Icons.repeat_one_rounded,
-};
+prism_icons.Glyph desktopPlaybackModeGlyph(PlayerPlaybackMode mode) =>
+    switch (mode) {
+      PlayerPlaybackMode.sequence => MusicPlayerGlyphs.modeRepeat,
+      PlayerPlaybackMode.shuffle => MusicPlayerGlyphs.modeShuffle,
+      PlayerPlaybackMode.repeatOne => MusicPlayerGlyphs.modeRepeatOne,
+    };
 
-IconData desktopVolumeIcon(double effectiveVolume) {
-  if (effectiveVolume <= 0.001) return Icons.volume_off_rounded;
-  if (effectiveVolume < 0.5) return Icons.volume_down_rounded;
-  return Icons.volume_up_rounded;
+prism_icons.Glyph desktopVolumeGlyph(double effectiveVolume) {
+  if (effectiveVolume <= 0.001) return MusicPlayerGlyphs.volumeOff;
+  if (effectiveVolume < 0.5) return MusicPlayerGlyphs.volumeDown;
+  return MusicPlayerGlyphs.volumeUp;
 }
 
 String desktopQualityBadgeText(PlayerTrack? track) {
@@ -63,7 +67,9 @@ String desktopQualityBadgeText(PlayerTrack? track) {
     };
   }
   final raw = track.qualityLabel.trim();
-  return raw.isEmpty ? (track.isLocal ? '本地' : '标准') : raw;
+  if (raw.isEmpty) return track.isLocal ? '本地' : '标准';
+  final isAsciiToken = RegExp(r'^[a-zA-Z0-9_+. -]+$').hasMatch(raw);
+  return isAsciiToken ? raw.toUpperCase() : raw;
 }
 
 /// Click-to-open PrismUI volume popover button used by both the desktop
@@ -155,11 +161,11 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
 
   @override
   Widget build(BuildContext context) {
-    final (muted, percent, icon) = ref.watch(
+    final (muted, percent, volumeGlyph) = ref.watch(
       desktopVolumeProvider.select((s) => (
         s.muted,
         (s.effectiveVolume * 100).round(),
-        desktopVolumeIcon(s.effectiveVolume),
+        desktopVolumeGlyph(s.effectiveVolume),
       )),
     );
     final scheme = Theme.of(context).colorScheme;
@@ -184,7 +190,7 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
                 color: fg,
                 onPressed: _togglePopover,
                 child: DesktopCapsuleLabeledGlyph(
-                  icon: Icon(icon, size: 19, color: fg),
+                  icon: prism_icons.GlyphIcon(volumeGlyph, size: 19, color: fg),
                   label: '$percent',
                   labelColor: widget.labelColor ?? fg.withValues(alpha: 0.72),
                 ),
@@ -203,7 +209,11 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(icon, size: 19, color: fg),
+                          prism_icons.GlyphIcon(
+                            volumeGlyph,
+                            size: 19,
+                            color: fg,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             '$percent',
@@ -284,8 +294,8 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
                     minimumSize: const Size.square(32),
                     padding: EdgeInsets.zero,
                   ),
-                  icon: Icon(
-                    desktopVolumeIcon(effective),
+                  icon: prism_icons.GlyphIcon(
+                    desktopVolumeGlyph(effective),
                     size: 18,
                     color: volState.muted
                         ? scheme.onSurfaceVariant
@@ -351,7 +361,7 @@ List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
     if (showTranslation != null)
       prism.PopupMenuItem(
         label: showTranslation ? '隐藏歌词翻译' : '显示歌词翻译',
-        leading: const Icon(Icons.translate_rounded, size: 18),
+        glyph: MusicPlayerGlyphs.translate,
         executeImmediately: true,
         onPressed: () {
           final notifier = ref.read(
@@ -365,7 +375,7 @@ List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
       subtitle: sleepRemaining == null
           ? null
           : '剩余 ${formatSleepTimerRemaining(sleepRemaining)}',
-      glyph: prism_glyphs.AppGlyphs.clock,
+      glyph: MusicPlayerGlyphs.sleepTimer,
       executeImmediately: true,
       onPressed: () => unawaited(showPlayerSleepTimerSheet(context, ref)),
     ),
@@ -448,7 +458,7 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
         prism.PopupMenuItem(
           label: '切换音质',
           subtitle: playerQualityLabel(track),
-          leading: const Icon(Icons.high_quality_rounded, size: 18),
+          glyph: MusicSettingsGlyphs.audioQuality,
           subItems: [
             for (final option in qualityOptions)
               prism.PopupMenuItem(
@@ -486,7 +496,7 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
       subtitle: sleepRemaining == null
           ? null
           : '剩余 ${formatSleepTimerRemaining(sleepRemaining)}',
-      glyph: prism_glyphs.AppGlyphs.clock,
+      glyph: MusicPlayerGlyphs.sleepTimer,
       section: hasOnlineActions ? const prism.PopupMenuSection() : null,
       executeImmediately: true,
       onPressed: () => unawaited(showPlayerSleepTimerSheet(context, ref)),
