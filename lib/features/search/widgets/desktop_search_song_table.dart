@@ -496,30 +496,7 @@ class _DesktopSearchSongRowState extends ConsumerState<_DesktopSearchSongRow> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12.5, color: mutedColor),
         ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox.square(
-            dimension: 15,
-            child: FittedBox(
-              child: MusicPlatformIcon(source: widget.music.source),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              widget.music.source.shortName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
-      ),
+      MusicPlatformBadge(source: widget.music.source),
       _buildTrailingCell(
         scheme: scheme,
         subtleColor: subtleColor,
