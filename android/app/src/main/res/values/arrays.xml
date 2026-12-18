@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Capabilities advertised to Lyricon: word-timed (karaoke) lyrics and
+         line translations. Both are always sent when the lyric source has
+         them; the tags are display-only metadata. -->
+    <string-array name="lyricon_module_tags">
+        <item>$syllable</item>
+        <item>$translation</item>
+    </string-array>
+</resources>

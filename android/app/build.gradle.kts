@@ -151,4 +151,10 @@ dependencies {
     // our app channel uses the same runtime classes but avoids returning the
     // whole edited audio file through MethodChannel.
     compileOnly("net.jthink:jaudiotagger:3.0.1")
+
+    // Lyricon (词幕) provider bridge: pushes song/lyric/playback state to the
+    // Lyricon center service injected into System UI by its LSPosed module.
+    implementation("io.github.proify.lyricon:provider:0.1.70")
+    // The provider AAR calls kotlinx.coroutines but does not publish it.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

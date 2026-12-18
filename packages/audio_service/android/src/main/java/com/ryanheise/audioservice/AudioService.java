@@ -135,6 +135,15 @@ public class AudioService extends MediaBrowserServiceCompat {
             builder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration);
         if (artUri != null) {
             builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, artUri);
+            // SystemUI consumers (e.g. Lyricon's status-bar cover) read the
+            // artwork bitmap from the media session metadata, not the URI.
+            // Load local file/content artwork eagerly so covers show up there.
+            Bitmap artBitmap = loadArtBitmap(artUri, null);
+            if (artBitmap != null) {
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artBitmap);
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artBitmap);
+                builder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artBitmap);
+            }
         }
         if (playable != null)
             builder.putLong("playable_long", playable ? 1 : 0);

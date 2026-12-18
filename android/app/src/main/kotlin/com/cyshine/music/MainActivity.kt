@@ -50,6 +50,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingAudioUri: Uri? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var screenCorners: ScreenCornersBridge? = null
+    private var lyriconBridge: LyriconBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +92,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        lyriconBridge?.dispose()
+        lyriconBridge = null
         screenCorners?.dispose()
         screenCorners = null
         unregisterDisplayListener()
@@ -100,6 +103,11 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         screenCorners = ScreenCornersBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        LyriconBridge(applicationContext).also { bridge ->
+            lyriconBridge = bridge
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LyriconBridge.CHANNEL)
+                .setMethodCallHandler(bridge)
+        }
         if (!flutterEngine.plugins.has(ArtworkColorsPlugin::class.java)) {
             flutterEngine.plugins.add(ArtworkColorsPlugin())
         }
