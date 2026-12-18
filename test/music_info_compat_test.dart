@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
+
+import 'helpers/fake_music_source_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -102,51 +103,32 @@ void main() {
     });
   });
 
-  test(
-    'runtime sends the flat compatibility object to the native bridge',
-    () async {
-      const channel = MethodChannel('test/music_source_runtime');
-      Map<Object?, Object?>? resolveArguments;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'resolve') {
-              resolveArguments = Map<Object?, Object?>.from(
-                call.arguments as Map,
-              );
-              return <String, dynamic>{
-                'url': 'https://audio.example.test/song.mp3',
-              };
-            }
-            return null;
-          });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
-      });
+  test('runtime sends the flat compatibility object to QuickJS', () async {
+    Map<String, dynamic>? resolveArguments;
+    final engine = FakeMusicSourceEngine();
+    engine.onResolve = (arguments) {
+      resolveArguments = arguments;
+      return {'url': 'https://audio.example.test/song.mp3'};
+    };
+    final runtime = MusicSourceRuntime(Dio(), engine: engine);
+    final music = _music(
+      source: MusicSource.kg,
+      songId: 1357,
+      hash: 'REAL_HASH',
+    );
+    final resolved = await runtime.resolve(music: music, quality: Quality.flac);
 
-      final runtime = MusicSourceRuntime(Dio(), channel: channel);
-      final music = _music(
-        source: MusicSource.kg,
-        songId: 1357,
-        hash: 'REAL_HASH',
-      );
-      final resolved = await runtime.resolve(
-        music: music,
-        quality: Quality.flac,
-      );
-
-      expect(resolved.url, 'https://audio.example.test/song.mp3');
-      expect(resolveArguments?['source'], 'kg');
-      expect(resolveArguments?['quality'], 'flac');
-      final old = Map<Object?, Object?>.from(
-        resolveArguments?['musicInfo'] as Map,
-      );
-      expect(old['songmid'], 1357);
-      expect(old['hash'], 'REAL_HASH');
-      expect(old, isNot(contains('meta')));
-      expect(old, isNot(contains('id')));
-    },
-  );
+    expect(resolved.url, 'https://audio.example.test/song.mp3');
+    expect(resolveArguments?['source'], 'kg');
+    expect(resolveArguments?['quality'], 'flac');
+    final old = Map<Object?, Object?>.from(
+      resolveArguments?['musicInfo'] as Map,
+    );
+    expect(old['songmid'], 1357);
+    expect(old['hash'], 'REAL_HASH');
+    expect(old, isNot(contains('meta')));
+    expect(old, isNot(contains('id')));
+  });
 }
 
 MusicInfo _music({

@@ -47,9 +47,9 @@ class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val adamId = call.argument<String>("adamId").orEmpty()
                 val endpoint = call.argument<String>("keyEndpoint").orEmpty()
                 val card = call.argument<String>("card").orEmpty()
-                val service = ApplePlaybackService.fromWireName(call.argument<String>("service"))
                 val codec = call.argument<String>("codec")
-                if (service == null || !url.startsWith("https://") || card.isEmpty() || !Regex("\\d+").matches(adamId)) {
+                if (call.argument<String>("service") != "ceru" || !url.startsWith("https://") ||
+                    card.isEmpty() || !Regex("\\d+").matches(adamId)) {
                     result.error("APPLE_ARGUMENTS", "Apple Music 播放信息无效", null)
                     return
                 }
@@ -64,7 +64,7 @@ class AppleMusicStreamPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         val timings = ConcurrentHashMap<String, Any>()
                         try {
                             withTimeout(90_000) {
-                                prepared = AppleTrackPreparer(timings = timings).prepare(url, adamId, endpoint, card, service, codec)
+                                prepared = AppleTrackPreparer(timings = timings).prepare(url, adamId, endpoint, card, codec)
                             }
                             val reader = AppleVirtualTrackReader(checkNotNull(prepared))
                             val address = synchronized(lock) {

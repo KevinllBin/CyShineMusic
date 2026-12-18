@@ -10,7 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/artwork_disk_cache.dart';
 import '../../core/services/embedded_artwork_cache.dart';
+import '../../core/services/embedded_audio_tags.dart';
 import '../../core/services/local_audio_library_events.dart';
+import '../../core/services/m4a_codec_detector.dart';
 import '../../core/services/permission_service.dart';
 import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
@@ -67,7 +69,9 @@ class LocalSongScanCache extends ChangeNotifier {
         );
         _registerArtwork();
         notifyListeners();
-        if (!Platform.isAndroid || _snapshot!.backend == 'compatibility') {
+        if (!Platform.isAndroid ||
+            _snapshot!.backend == 'compatibility' ||
+            (_snapshot?.files.any((f) => f.needsAudioCodecProbe) ?? false)) {
           _warmMetadata();
         }
         unawaited(
@@ -86,7 +90,7 @@ class LocalSongScanCache extends ChangeNotifier {
     String? directory,
     List<String>? directories,
   }) async {
-    final selected = _scanRoots(directory, directories);
+    final selected = _resolveScanRoots(directory, directories);
     await ensureLoaded();
     if (_disposed) return;
     final current = _snapshot;
@@ -106,12 +110,18 @@ class LocalSongScanCache extends ChangeNotifier {
     await refresh(directories: selected);
   }
 
-  Future<void> refresh({String? directory, List<String>? directories}) async {
-    final selected = _scanRoots(directory, directories);
+  Future<void> refresh({
+    String? directory,
+    List<String>? directories,
+    bool forceReloadMetadata = false,
+  }) async {
+    final selected = _resolveScanRoots(directory, directories);
     await ensureLoaded();
     if (_disposed) return;
     final running = _scanFuture;
-    if (running != null && listEquals(_scanDirectories, selected)) {
+    if (running != null &&
+        !forceReloadMetadata &&
+        listEquals(_scanDirectories, selected)) {
       return running;
     }
     final generation = ++_scanGeneration;
@@ -121,6 +131,7 @@ class LocalSongScanCache extends ChangeNotifier {
       selected,
       generation,
       startedRevision,
+      forceReloadMetadata: forceReloadMetadata,
     );
     _scanFuture = future;
     await future;
@@ -129,8 +140,9 @@ class LocalSongScanCache extends ChangeNotifier {
   Future<void> _scanDirectoryContents(
     List<String> directories,
     int generation,
-    int startedRevision,
-  ) async {
+    int startedRevision, {
+    bool forceReloadMetadata = false,
+  }) async {
     final watch = Stopwatch()..start();
     final previous = {
       for (final file in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
@@ -139,7 +151,7 @@ class LocalSongScanCache extends ChangeNotifier {
     try {
       final result = await LocalSongScanner.scan(
         directories,
-        previous,
+        forceReloadMetadata ? const {} : previous,
         () => _disposed || generation != _scanGeneration,
       );
       if (_disposed || generation != _scanGeneration) return;
@@ -147,16 +159,18 @@ class LocalSongScanCache extends ChangeNotifier {
       final errors = result.errors;
       // Retain metadata completed during enumeration, then merge file operations
       // newer than this scan. A successful deletion always wins over old rows.
-      final latest = {
-        for (final row in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
-          row.key: row,
-      };
-      for (final entry in files.entries.toList()) {
-        if (entry.value.contentUri == null) {
-          files[entry.key] = entry.value.retainingMetadata(
-            latest[entry.key],
-            retryEmpty: true,
-          );
+      if (!forceReloadMetadata) {
+        final latest = {
+          for (final row in _snapshot?.files ?? const <LocalSongFileSnapshot>[])
+            row.key: row,
+        };
+        for (final entry in files.entries.toList()) {
+          if (entry.value.contentUri == null) {
+            files[entry.key] = entry.value.retainingMetadata(
+              latest[entry.key],
+              retryEmpty: true,
+            );
+          }
         }
       }
       for (final entry in _mutations.entries) {
@@ -188,8 +202,15 @@ class LocalSongScanCache extends ChangeNotifier {
       }
       for (final old in previous.values) {
         final next = files[old.key];
-        if (next == null || next.fingerprint != old.fingerprint) {
+        if (forceReloadMetadata ||
+            next == null ||
+            next.fingerprint != old.fingerprint) {
           EmbeddedArtworkCache.evictPath(old.path);
+        }
+      }
+      if (forceReloadMetadata) {
+        for (final file in files.values) {
+          EmbeddedArtworkCache.evictPath(file.path);
         }
       }
       final enumerationMs = watch.elapsedMilliseconds;
@@ -247,7 +268,12 @@ class LocalSongScanCache extends ChangeNotifier {
         return;
       }
       final key = file.key;
-      final row = event.tags == null ? file : file.withMetadata(event.tags);
+      var row = event.tags == null ? file : file.withMetadata(event.tags);
+      if (row.needsAudioCodecProbe) {
+        final detected = await detectM4aAudioCodec(row.path);
+        if (_disposed || _eventRevisions[eventKey] != revision) return;
+        row = row.withAudioCodec(detected ?? row.extension.toLowerCase());
+      }
       _mutations[key] = (revision: revision, file: row);
       for (final alias in row.aliases) {
         _aliases[localSongPathKey(alias)] = key;
@@ -324,15 +350,19 @@ class LocalSongScanCache extends ChangeNotifier {
     }
   }
 
+  bool _needsMetadataRead(LocalSongFileSnapshot file) =>
+      (!Platform.isAndroid || _snapshot?.backend == 'compatibility') &&
+      !file.metadataRead &&
+      !isContentLocation(file.path);
+
+  bool _needsHydration(LocalSongFileSnapshot file) =>
+      _needsMetadataRead(file) || file.needsAudioCodecProbe;
+
   void _warmMetadata() {
     if (_disposed || _metadataFuture != null) return;
     _metadataFuture = _hydrateMetadata().whenComplete(() {
       _metadataFuture = null;
-      if (!_disposed &&
-          (_snapshot?.files.any(
-                (file) => !file.metadataRead && !isContentLocation(file.path),
-              ) ??
-              false)) {
+      if (!_disposed && (_snapshot?.files.any(_needsHydration) ?? false)) {
         _warmMetadata();
       }
     });
@@ -343,31 +373,44 @@ class LocalSongScanCache extends ChangeNotifier {
     var read = 0;
     while (!_disposed) {
       final pending =
-          _snapshot?.files
-              .where(
-                (file) => !file.metadataRead && !isContentLocation(file.path),
-              )
-              .take(2)
-              .toList() ??
-          [];
+          _snapshot?.files.where(_needsHydration).take(2).toList() ?? [];
       if (pending.isEmpty) break;
       await Future.wait(
         pending.map((file) async {
-          final tags = await EmbeddedArtworkCache.readForIndex(
-            file.path,
-            version: file.fingerprint,
-          );
+          final readTags = _needsMetadataRead(file);
+          final probeCodec = file.needsAudioCodecProbe;
+          final tagsFuture = readTags
+              ? EmbeddedArtworkCache.readForIndex(
+                  file.path,
+                  version: file.fingerprint,
+                )
+              : Future<EmbeddedAudioTags?>.value(null);
+          final codecFuture = probeCodec
+              ? detectM4aAudioCodec(file.path)
+              : Future<String?>.value(null);
+          final tags = await tagsFuture;
+          final detectedCodec = await codecFuture;
           if (_disposed) return;
           final current = _snapshot;
           if (current == null) return;
           final index = current.files.indexWhere((row) => row.key == file.key);
-          if (index < 0 ||
-              current.files[index].fingerprint != file.fingerprint ||
-              current.files[index].metadataRead) {
-            return;
+          if (index < 0) return;
+          final existing = current.files[index];
+          if (existing.fingerprint != file.fingerprint) return;
+
+          var updated = existing;
+          if (readTags && !existing.metadataRead) {
+            updated = updated.withMetadata(tags);
           }
+          if (probeCodec && existing.audioCodec == null) {
+            updated = updated.withAudioCodec(
+              detectedCodec ?? existing.extension.toLowerCase(),
+            );
+          }
+          if (identical(updated, existing)) return;
+
           final files = [...current.files];
-          files[index] = current.files[index].withMetadata(tags);
+          files[index] = updated;
           _snapshot = current.withFiles(files);
           read++;
           _notifyTimer ??= Timer(const Duration(milliseconds: 120), () {
@@ -397,7 +440,7 @@ class LocalSongScanCache extends ChangeNotifier {
   }) async {
     if (_disposed) return;
     _snapshot = LocalSongScanSnapshot(
-      directories: _scanRoots(directory, directories),
+      directories: _resolveScanRoots(directory, directories),
       cachedAt: DateTime.now(),
       files: List.unmodifiable(files),
       error: error,
@@ -406,6 +449,14 @@ class LocalSongScanCache extends ChangeNotifier {
     _registerArtwork();
     notifyListeners();
     await flush();
+  }
+
+  List<String> _resolveScanRoots(String? directory, List<String>? directories) {
+    final explicit =
+        directories ?? (directory == null ? null : <String>[directory]);
+    final candidates =
+        explicit ?? _directories?.call() ?? _snapshot?.directories ?? const [];
+    return _scanRoots(null, candidates);
   }
 
   void _scheduleSave() {

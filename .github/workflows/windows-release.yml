@@ -1,0 +1,112 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - 'win-v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Windows release packages
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Validate Windows version
+        shell: pwsh
+        run: |
+          $raw = (Get-Content -LiteralPath windows/version.txt -Raw).Trim()
+          if ($raw -notmatch '^(\d+\.\d+\.\d+)\+(\d+)$') {
+            Write-Error "Invalid Windows version in windows/version.txt: '$raw'"
+            exit 1
+          }
+          $winVersion = $Matches[1]
+          $winBuild = $Matches[2]
+
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $expectedTag = "win-v$winVersion"
+            if ('${{ github.ref_name }}' -ne $expectedTag) {
+              Write-Error "Tag '${{ github.ref_name }}' does not match windows/version.txt '$expectedTag'."
+              exit 1
+            }
+          }
+
+          $baseName = "CyShineMusic-win-v$winVersion-x64"
+          @(
+            "WIN_VERSION=$winVersion"
+            "WIN_BUILD=$winBuild"
+            "PORTABLE_ZIP_NAME=$baseName-portable.zip"
+            "INSTALLER_EXE_NAME=$baseName-setup.exe"
+            "CHECKSUMS_NAME=$baseName-sha256.txt"
+          ) | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          $hasIscc = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+            (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')
+          if (-not $hasIscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Build and package Windows release
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package_windows.ps1 -OutputDir release-windows -RequireInstaller
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyShineMusic-win-v${{ env.WIN_VERSION }}-windows-x64
+          path: |
+            release-windows/${{ env.PORTABLE_ZIP_NAME }}
+            release-windows/${{ env.INSTALLER_EXE_NAME }}
+            release-windows/${{ env.CHECKSUMS_NAME }}
+
+      - name: Create or update draft GitHub Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zipPath = "release-windows/$env:PORTABLE_ZIP_NAME"
+          $exePath = "release-windows/$env:INSTALLER_EXE_NAME"
+          $shaPath = "release-windows/$env:CHECKSUMS_NAME"
+          $tag = '${{ github.ref_name }}'
+
+          gh release view "$tag" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$tag" "$zipPath" "$exePath" "$shaPath" --clobber
+          }
+          else {
+            gh release create "$tag" "$zipPath" "$exePath" "$shaPath" `
+              --draft `
+              --latest=false `
+              --title "CyShineMusic Windows $env:WIN_VERSION" `
+              --generate-notes
+          }

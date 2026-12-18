@@ -1738,6 +1738,24 @@ abstract final class AppGlyphs {
     GlyphCircle(15.2, 8.8, 1.5, role: GlyphRole.detail, solid: true),
   ]);
 
+  static const minimizeToTray = Glyph([
+    GlyphBox(3, 4, 21, 20, 3),
+    GlyphPolyline([
+      GlyphVertex(3.5, 15.5),
+      GlyphVertex(20.5, 15.5),
+    ], role: GlyphRole.detail),
+    GlyphCircle(17.2, 17.8, 1.05, role: GlyphRole.detail, solid: true),
+    GlyphPolyline([
+      GlyphVertex(8.3, 7.8),
+      GlyphVertex(13.3, 12.8),
+    ], role: GlyphRole.detail),
+    GlyphPolyline([
+      GlyphVertex(13.3, 9.2),
+      GlyphVertex(13.3, 12.8, 0.4),
+      GlyphVertex(9.7, 12.8),
+    ], role: GlyphRole.detail),
+  ]);
+
   static Glyph sidebar(double progress) => Glyphs.sidebar(progress);
 
   /// Play at 0, pause at 1; past either end it keeps turning, so it bounces.

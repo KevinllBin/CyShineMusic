@@ -124,7 +124,7 @@ void main() {
 
   for (final page in [1, 2]) {
     test(
-      'QQ artist desktop search parses page $page and the shared total',
+      'QQ artist mobile search parses page $page and the shared total',
       () async {
         final result = await TxCatalog.search(
           '周杰伦 & Jay Chou',
@@ -134,21 +134,19 @@ void main() {
           loader: (url, {headers}) async {
             final uri = Uri.parse(url);
             expect(uri.host, 'u.y.qq.com');
+            expect(uri.path, '/cgi-bin/musics.fcg');
             final request = jsonDecode(uri.queryParameters['data']!) as Map;
-            expect(request.keys, ['music.search.SearchCgiService']);
-            final node = request['music.search.SearchCgiService'] as Map;
+            expect(request.keys, ['comm', 'req']);
+            final node = request['req'] as Map;
             expect(node['module'], 'music.search.SearchCgiService');
-            expect(node['method'], 'DoSearchForQQMusicDesktop');
-            expect(node['param'], {
-              'search_type': 1,
-              'query': '周杰伦 & Jay Chou',
-              'page_num': page,
-              'num_per_page': 6,
-            });
-            expect(headers?['Referer'], 'https://y.qq.com/');
-            // The live endpoint returns JSON with a text/plain content type.
+            expect(node['method'], 'DoSearchForQQMusicMobile');
+            expect(node['param'], containsPair('search_type', 1));
+            expect(node['param'], containsPair('query', '周杰伦 & Jay Chou'));
+            expect(node['param'], containsPair('page_num', page));
+            expect(node['param'], containsPair('num_per_page', 6));
+            expect(headers?['User-Agent'], 'QQMusic 14090508(android 12)');
             return jsonEncode(
-              _qqSearchResponse('singer', [
+              _qqMobileSearchResponse('singer', [
                 {
                   'singerMID': '0025NhlN2yWrP4',
                   'singerName': '周杰伦',
@@ -174,7 +172,7 @@ void main() {
     );
   }
 
-  test('QQ album desktop search keeps its type and release metadata', () async {
+  test('QQ album mobile search keeps its type and release metadata', () async {
     final result = await TxCatalog.search(
       '范特西',
       SearchCategory.albums,
@@ -183,18 +181,15 @@ void main() {
       loader: (url, {headers}) async {
         final request =
             jsonDecode(Uri.parse(url).queryParameters['data']!) as Map;
-        expect(
-          request['music.search.SearchCgiService']['param']['search_type'],
-          2,
-        );
-        return _qqSearchResponse('album', [
+        expect(request['req']['param']['search_type'], 2);
+        return _qqMobileSearchResponse('album', [
           {
-            'albumMID': '000I5jJB3blWeN',
-            'albumName': '范特西',
-            'albumPic': 'http://y.gtimg.cn/album.jpg',
+            'albummid': '000I5jJB3blWeN',
+            'name': '范特西',
+            'pic': 'http://y.gtimg.cn/album.jpg',
             'singerName': '周杰伦',
-            'song_count': 10,
-            'publicTime': '2001-09-14',
+            'song_num': 10,
+            'publish_date': '2001-09-14',
           },
         ], total: 277);
       },
@@ -213,7 +208,8 @@ void main() {
       SearchCategory.artists,
       1,
       6,
-      loader: (_, {headers}) async => _qqSearchResponse('singer', [], total: 0),
+      loader: (_, {headers}) async =>
+          _qqMobileSearchResponse('singer', [], total: 0),
     );
     expect(result.items, isEmpty);
     expect(result.total, 0);
@@ -225,18 +221,21 @@ void main() {
       {'code': 500},
       {
         'code': 0,
-        'music.search.SearchCgiService': {'code': 1000},
+        'req': {'code': 1000},
       },
       {
         'code': 0,
-        'music.search.SearchCgiService': {
+        'req': {
           'code': 0,
-          'data': {'code': 1000},
+          'data': {
+            'code': 1000,
+            'body': {'singer': []},
+          },
         },
       },
       {
         'code': 0,
-        'music.search.SearchCgiService': {'code': 0, 'data': {}},
+        'req': {'code': 0, 'data': {}},
       },
     ]) {
       await expectLater(
@@ -434,18 +433,18 @@ MusicInfo _song(String id, String name, String singer, String album) =>
       'meta': {'songId': id, 'albumName': album},
     });
 
-Map<String, Object> _qqSearchResponse(
+Map<String, Object> _qqMobileSearchResponse(
   String category,
   List<Map<String, Object>> items, {
   required int total,
 }) => {
   'code': 0,
-  'music.search.SearchCgiService': {
+  'req': {
     'code': 0,
     'data': {
-      'code': 0,
       'body': {
-        category: {'list': items},
+        if (category == 'singer') 'singer': items,
+        if (category == 'album') 'item_album': items,
       },
       'meta': {'sum': total},
     },

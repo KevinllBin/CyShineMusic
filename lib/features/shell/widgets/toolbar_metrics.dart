@@ -92,6 +92,7 @@ int toolbarIndexFor(String location) {
       isPlaylistLocation(location)) {
     return 1;
   }
+  if (location == '/history') return 2;
   if (location.startsWith('/settings') || location == '/debug') return 3;
   return switch (location) {
     '/player' => 2,

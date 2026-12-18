@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../models/download_capabilities.dart';
-import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../storage/apple_music_card_store.dart';
 import '../services/app_logger.dart';
@@ -517,6 +516,34 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
     await _store.save(next);
   });
 
+  /// Reorders enabled sources using post-removal target index semantics
+  /// matching [ReorderableListView.onReorderItem].
+  Future<void> reorderEnabled(int oldIndex, int newIndex) =>
+      _change(() async {
+        final current = state.valueOrNull ?? await future;
+        final ids = List<String>.of(current.enabledIds);
+        if (oldIndex < 0 ||
+            oldIndex >= ids.length ||
+            newIndex < 0 ||
+            newIndex >= ids.length ||
+            oldIndex == newIndex) {
+          return;
+        }
+        final moved = ids.removeAt(oldIndex);
+        ids.insert(newIndex, moved);
+        final next = current.copyWith(enabledIds: List.unmodifiable(ids));
+        state = AsyncData(next);
+        await _store.save(next);
+      });
+
+  Future<void> promoteToPrimary(String id) async {
+    final current = state.valueOrNull ?? await future;
+    final index = current.enabledIds.indexOf(id);
+    if (index > 0) {
+      await reorderEnabled(index, 0);
+    }
+  }
+
   Future<void> remove(String id) => _change(() async {
     final current = await future;
     if (current.isEnabled(id)) await _runtime.disposeRuntime();
@@ -561,15 +588,12 @@ final musicSourceControllerProvider =
 final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
   (ref) {
     final local = ref.watch(musicSourceControllerProvider);
-    final service = ref.watch(
-      appleMusicServiceProvider.select((state) => state.asData?.value),
+    final hasCard = ref.watch(
+      ceruAppleMusicCardProvider.select(
+        (state) => state.asData?.value?.isNotEmpty == true,
+      ),
     );
-    final card = service == null || service == AppleMusicService.directory
-        ? null
-        : ref.watch(
-            appleMusicCardFor(service).select((state) => state.asData?.value),
-          );
-    if (card == null || card.isEmpty) {
+    if (!hasCard) {
       return local.whenData((state) => state.downloadCapabilities);
     }
     final capabilities =

@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
+
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../player/widgets/spinning_cover_art.dart';
@@ -305,12 +308,15 @@ class _MiniPlayButton extends StatelessWidget {
         dimension: 16,
         child: CircularProgressIndicator(strokeWidth: 2.4, color: color),
       );
+    } else if (ended) {
+      glyph = prism_icons.GlyphIcon(
+        MusicPlayerGlyphs.replay,
+        key: const ValueKey('mini-play:replay'),
+        size: iconSize - 2,
+        color: color,
+      );
     } else {
-      final icon = ended
-          ? Icons.replay_rounded
-          : playing
-          ? Icons.pause_rounded
-          : Icons.play_arrow_rounded;
+      final icon = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
       glyph = Icon(
         icon,
         key: ValueKey('mini-play:${icon.codePoint}'),

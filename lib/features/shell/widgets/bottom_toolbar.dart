@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ui/music_action_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../../player/player_controller.dart';
 import '../../playlists/playlist_detail_toolbar_state.dart';
@@ -229,10 +230,7 @@ class _ToolbarPagerState extends State<_ToolbarPager>
   @override
   Widget build(BuildContext context) {
     final totalWidth = widget.actionWidth * toolbarActionCount + 10;
-    final pageSize = Size(
-      totalWidth,
-      widget.toolbarHeight,
-    );
+    final pageSize = Size(totalWidth, widget.toolbarHeight);
     final navPage = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 5),
       child: _MainToolbar(
@@ -392,10 +390,11 @@ class _MainToolbar extends ConsumerWidget {
               ToolbarAction(
                 tooltip: '歌曲',
                 label: '歌曲',
-                icon: Icons.library_music_rounded,
+                glyph: MusicActionGlyphs.sidebarSongs,
                 selected:
                     isSongsLibraryLocation(location) ||
                     location == '/downloads' ||
+                    location == '/history' ||
                     isPlaylistLocation(location),
                 width: actionWidth,
                 height: actionHeight,
@@ -410,7 +409,7 @@ class _MainToolbar extends ConsumerWidget {
               ToolbarAction(
                 tooltip: '播放页',
                 label: '播放',
-                icon: Icons.graphic_eq_rounded,
+                glyph: MusicActionGlyphs.navNowPlaying,
                 selected: location == '/player',
                 animatedPlayback: playerPlaying,
                 width: actionWidth,
@@ -421,7 +420,7 @@ class _MainToolbar extends ConsumerWidget {
               ToolbarAction(
                 tooltip: '设置',
                 label: '设置',
-                icon: Icons.tune_rounded,
+                glyph: MusicActionGlyphs.navSettings,
                 selected:
                     location.startsWith('/settings') || location == '/debug',
                 width: actionWidth,

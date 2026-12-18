@@ -30,7 +30,7 @@ android {
             if (project.hasProperty('appleNativeTestDir')) {
                 jvmArgs "-Djava.library.path=${project.property('appleNativeTestDir')}"
             }
-            ['appleMusicTestCardFile', 'appleMusicTestOutputDir'].each { name ->
+            ['ceruAppleMusicTestCardFile', 'appleMusicTestOutputDir'].each { name ->
                 if (project.hasProperty(name)) systemProperty name, project.property(name)
             }
         }

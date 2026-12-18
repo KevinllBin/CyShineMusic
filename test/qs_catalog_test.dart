@@ -65,28 +65,34 @@ void main() {
   );
 
   test(
-    'song search uses native 20-item offsets and omits rejected parameters',
+    'web overview returns unique tracks and has no duplicate second page',
     () async {
       final catalog = QsCatalog(
         _sdk((url, {required method, required headers, body}) async {
           final uri = Uri.parse(url);
-          expect(uri.path, '/luna/search/track');
+          expect(uri.path, '/luna/pc/search/all');
           expect(uri.queryParameters['q'], '测试 + 歌曲');
-          expect(uri.queryParameters['cursor'], '20');
-          expect(uri.queryParameters['device_id'], 'fixture-device');
-          expect(uri.queryParameters.containsKey('count'), isFalse);
+          expect(uri.queryParameters['cursor'], '0');
+          expect(uri.queryParameters['device_platform'], 'web');
+          expect(uri.queryParameters['channel'], 'pc_web');
+          expect(uri.queryParameters['count'], '20');
+          expect(uri.queryParameters.containsKey('device_id'), isFalse);
           expect(url, contains('search_id='));
           expect(url, contains('from_search_id='));
-          expect(uri.queryParameters.containsKey('debug_params'), isFalse);
+          expect(url, contains('debug_params='));
           return {
             'result_groups': [
               {
-                'id': 'tracks',
-                'has_more': false,
+                'id': 'top_results',
                 'data': [
                   {
                     'entity': {'track': _track('6778775242320906241')},
                   },
+                ],
+              },
+              {
+                'id': 'tracks',
+                'data': [
                   {
                     'entity': {'track': _track('6778775242320906241')},
                   },
@@ -96,10 +102,11 @@ void main() {
           };
         }),
       );
-      final page = await catalog.searchTracks(' 测试 + 歌曲 ', page: 2);
+      final page = await catalog.searchTracks(' 测试 + 歌曲 ');
       expect(page.list.single.meta.songId, '6778775242320906241');
       expect(page.list.single.source, MusicSource.qs);
       expect(page.hasMore, isFalse);
+      expect((await catalog.searchTracks('测试 + 歌曲', page: 2)).list, isEmpty);
     },
   );
 
@@ -124,7 +131,10 @@ void main() {
     () async {
       final catalog = QsCatalog(
         _sdk((url, {required method, required headers, body}) async {
-          final type = Uri.parse(url).path.split('/').last;
+          final uri = Uri.parse(url);
+          final type = uri.pathSegments.last;
+          expect(uri.path, '/luna/pc/search/$type');
+          expect(uri.queryParameters['cursor'], '20');
           return {
             'result_groups': [
               {
@@ -154,7 +164,7 @@ void main() {
         SearchCategory.albums,
         SearchCategory.playlists,
       ]) {
-        final result = await catalog.search('测试', category, 1, 20);
+        final result = await catalog.search('测试', category, 2, 20);
         expect(result.items.single.category, category);
         expect(result.items.single.summary.id, '900000000000000001');
         expect(
@@ -259,14 +269,4 @@ Map<String, dynamic> _track(String id) => {
   ],
 };
 
-QsSdk _sdk(QsJsonRequester requester) => QsSdk(
-  requester: (url, {required method, required headers, body}) async {
-    if (Uri.parse(url).path == '/service/2/desktop/device_register/') {
-      return {
-        'device_id_str': 'fixture-device',
-        'install_id_str': 'fixture-install',
-      };
-    }
-    return requester(url, method: method, headers: headers, body: body);
-  },
-);
+QsSdk _sdk(QsJsonRequester requester) => QsSdk(requester: requester);

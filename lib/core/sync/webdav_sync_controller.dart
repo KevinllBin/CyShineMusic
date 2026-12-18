@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -100,7 +101,13 @@ class WebDavSyncController extends AsyncNotifier<WebDavSyncState> {
           : WebDavSyncPhase.unconfigured,
       lastSyncedAt: _configStore.loadLastSyncAt(),
     );
-    Timer.run(() => unawaited(_initialize()));
+    // A first link seeds all revision times from the chosen local or remote
+    // snapshot. Offline libraries need no startup export or digest before then.
+    if (config.isConfigured) {
+      Timer.run(() => unawaited(_initialize()));
+    } else {
+      _readyForChanges = true;
+    }
     return initial;
   }
 
@@ -359,7 +366,11 @@ class WebDavSyncController extends AsyncNotifier<WebDavSyncState> {
   }
 
   Future<void> _recordLocalChange(_SyncSectionName name) async {
-    if (!_readyForChanges || _applyingRemote) return;
+    if (!_readyForChanges ||
+        _applyingRemote ||
+        state.valueOrNull?.config.isConfigured != true) {
+      return;
+    }
     final data = await _sectionData(name);
     final hash = syncDataHash(data);
     final currentHash = _preferences.getString(_hashKey(name));
@@ -388,7 +399,9 @@ class WebDavSyncController extends AsyncNotifier<WebDavSyncState> {
     _SyncSectionName name,
     WebDavSyncSection section,
   ) async {
-    final hash = syncDataHash(section.data);
+    final hash = name == _SyncSectionName.playlists
+        ? await compute(syncDataHash, section.data)
+        : syncDataHash(section.data);
     final storedHash = _preferences.getString(_hashKey(name));
     final storedTime = DateTime.tryParse(
       _preferences.getString(_timeKey(name)) ?? '',

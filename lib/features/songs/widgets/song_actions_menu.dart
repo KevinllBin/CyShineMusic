@@ -17,18 +17,40 @@ class SongActionsMenu extends StatelessWidget {
     required VoidCallback onAddNext,
   }) => SongActionsMenu._(
     key: key,
-    items: [
-      prism.PopupMenuItem(
-        label: '删除',
-        glyph: MusicActionGlyphs.trash,
-        executeImmediately: true,
-        onPressed: onDelete,
-        danger: true,
-      ),
-      _addToPlaylist(onAddToPlaylist),
-      _addNext(onAddNext, label: '下一首播放'),
-    ],
+    items: localItems(
+      onDelete: onDelete,
+      onAddToPlaylist: onAddToPlaylist,
+      onAddNext: onAddNext,
+    ),
   );
+
+  static List<prism.PopupMenuItem> localItems({
+    VoidCallback? onPlay,
+    required VoidCallback onDelete,
+    VoidCallback? onAddToPlaylist,
+    VoidCallback? onOpenInExplorer,
+    List<prism.PopupMenuItem> addToPlaylistSubItems = const [],
+    required VoidCallback onAddNext,
+  }) => [
+    if (onPlay != null) _play(onPlay),
+    _addNext(onAddNext, label: '下一首播放'),
+    _addToPlaylist(onAddToPlaylist, subItems: addToPlaylistSubItems),
+    if (onOpenInExplorer != null)
+      prism.PopupMenuItem(
+        label: '在资源管理器中打开',
+        leading: const Icon(Icons.folder_open_rounded, size: 18),
+        executeImmediately: true,
+        onPressed: onOpenInExplorer,
+      ),
+    prism.PopupMenuItem(
+      label: '删除',
+      glyph: MusicActionGlyphs.trash,
+      section: onPlay != null ? const prism.PopupMenuSection() : null,
+      executeImmediately: true,
+      onPressed: onDelete,
+      danger: true,
+    ),
+  ];
 
   factory SongActionsMenu.playlist({
     Key? key,
@@ -39,18 +61,35 @@ class SongActionsMenu extends StatelessWidget {
     bool downloaded = false,
   }) => SongActionsMenu._(
     key: key,
-    items: [
-      prism.PopupMenuItem(
-        label: '移出歌单',
-        glyph: MusicActionGlyphs.playlistRemove,
-        executeImmediately: true,
-        onPressed: onRemove,
-        danger: true,
-      ),
-      _addNext(onAddNext),
-      _download(onDownload, downloadTask, downloaded: downloaded),
-    ],
+    items: playlistItems(
+      onRemove: onRemove,
+      onAddNext: onAddNext,
+      onDownload: onDownload,
+      downloadTask: downloadTask,
+      downloaded: downloaded,
+    ),
   );
+
+  static List<prism.PopupMenuItem> playlistItems({
+    VoidCallback? onPlay,
+    required VoidCallback onRemove,
+    required VoidCallback? onAddNext,
+    required VoidCallback? onDownload,
+    DownloadTask? downloadTask,
+    bool downloaded = false,
+  }) => [
+    if (onPlay != null) _play(onPlay),
+    _addNext(onAddNext),
+    _download(onDownload, downloadTask, downloaded: downloaded),
+    prism.PopupMenuItem(
+      label: '移出歌单',
+      glyph: MusicActionGlyphs.playlistRemove,
+      section: onPlay != null ? const prism.PopupMenuSection() : null,
+      executeImmediately: true,
+      onPressed: onRemove,
+      danger: true,
+    ),
+  ];
 
   factory SongActionsMenu.online({
     Key? key,
@@ -59,21 +98,85 @@ class SongActionsMenu extends StatelessWidget {
     DownloadTask? downloadTask,
   }) => SongActionsMenu._(
     key: key,
-    items: [
-      _download(onDownload, downloadTask),
-      _addToPlaylist(onAddToPlaylist),
-    ],
+    items: onlineItems(
+      onDownload: onDownload,
+      onAddToPlaylist: onAddToPlaylist,
+      downloadTask: downloadTask,
+    ),
   );
+
+  static List<prism.PopupMenuItem> onlineItems({
+    VoidCallback? onPlay,
+    VoidCallback? onAddNext,
+    required VoidCallback onDownload,
+    VoidCallback? onAddToPlaylist,
+    List<prism.PopupMenuItem> addToPlaylistSubItems = const [],
+    DownloadTask? downloadTask,
+  }) => [
+    if (onPlay != null) _play(onPlay),
+    if (onAddNext != null) _addNext(onAddNext, label: '下一首播放'),
+    _download(onDownload, downloadTask),
+    _addToPlaylist(onAddToPlaylist, subItems: addToPlaylistSubItems),
+  ];
+
+  static List<prism.PopupMenuItem> batchItems({
+    VoidCallback? onPlaySelected,
+    VoidCallback? onDownloadSelected,
+    VoidCallback? onAddSelectedToPlaylist,
+    List<prism.PopupMenuItem> addToPlaylistSubItems = const [],
+    VoidCallback? onDeleteSelected,
+    String deleteLabel = '删除选中歌曲',
+  }) => [
+    if (onPlaySelected != null)
+      prism.PopupMenuItem(
+        label: '播放选中歌曲',
+        leading: const Icon(Icons.play_arrow_rounded, size: 18),
+        executeImmediately: true,
+        onPressed: onPlaySelected,
+      ),
+    if (onDownloadSelected != null)
+      prism.PopupMenuItem(
+        label: '下载选中歌曲',
+        glyph: MusicActionGlyphs.download,
+        executeImmediately: true,
+        onPressed: onDownloadSelected,
+      ),
+    if (onAddSelectedToPlaylist != null || addToPlaylistSubItems.isNotEmpty)
+      _addToPlaylist(
+        onAddSelectedToPlaylist,
+        subItems: addToPlaylistSubItems,
+      ),
+    if (onDeleteSelected != null)
+      prism.PopupMenuItem(
+        label: deleteLabel,
+        glyph: MusicActionGlyphs.trash,
+        section: const prism.PopupMenuSection(),
+        executeImmediately: true,
+        onPressed: onDeleteSelected,
+        danger: true,
+      ),
+  ];
 
   final List<prism.PopupMenuItem> items;
 
-  static prism.PopupMenuItem _addToPlaylist(VoidCallback? onPressed) =>
+  static prism.PopupMenuItem _play(VoidCallback onPressed) =>
       prism.PopupMenuItem(
-        label: '添加到歌单',
-        glyph: MusicActionGlyphs.playlistAdd,
+        label: '立即播放',
+        leading: const Icon(Icons.play_arrow_rounded, size: 18),
         executeImmediately: true,
         onPressed: onPressed,
       );
+
+  static prism.PopupMenuItem _addToPlaylist(
+    VoidCallback? onPressed, {
+    List<prism.PopupMenuItem> subItems = const [],
+  }) => prism.PopupMenuItem(
+    label: '添加到歌单',
+    glyph: MusicActionGlyphs.playlistAdd,
+    executeImmediately: subItems.isEmpty,
+    onPressed: subItems.isEmpty ? onPressed : null,
+    subItems: subItems,
+  );
 
   static prism.PopupMenuItem _addNext(
     VoidCallback? onPressed, {

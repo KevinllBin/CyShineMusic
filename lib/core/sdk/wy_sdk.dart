@@ -200,6 +200,18 @@ class WySdk {
     return parseWyBatchQualityDetails(body);
   }
 
+  static Future<List<String>> hotWords() async {
+    final body = await SdkHttp.getJson(
+      'https://music.163.com/api/search/chart/detail?id=HOT_SEARCH_SONG%23%40%23',
+      headers: const {'Referer': 'https://music.163.com/'},
+    );
+    final rows = body['data']?['itemList'];
+    if (rows is! List) throw const FormatException('网易云热搜加载失败');
+    return [
+      for (final row in rows.whereType<Map>()) decodeName(row['searchWord']),
+    ];
+  }
+
   static Future<List<String>> tip(String keyword) async {
     final form = _weapi({'s': keyword});
     final result = await SdkHttp.fetch<dynamic>(

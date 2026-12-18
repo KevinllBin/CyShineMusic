@@ -38,7 +38,7 @@ class MusicSdkAggregator {
       case MusicSource.all:
         throw ArgumentError('use search() for source=all');
       case MusicSource.am:
-        throw UnsupportedError('Apple Music 搜索需要 ikun 卡密');
+        throw UnsupportedError('Apple Music 搜索请使用公开目录');
     }
   }
 
@@ -131,6 +131,36 @@ class MusicSdkAggregator {
     );
   }
 
+  static Future<List<String>> hotWords({
+    required MusicSource source,
+    Iterable<MusicSource>? enabledSources,
+    Iterable<MusicSource>? sourceOrder,
+    int limit = 12,
+  }) async {
+    final enabled = _enabledSources(enabledSources, sourceOrder: sourceOrder);
+    final results = await Future.wait(
+      enabled.where((s) => source == MusicSource.all || s == source).map((
+        s,
+      ) async {
+        try {
+          final request = switch (s) {
+            MusicSource.kw => KwSdk.hotWords(),
+            MusicSource.kg => KgSdk.hotWords(),
+            MusicSource.tx => TxSdk.hotWords(),
+            MusicSource.wy => WySdk.hotWords(),
+            MusicSource.mg => MgSdk.hotWords(),
+            MusicSource.qs => qishuiSdk.hotWords(),
+            MusicSource.am || MusicSource.all => Future.value(const <String>[]),
+          };
+          return await request.timeout(const Duration(seconds: 4));
+        } catch (_) {
+          return const <String>[];
+        }
+      }),
+    );
+    return _mergeWords(results, limit);
+  }
+
   // Mirrors musicSdk/index.ts:tipSearch — round-robins suggestions from each
   // source, deduplicates case-insensitively, and stops at `limit`.
   static Future<List<String>> tip({
@@ -157,6 +187,10 @@ class MusicSdkAggregator {
       }),
     );
 
+    return _mergeWords(results, limit);
+  }
+
+  static List<String> _mergeWords(List<List<String>> results, int limit) {
     final seen = <String>{};
     final merged = <String>[];
     final indexes = List<int>.filled(results.length, 0);
@@ -221,7 +255,7 @@ class MusicSdkAggregator {
       case MusicSource.all:
         throw ArgumentError('lyric requires a concrete source');
       case MusicSource.am:
-        throw UnsupportedError('Apple Music 歌词需要 ikun 卡密');
+        throw UnsupportedError('Apple Music 歌词请使用聆澜服务');
     }
   }
 

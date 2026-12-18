@@ -14,11 +14,13 @@ class StartupGate extends ConsumerStatefulWidget {
     super.key,
     required this.child,
     this.skipStartupScreen = false,
+    this.prewarmRouteTree = false,
     this.onReady,
   });
 
   final Widget child;
   final bool skipStartupScreen;
+  final bool prewarmRouteTree;
   final Future<void> Function()? onReady;
 
   @override
@@ -77,24 +79,58 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       builder: (context, snapshot) {
         final done = snapshot.connectionState == ConnectionState.done;
         if (done) _notifyReady();
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 620),
-          switchInCurve: AppMotion.emphasizedDecelerate,
-          switchOutCurve: Curves.easeOutCubic,
-          transitionBuilder: (child, animation) {
-            final scale = Tween<double>(begin: 0.97, end: 1).animate(animation);
-            return FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(scale: scale, child: child),
-            );
-          },
-          child: done
-              ? KeyedSubtree(key: const ValueKey('app'), child: widget.child)
-              : _StartupLoading(
-                  key: const ValueKey('startup'),
+        if (!widget.prewarmRouteTree) {
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 620),
+            switchInCurve: AppMotion.emphasizedDecelerate,
+            switchOutCurve: Curves.easeOutCubic,
+            transitionBuilder: (child, animation) {
+              final scale = Tween<double>(
+                begin: 0.97,
+                end: 1,
+              ).animate(animation);
+              return FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(scale: scale, child: child),
+              );
+            },
+            child: done
+                ? KeyedSubtree(key: const ValueKey('app'), child: widget.child)
+                : KeyedSubtree(
+                    key: const ValueKey('startup'),
+                    child: _StartupLoading(
+                      poem: _startupPoem,
+                      versionLabel: versionLabel,
+                    ),
+                  ),
+          );
+        }
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // Keep the real route tree laid out behind the startup screen so
+            // the desktop shell can mount its player layer and settle all
+            // first-use layout work before the user can interact with it.
+            IgnorePointer(
+              ignoring: !done,
+              child: TickerMode(
+                enabled: done,
+                child: Offstage(offstage: !done, child: widget.child),
+              ),
+            ),
+            IgnorePointer(
+              ignoring: done,
+              child: AnimatedOpacity(
+                opacity: done ? 0 : 1,
+                duration: const Duration(milliseconds: 620),
+                curve: Curves.easeOutCubic,
+                child: _StartupLoading(
                   poem: _startupPoem,
                   versionLabel: versionLabel,
                 ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -102,11 +138,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 }
 
 class _StartupLoading extends StatelessWidget {
-  const _StartupLoading({
-    super.key,
-    required this.poem,
-    required this.versionLabel,
-  });
+  const _StartupLoading({required this.poem, required this.versionLabel});
 
   final StartupPoem poem;
   final String versionLabel;
@@ -130,13 +162,20 @@ class _StartupLoading extends StatelessWidget {
               children: [
                 const StartupLogo(size: 124),
                 const SizedBox(height: 28),
-                Text(
-                  '栖弦',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 38,
-                    letterSpacing: 0,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      appDisplayName,
+                      maxLines: 1,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 34,
+                        letterSpacing: 0,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -11,10 +12,15 @@ import '../models/music_info.dart';
 import '../models/music_url.dart';
 import '../sdk/internal/builders.dart';
 import '../services/app_logger.dart';
+import 'music_source_metadata_parser.dart';
 import 'music_source_models.dart';
 import 'music_source_updates.dart';
+import 'quickjs_music_source_runtime.dart';
 
-const _musicSourceResolveTimeout = Duration(seconds: 2);
+// Keep the existing mobile and desktop timeouts for source fallback.
+final _musicSourceResolveTimeout = Duration(
+  seconds: Platform.isWindows ? 8 : 6,
+);
 
 class MusicSourceRuntimeException implements Exception {
   const MusicSourceRuntimeException(this.message);
@@ -28,16 +34,15 @@ class MusicSourceRuntimeException implements Exception {
 class MusicSourceRuntime {
   MusicSourceRuntime(
     this._dio, {
-    MethodChannel? channel,
+    QuickJsMusicSourceRuntime? engine,
     void Function(MusicSourceUpdateNotice)? onUpdate,
-  }) : _channel = channel ?? const MethodChannel(_channelName),
+  }) : _engine = engine ?? QuickJsMusicSourceRuntime(),
        _onUpdate = onUpdate {
-    _channel.setMethodCallHandler(_handleNativeEvent);
+    _engine.onEvent = _handleEvent;
   }
 
-  static const String _channelName = 'cy_shine_music/music_source_runtime';
   final Dio _dio;
-  final MethodChannel _channel;
+  final QuickJsMusicSourceRuntime _engine;
   final void Function(MusicSourceUpdateNotice)? _onUpdate;
   final Map<String, CancelToken> _httpRequests = {};
   Future<void> _operationTail = Future<void>.value();
@@ -102,24 +107,26 @@ class MusicSourceRuntime {
     MusicSourceRecord record,
     String script,
   ) async {
+    if (script.isEmpty ||
+        utf8.encode(script).length > kMaxMusicSourceScriptBytes) {
+      throw const MusicSourceRuntimeException('音源脚本为空或超过 2 MB');
+    }
     _cancelHttpRequests('music source switched');
     _loadedSourceKey = null;
     try {
-      final result = await _channel
-          .invokeMapMethod<String, dynamic>('load', {
-            'id': record.id,
-            'name': record.name,
-            'description': record.description,
-            'author': record.author,
-            'homepage': record.homepage,
-            'version': record.version,
-            'sourceKey': record.runtimeKey,
-            'script': script,
-          })
+      final loadPayload = {
+        'id': record.id,
+        'name': record.name,
+        'description': record.description,
+        'author': record.author,
+        'homepage': record.homepage,
+        'version': record.version,
+        'sourceKey': record.runtimeKey,
+        'script': script,
+      };
+      final result = await _engine
+          .load(loadPayload)
           .timeout(const Duration(seconds: 12));
-      if (result == null) {
-        throw const MusicSourceRuntimeException('音源没有返回初始化信息');
-      }
       final capabilities = MusicSourceRecord.parseRuntimeCapabilities(result);
       _loadedSourceKey = _sourceKey(record);
       return capabilities;
@@ -129,9 +136,6 @@ class MusicSourceRuntime {
     } on PlatformException catch (error) {
       _loadedSourceKey = null;
       throw MusicSourceRuntimeException(error.message ?? '音源初始化失败');
-    } on MissingPluginException {
-      _loadedSourceKey = null;
-      throw const MusicSourceRuntimeException('当前平台不支持本地 JS 音源');
     }
   }
 
@@ -147,14 +151,15 @@ class MusicSourceRuntime {
     required Quality quality,
   }) async {
     try {
-      final result = await _channel
-          .invokeMapMethod<String, dynamic>('resolve', {
-            'source': music.source.code,
-            'quality': quality.code,
-            'musicInfo': toOldMusicInfoJson(music, quality: quality),
-          })
+      final resolvePayload = {
+        'source': music.source.code,
+        'quality': quality.code,
+        'musicInfo': toOldMusicInfoJson(music, quality: quality),
+      };
+      final result = await _engine
+          .resolve(resolvePayload)
           .timeout(_musicSourceResolveTimeout);
-      if (result == null || (result['url'] as String? ?? '').trim().isEmpty) {
+      if ((result['url'] as String? ?? '').trim().isEmpty) {
         throw const MusicSourceRuntimeException('音源没有返回播放地址');
       }
       return MusicUrl(
@@ -180,11 +185,7 @@ class MusicSourceRuntime {
   Future<void> _disposeRuntime() async {
     _cancelHttpRequests('music source runtime disposed');
     _loadedSourceKey = null;
-    try {
-      await _channel.invokeMethod<void>('dispose');
-    } on MissingPluginException {
-      // Flutter tests and non-Android hosts do not install the native bridge.
-    }
+    await _engine.dispose();
   }
 
   Future<T> _runSerialized<T>(Future<T> Function() operation) {
@@ -208,10 +209,8 @@ class MusicSourceRuntime {
     _httpRequests.clear();
   }
 
-  Future<dynamic> _handleNativeEvent(MethodCall call) async {
-    if (call.method != 'event' || call.arguments is! Map) return null;
-    final event = Map<String, dynamic>.from(call.arguments as Map);
-    switch (event['type']) {
+  void _handleEvent(String type, Map<String, dynamic> event) {
+    switch (type) {
       case 'httpRequest':
         unawaited(_handleHttpRequest(event));
         _scheduleUpdateCheckIdle();
@@ -227,7 +226,6 @@ class MusicSourceRuntime {
         final message = event['message']?.toString() ?? '';
         unawaited(AppLogger.write('music-source', '[$level] $message'));
     }
-    return null;
   }
 
   Future<void> _handleHttpRequest(Map<String, dynamic> event) async {
@@ -264,6 +262,7 @@ class MusicSourceRuntime {
           validateStatus: (_) => true,
         ),
       );
+      if (token.isCancelled) return;
       final body = binary
           ? base64Encode(List<int>.from(response.data as List))
           : _decodeTextBody(response.data?.toString() ?? '');
@@ -284,14 +283,19 @@ class MusicSourceRuntime {
         },
       );
     } on DioException catch (error) {
-      if (!CancelToken.isCancel(error)) {
+      if (!token.isCancelled && !CancelToken.isCancel(error)) {
         await _respondHttp(requestId, error: error.message ?? '网络请求失败');
       }
     } catch (error) {
-      await _respondHttp(requestId, error: error.toString());
+      if (!token.isCancelled) {
+        await _respondHttp(requestId, error: error.toString());
+      }
     } finally {
-      _httpRequests.remove(requestId);
-      _scheduleUpdateCheckIdle();
+      // A newly loaded script starts numbering HTTP requests at 1 again.
+      if (identical(_httpRequests[requestId], token)) {
+        _httpRequests.remove(requestId);
+        _scheduleUpdateCheckIdle();
+      }
     }
   }
 
@@ -300,15 +304,12 @@ class MusicSourceRuntime {
     Map<String, dynamic>? response,
     String? error,
   }) async {
-    try {
-      await _channel.invokeMethod<void>('httpResponse', {
-        'requestId': requestId,
-        'response': response,
-        'error': error,
-      });
-    } on MissingPluginException {
-      // Runtime was disposed while the request was in flight.
-    }
+    final payload = {
+      'requestId': requestId,
+      'response': response,
+      'error': error,
+    };
+    await _engine.httpResponse(payload);
   }
 
   Object? _requestBody(Map<String, dynamic> options) {
@@ -362,7 +363,7 @@ class MusicSourceRuntime {
   }
 }
 
-final musicSourceRuntimeProvider = Provider<MusicSourceRuntime>((ref) {
+MusicSourceRuntime _createMusicSourceRuntime(Ref ref) {
   final updates = ref.read(musicSourceUpdatesProvider.notifier);
   final runtime = MusicSourceRuntime(
     ref.watch(apiClientProvider),
@@ -370,15 +371,12 @@ final musicSourceRuntimeProvider = Provider<MusicSourceRuntime>((ref) {
   );
   ref.onDispose(() => unawaited(runtime.disposeRuntime()));
   return runtime;
-});
+}
 
-final musicSourceUpdateRuntimeProvider = Provider<MusicSourceRuntime>((ref) {
-  final updates = ref.read(musicSourceUpdatesProvider.notifier);
-  final runtime = MusicSourceRuntime(
-    ref.watch(apiClientProvider),
-    channel: const MethodChannel('cy_shine_music/music_source_update_runtime'),
-    onUpdate: updates.receive,
-  );
-  ref.onDispose(() => unawaited(runtime.disposeRuntime()));
-  return runtime;
-});
+// Update checks may load and dispose a different script while playback resolves.
+final musicSourceRuntimeProvider = Provider<MusicSourceRuntime>(
+  _createMusicSourceRuntime,
+);
+final musicSourceUpdateRuntimeProvider = Provider<MusicSourceRuntime>(
+  _createMusicSourceRuntime,
+);

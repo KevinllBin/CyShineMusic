@@ -11,6 +11,75 @@ import '../../playlists/playlist_browser_sheet.dart';
 import '../../playlists/playlist_store.dart';
 import '../../playlists/widgets/playlist_batch_download_bar.dart';
 
+Future<bool> startOnlineCollectionBatchDownload(
+  BuildContext context,
+  WidgetRef ref, {
+  required String title,
+  required List<MusicInfo> selected,
+}) async {
+  final progress = ref.read(downloadProgressProvider);
+  final musics = selected
+      .where((music) => !progress.isMusicBusy(music.id))
+      .toList(growable: false);
+  if (musics.isEmpty) {
+    showAppToast(context, '所选歌曲已在下载中', type: AppToastType.info);
+    return false;
+  }
+  final available = await ensureOnlineMusicSourcesAvailable(
+    context,
+    musics.map((music) => music.source),
+  );
+  if (!available || !context.mounted) return false;
+  final task = ref
+      .read(batchDownloadProvider.notifier)
+      .create(
+        musics: musics,
+        title: title,
+        quality: ref.read(settingsProvider).batchDownloadQuality,
+        skippedCount: selected.length - musics.length,
+      );
+  showAppToast(
+    context,
+    '已创建任务 ${task.id}：${task.items.length} 首'
+    '${task.skippedCount > 0 ? '，跳过 ${task.skippedCount} 首' : ''}'
+    '，可在下载页管理',
+    type: task.items.isEmpty ? AppToastType.warning : AppToastType.info,
+    duration: const Duration(seconds: 4),
+  );
+  return true;
+}
+
+Future<bool> addOnlineCollectionBatchToPlaylist(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<MusicInfo> selected,
+}) async {
+  final destination = await showPlaylistBrowserSheet(
+    context,
+    mode: PlaylistBrowserMode.addSongs,
+  );
+  if (!context.mounted || destination == null) return false;
+  const prefix = '/playlists/';
+  if (!destination.startsWith(prefix)) return false;
+  final playlistId = destination.substring(prefix.length);
+  final store = ref.read(localPlaylistsProvider.notifier);
+  final playlist = store.byId(playlistId);
+  if (playlist == null) {
+    showAppToast(context, '歌单不存在或已被删除', type: AppToastType.warning);
+    return false;
+  }
+  final added = await store.addMusics(playlistId, selected);
+  if (!context.mounted) return false;
+  showAppToast(
+    context,
+    added == 0
+        ? '所选歌曲已在「${playlist.name}」中'
+        : '已加入 $added 首歌曲到「${playlist.name}」',
+    type: added == 0 ? AppToastType.info : AppToastType.success,
+  );
+  return true;
+}
+
 class OnlineCollectionBatchBar extends ConsumerStatefulWidget {
   const OnlineCollectionBatchBar({
     super.key,
@@ -57,65 +126,16 @@ class _OnlineCollectionBatchBarState
     }
   }
 
-  Future<bool> _download(List<MusicInfo> selected) async {
-    final progress = ref.read(downloadProgressProvider);
-    final musics = selected
-        .where((music) => !progress.isMusicBusy(music.id))
-        .toList(growable: false);
-    if (musics.isEmpty) {
-      showAppToast(context, '所选歌曲已在下载中', type: AppToastType.info);
-      return false;
-    }
-    final available = await ensureOnlineMusicSourcesAvailable(
-      context,
-      musics.map((music) => music.source),
-    );
-    if (!available || !mounted) return false;
-    final task = ref
-        .read(batchDownloadProvider.notifier)
-        .create(
-          musics: musics,
-          title: widget.title,
-          quality: ref.read(settingsProvider).batchDownloadQuality,
-          skippedCount: selected.length - musics.length,
-        );
-    showAppToast(
-      context,
-      '已创建任务 ${task.id}：${task.items.length} 首'
-      '${task.skippedCount > 0 ? '，跳过 ${task.skippedCount} 首' : ''}'
-      '，可在下载页管理',
-      type: task.items.isEmpty ? AppToastType.warning : AppToastType.info,
-      duration: const Duration(seconds: 4),
-    );
-    return true;
-  }
+  Future<bool> _download(List<MusicInfo> selected) =>
+      startOnlineCollectionBatchDownload(
+        context,
+        ref,
+        title: widget.title,
+        selected: selected,
+      );
 
-  Future<bool> _addToPlaylist(List<MusicInfo> selected) async {
-    final destination = await showPlaylistBrowserSheet(
-      context,
-      mode: PlaylistBrowserMode.addSongs,
-    );
-    if (!mounted || destination == null) return false;
-    const prefix = '/playlists/';
-    if (!destination.startsWith(prefix)) return false;
-    final playlistId = destination.substring(prefix.length);
-    final store = ref.read(localPlaylistsProvider.notifier);
-    final playlist = store.byId(playlistId);
-    if (playlist == null) {
-      showAppToast(context, '歌单不存在或已被删除', type: AppToastType.warning);
-      return false;
-    }
-    final added = await store.addMusics(playlistId, selected);
-    if (!mounted) return false;
-    showAppToast(
-      context,
-      added == 0
-          ? '所选歌曲已在「${playlist.name}」中'
-          : '已加入 $added 首歌曲到「${playlist.name}」',
-      type: added == 0 ? AppToastType.info : AppToastType.success,
-    );
-    return true;
-  }
+  Future<bool> _addToPlaylist(List<MusicInfo> selected) =>
+      addOnlineCollectionBatchToPlaylist(context, ref, selected: selected);
 
   @override
   Widget build(BuildContext context) => PlaylistBatchDownloadBar(

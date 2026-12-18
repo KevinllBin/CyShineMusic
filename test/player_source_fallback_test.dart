@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:bass_player/bass_player.dart' as bass;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -381,6 +383,34 @@ void main() {
     await loading;
     expect(harness.container.read(playerControllerProvider).loading, isFalse);
   });
+
+  test(
+    'Windows rapid next presses reach the last requested queue entry',
+    () async {
+      final platform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = platform);
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final entries = _remoteQueue(4);
+      await harness.controller.playFromPlaylistQueue(entries.first, entries);
+      final mediaQueue = harness.audio.queue.value;
+
+      final gate = Completer<void>();
+      harness.audio.loadGate = gate;
+      final first = harness.controller.playNext();
+      await _waitUntil(() => harness.audio.loadedUris.length == 2);
+      final second = harness.controller.playNext();
+      final last = harness.controller.playNext();
+      gate.complete();
+      await Future.wait([first, second, last]);
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queueIndex, 3);
+      expect(state.track?.title, entries.last.name);
+      expect(harness.audio.playCount, 2);
+      expect(harness.audio.queue.value, same(mediaQueue));
+    },
+  );
 
   test(
     'resolved artwork publishes while loading and ignores stale cover responses',
@@ -1475,6 +1505,67 @@ void main() {
     expect(harness.audio.mediaItem.value, isNull);
     await _waitUntil(() => store.read() == null);
   });
+
+  test(
+    'removing the currently playing song immediately plays the next song',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final queue = _remoteQueue(3);
+      await harness.controller.playFromPlaylistQueue(
+        queue.first,
+        queue,
+        playlistId: 'saved-playlist',
+      );
+      harness.audio.emitPlaybackState(bass.BassProcessingState.ready);
+      expect(harness.container.read(playerControllerProvider).playing, isTrue);
+
+      await harness.controller.removeQueueEntry(queue.first);
+      harness.audio.emitPlaybackState(bass.BassProcessingState.ready);
+
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queue, [queue[1], queue[2]]);
+      expect(state.queueIndex, 0);
+      expect(state.track?.title, queue[1].name);
+      expect(state.playing, isTrue);
+      expect(harness.audio.playCount, 2);
+    },
+  );
+
+  test(
+    'clearQueue clears a large queue and stops playback in a single transition',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final queue = _remoteQueue(600);
+      await harness.controller.playFromPlaylistQueue(
+        queue[31],
+        queue,
+        playlistId: 'saved-playlist',
+      );
+      final store = PlayerSessionStore(await SharedPreferences.getInstance());
+      await _waitUntil(() => store.read()?.queue.length == 600);
+
+      final emittedLengths = <int>[];
+      final sub = harness.audio.queue.skip(1).listen(
+        (items) => emittedLengths.add(items.length),
+      );
+      addTearDown(sub.cancel);
+
+      await harness.controller.clearQueue();
+
+      final state = harness.container.read(playerControllerProvider);
+      expect(state.queue, isEmpty);
+      expect(state.queueIndex, -1);
+      expect(state.track, isNull);
+      expect(state.playing, isFalse);
+      expect(harness.controller.queuePlaylistId, isNull);
+      expect(harness.audio.queue.value, isEmpty);
+      expect(harness.audio.mediaItem.value, isNull);
+      expect(emittedLengths, [0]);
+      await _waitUntil(() => store.read() == null);
+    },
+  );
 
   test(
     'shuffle next enters an enqueued queue after standalone playback',

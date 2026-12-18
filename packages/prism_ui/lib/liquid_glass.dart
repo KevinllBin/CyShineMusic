@@ -1288,6 +1288,11 @@ class LiquidGlassPane {
   }
 }
 
+/// Compiles Prism UI's liquid-glass shader before the first glass surface is
+/// shown. Applications with a startup screen can await this while that screen
+/// is visible so the first popup does not pay the shader compilation cost.
+Future<void> prewarmLiquidGlass() => _GlassProgram.prewarm();
+
 abstract final class _GlassProgram {
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
@@ -1296,6 +1301,41 @@ abstract final class _GlassProgram {
   /// loads synchronously on the UI isolate.
   static var _failed = false;
   static final _waiting = <VoidCallback>{};
+
+  static Future<void> prewarm() async {
+    if (_program != null ||
+        _failed ||
+        !ui.ImageFilter.isShaderFilterSupported) {
+      return;
+    }
+    final loading = _loading;
+    if (loading != null) {
+      await loading;
+      return;
+    }
+    final future = _loading = _load().then(
+      (program) {
+        _program = program;
+        final waiting = _waiting.toList();
+        _waiting.clear();
+        for (final callback in waiting) {
+          callback();
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        _failed = true;
+        _waiting.clear();
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stack,
+            library: 'liquid glass',
+          ),
+        );
+      },
+    );
+    await future;
+  }
 
   static ui.FragmentProgram? request(VoidCallback onLoaded) {
     if (_program != null ||

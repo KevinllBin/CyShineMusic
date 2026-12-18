@@ -339,7 +339,6 @@ class _AppShellState extends ConsumerState<AppShell>
     final routeLocation = widget.routeLocation;
     if (location == '/player') return;
     final index = toolbarIndexFor(location);
-    if (index == 2) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final memory = ref.read(tabLocationMemoryProvider);
@@ -870,7 +869,10 @@ class _AppShellState extends ConsumerState<AppShell>
 const _doubleBackExitWindow = Duration(seconds: 2);
 
 bool _isTopLevelMenuLocation(String location) {
-  return location == '/' || location == '/songs' || location == '/settings';
+  return location == '/' ||
+      location == '/songs' ||
+      location == '/history' ||
+      location == '/settings';
 }
 
 const _appTaskChannel = MethodChannel('cy_shine_music/app_task');

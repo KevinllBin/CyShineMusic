@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter/material.dart' as material show SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import '../../core/api/music_api.dart';
 import '../../core/debug/debug_paint_guard.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
+import '../../core/models/search_category.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../discovery/discovery_content.dart';
@@ -20,21 +23,45 @@ import '../shell/widgets/shell_header.dart';
 import 'search_controller.dart';
 import 'search_history_store.dart';
 import 'search_toolbar_state.dart';
-import 'widgets/quality_picker_sheet.dart';
-import 'widgets/search_history_suggestions.dart';
-import '../../core/models/search_category.dart';
 import 'widgets/catalog_results.dart';
+import 'widgets/desktop_search_view.dart';
+import 'widgets/quality_picker_sheet.dart';
 import 'widgets/search_field.dart';
 import 'widgets/search_filters.dart';
+import 'widgets/search_history_suggestions.dart';
 
-class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+bool get _isDesktopSearchPlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS);
+
+class SearchPage extends StatelessWidget {
+  const SearchPage({super.key, this.showDiscoveryWhenEmpty = true});
+
+  /// When false (desktop standalone Search tab), empty search state shows
+  /// search history / prompt instead of embedding playlists and leaderboards.
+  final bool showDiscoveryWhenEmpty;
 
   @override
-  ConsumerState<SearchPage> createState() => _SearchPageState();
+  Widget build(BuildContext context) {
+    if (_isDesktopSearchPlatform) {
+      return const DesktopSearchView();
+    }
+    return _MobileSearchPage(showDiscoveryWhenEmpty: showDiscoveryWhenEmpty);
+  }
 }
 
-class _SearchPageState extends ConsumerState<SearchPage> {
+class _MobileSearchPage extends ConsumerStatefulWidget {
+  const _MobileSearchPage({required this.showDiscoveryWhenEmpty});
+
+  final bool showDiscoveryWhenEmpty;
+
+  @override
+  ConsumerState<_MobileSearchPage> createState() => _MobileSearchPageState();
+}
+
+class _MobileSearchPageState extends ConsumerState<_MobileSearchPage> {
   late final material.SearchController _controller;
   late final ScrollController _resultsScrollController;
   Object? _tipRequest;
@@ -191,7 +218,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             // 首页自绘「发现」标题（AppShell 对发现区路由不占顶栏空间），
             // 打开歌单/榜单详情时导航器高度不变，容器变换才不会跳动。
             ShellSectionHeader(
-              title: state.isSearchActive ? '搜索' : '发现',
+              title: (state.isSearchActive || !widget.showDiscoveryWhenEmpty)
+                  ? '搜索'
+                  : '发现',
               compact: true,
               fontSize: 22,
             ),
@@ -200,8 +229,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               child: Row(
                 children: [
                   if (platformButtonOnLeft) ...[
-                    const SearchPlatformMenu(
-                      key: ValueKey('search-platform-menu-slot'),
+                    SearchPlatformMenu(
+                      key: const ValueKey('search-platform-menu-slot'),
+                      standaloneSearch: !widget.showDiscoveryWhenEmpty,
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -217,8 +247,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   ),
                   if (!platformButtonOnLeft) ...[
                     const SizedBox(width: 10),
-                    const SearchPlatformMenu(
-                      key: ValueKey('search-platform-menu-slot'),
+                    SearchPlatformMenu(
+                      key: const ValueKey('search-platform-menu-slot'),
+                      standaloneSearch: !widget.showDiscoveryWhenEmpty,
                     ),
                   ],
                 ],
@@ -236,8 +267,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   onAddToPlaylist: _selectPlaylistForMusic,
                 ),
               ),
-            ] else
-              const Expanded(child: DiscoveryContent()),
+            ] else if (widget.showDiscoveryWhenEmpty)
+              const Expanded(child: DiscoveryContent())
+            else
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                  children: [
+                    SearchHistorySuggestions(
+                      chipStyle: true,
+                      onSelected: (keyword) => _runSearch(keyword: keyword),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -288,7 +331,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _tipRequest = null;
     _lastSuggestionWidgets = const <Widget>[];
     _dismissSearchErrorToast();
-    ref.read(searchControllerProvider.notifier).resetToDiscovery();
+    ref
+        .read(searchControllerProvider.notifier)
+        .resetToDiscovery(preserveSource: !widget.showDiscoveryWhenEmpty);
     _releaseSearchFocus();
   }
 

@@ -27,3 +27,7 @@ class SearchToolbarState {
 final searchToolbarStateProvider = StateProvider<SearchToolbarState>(
   (ref) => const SearchToolbarState(),
 );
+
+/// Incremented whenever the user triggers the desktop search shortcut (e.g.
+/// `Ctrl+F`) so the desktop search field focuses and selects its query text.
+final desktopSearchFocusTickProvider = StateProvider<int>((ref) => 0);

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 enum SettingsSection {
@@ -21,6 +23,11 @@ enum SettingsSection {
     subtitle: '主题、应用图标、导航、车机适配与播放界面',
     icon: Icons.palette_outlined,
   ),
+  shortcuts(
+    title: '键盘快捷键',
+    subtitle: '应用内快捷键与全局快捷键',
+    icon: Icons.keyboard_outlined,
+  ),
   about(title: '关于', subtitle: '当前版本与检查更新', icon: Icons.info_outline_rounded),
   debug(title: '调试', subtitle: '调试模式与日志控制台', icon: Icons.bug_report_outlined);
 
@@ -34,10 +41,23 @@ enum SettingsSection {
   final String subtitle;
   final IconData icon;
 
+  String get displayTitle =>
+      this == downloads &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.windows
+      ? '下载与目录'
+      : title;
+
   String get location => '/settings/$name';
 
+  static Iterable<SettingsSection> get available => values.where(
+    (section) =>
+        section != shortcuts ||
+        (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows),
+  );
+
   static SettingsSection? fromLocation(String location) {
-    for (final section in values) {
+    for (final section in available) {
       if (section.location == location) return section;
     }
     return null;

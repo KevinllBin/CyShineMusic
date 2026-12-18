@@ -168,6 +168,101 @@ class KgSdk {
     return result;
   }
 
+  // Public catalog requests use the same signature as quality lookups. Sign
+  // the exact JSON we send, including the empty payload on GET.
+  static Future<Map> catalogRequest(
+    String path, {
+    String? router,
+    String? tid,
+    Map<String, String> query = const {},
+    Map<String, Object?>? body,
+  }) async {
+    final time = '${DateTime.now().millisecondsSinceEpoch ~/ 1000}';
+    final params = {
+      'appid': '$kgPrivilegeAppId',
+      'clientver': '$kgPrivilegeClientVersion',
+      'clienttime': time,
+      'mid': '0',
+      'dfid': '-',
+      'uuid': '-',
+      ...query,
+    };
+    final json = body == null ? null : jsonEncode(body);
+    final uri = Uri.https('gateway.kugou.com', path, {
+      ...params,
+      'signature': buildKgPrivilegeSignature(params, json ?? ''),
+    });
+    final response = await SdkHttp.fetch<dynamic>(
+      uri.toString(),
+      method: json == null ? 'GET' : 'POST',
+      headers: {
+        'x-router': ?router,
+        'kg-tid': ?tid,
+        'mid': '0',
+        'dfid': '-',
+        'clienttime': time,
+        'kg-rc': '1',
+        'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+      },
+      body: json,
+    );
+    final raw = response.body;
+    final result = raw is String ? jsonDecode(raw) : raw;
+    if (result is! Map) throw const FormatException('酷狗返回了无效数据');
+    final error = result['error_code'] ?? result['errcode'];
+    if (result['status']?.toString() != '1' || error?.toString() != '0') {
+      throw Exception('酷狗请求失败（${error ?? '未知错误'}）');
+    }
+    return result;
+  }
+
+  static Future<Map> searchCatalog(
+    String keyword,
+    String type,
+    int page,
+    int limit,
+  ) async {
+    final result = await catalogRequest(
+      '/v1/search/$type',
+      router: 'complexsearch.kugou.com',
+      query: {
+        'keyword': keyword.trim(),
+        'page': '$page',
+        'pagesize': '$limit',
+        'platform': 'AndroidFilter',
+        'iscorrection': '1',
+      },
+    );
+    final data = result['data'];
+    if (data is! Map || data['lists'] is! List) {
+      throw const FormatException('酷狗搜索缺少结果列表');
+    }
+    return data;
+  }
+
+  static Future<List<String>> hotWords() async {
+    final result = await catalogRequest(
+      '/api/v3/search/hot_tab',
+      router: 'msearch.kugou.com',
+      query: const {'navid': '1', 'plat': '2'},
+    );
+    final groups = result['data']?['list'];
+    if (groups is! List) throw const FormatException('酷狗热搜加载失败');
+    // Other tabs are separate charts (e.g. DJ and rising songs).
+    Map? hot;
+    for (final group in groups.whereType<Map>()) {
+      if (group['name'] == '热搜榜') {
+        hot = group;
+        break;
+      }
+    }
+    return [
+      for (final row
+          in (hot?['keywords'] as List? ?? const []).whereType<Map>())
+        decodeName(row['keyword']),
+    ];
+  }
+
   static Future<List<String>> tip(String keyword) async {
     final url =
         'https://searchtip.kugou.com/getSearchTip?MusicTipCount=10&keyword=${Uri.encodeComponent(keyword)}';

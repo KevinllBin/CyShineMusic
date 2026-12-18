@@ -22,7 +22,13 @@ class TxCatalog {
     SdkJsonLoader? loader,
   }) async {
     if (category == SearchCategory.playlists) {
-      final data = await TxSdk.searchCatalog(keyword, 3, page, limit);
+      final data = await TxSdk.searchCatalog(
+        keyword,
+        3,
+        page,
+        limit,
+        loader: loader,
+      );
       final body = catalogMap(data['body'] ?? data);
       final raw = body['item_songlist'] ?? catalogMap(body['songlist'])['list'];
       if (raw is! List) throw Exception('QQ 歌单搜索暂时不可用');
@@ -57,63 +63,101 @@ class TxCatalog {
       );
     }
     final artist = category == SearchCategory.artists;
-    const module = 'music.search.SearchCgiService';
-    // This search endpoint needs the module name as its request key and no
-    // top-level comm block. The legacy client_search_cp endpoint returns 500.
-    final request = jsonEncode({
-      module: {
-        'module': module,
-        'method': 'DoSearchForQQMusicDesktop',
-        'param': {
-          'search_type': artist ? 1 : 2,
-          'query': keyword,
-          'page_num': page,
-          'num_per_page': limit,
-        },
-      },
-    });
-    final response = await catalogJson(
-      'https://u.y.qq.com/cgi-bin/musicu.fcg?data=${Uri.encodeComponent(request)}',
+    // Use the same signed mobile request as song search. The desktop GET
+    // search is intermittently empty for artists and albums.
+    final response = await TxSdk.searchCatalog(
+      keyword,
+      artist ? 1 : 2,
+      page,
+      limit,
       loader: loader,
-      headers: headers,
     );
-    final result = catalogMap(response[module]);
-    final payload = catalogMap(result['data']);
-    if (response['code'] != 0 ||
-        result['code'] != 0 ||
-        (payload['code'] != null && payload['code'] != 0)) {
-      throw Exception('QQ 搜索暂时不可用');
+    final body = catalogMap(response['body'] ?? response);
+    List? searchItems(Object? value) {
+      if (value is List) return value;
+      final map = catalogMap(value);
+      final list = map['list'] ?? map['items'];
+      return list is List ? list : null;
     }
-    final data = catalogMap(
-      catalogMap(payload['body'])[artist ? 'singer' : 'album'],
-    );
-    if (data['list'] is! List) throw Exception('QQ 搜索暂时不可用');
-    final items = catalogMaps(data['list'])
+
+    final container = artist
+        ? body['singer']
+        : (body['item_album'] ?? body['album']);
+    final raw = searchItems(container);
+    if (raw == null) throw Exception('QQ 搜索暂时不可用');
+    String firstText(Map item, List<String> keys) {
+      for (final key in keys) {
+        final value = item[key]?.toString().trim() ?? '';
+        if (value.isNotEmpty) return value;
+      }
+      return '';
+    }
+
+    final items = catalogMaps(raw)
         .map((i) {
-          final id = (i[artist ? 'singerMID' : 'albumMID'] ?? '').toString();
-          final creator = catalogText(i['singerName']);
-          final count = catalogInt(i[artist ? 'songNum' : 'song_count']);
+          final id = firstText(
+            i,
+            artist
+                ? ['singerMID', 'singer_mid', 'mid']
+                : ['albummid', 'albumMID', 'album_mid', 'mid'],
+          );
+          final name = catalogText(
+            firstText(
+              i,
+              artist ? ['singerName', 'name'] : ['name', 'albumName'],
+            ),
+          );
+          final creator = catalogText(
+            firstText(i, ['singer', 'singerName', 'singer_name']),
+          );
+          final count = catalogInt(
+            artist
+                ? (i['songNum'] ?? i['song_num'] ?? i['song_count'])
+                : (i['song_num'] ?? i['songNum'] ?? i['song_count']),
+          );
           return CatalogItem(
             category: category,
             summary: PlaylistSummary(
               id: id,
-              name: catalogText(i[artist ? 'singerName' : 'albumName']),
+              name: name,
               source: MusicSource.tx,
-              coverUrl: catalogImage(i[artist ? 'singerPic' : 'albumPic']),
+              coverUrl: catalogImage(
+                firstText(
+                  i,
+                  artist
+                      ? ['singerPic', 'singer_pic', 'pic']
+                      : ['pic', 'albumPic', 'album_pic'],
+                ),
+              ),
               creator: artist ? null : creator,
               trackCount: count,
             ),
             subtitle: artist
-                ? '$count 首歌曲 · ${catalogInt(i['albumNum'])} 张专辑'
+                ? '$count 首歌曲 · ${catalogInt(i['albumNum'] ?? i['album_num'])} 张专辑'
                 : [
                     creator,
-                    catalogText(i['publicTime']),
+                    catalogText(
+                      firstText(i, [
+                        'publish_date',
+                        'publicTime',
+                        'description',
+                      ]),
+                    ),
                   ].where((s) => s.isNotEmpty).join(' · '),
           );
         })
         .where((i) => i.summary.id.isNotEmpty)
         .toList();
-    final total = catalogInt(catalogMap(payload['meta'])['sum']);
+    final meta = catalogMap(response['meta']);
+    final containerMeta = catalogMap(container);
+    final total = catalogInt(
+      meta['sum'] ??
+          meta['estimate_sum'] ??
+          containerMeta['sum'] ??
+          containerMeta['estimate_sum'] ??
+          containerMeta['totalNum'] ??
+          containerMeta['total_num'],
+    );
     return CatalogResult(
       items: items,
       total: total,

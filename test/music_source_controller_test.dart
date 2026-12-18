@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +15,8 @@ import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_store.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_updates.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
+
+import 'helpers/fake_music_source_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -359,60 +361,36 @@ void main() {
   test(
     'update checker waits for an asynchronous update response before disposal',
     () async {
-      const channel = MethodChannel('test/async-source-update');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final engine = FakeMusicSourceEngine();
       final record = _updateRecord();
       final responseGate = Completer<void>();
       final adapter = _UpdateAdapter('{}', 200, responseGate.future);
       final notices = <MusicSourceUpdateNotice>[];
       final runtime = MusicSourceRuntime(
         Dio()..httpClientAdapter = adapter,
-        channel: channel,
+        engine: engine,
         onUpdate: notices.add,
       );
       var disposed = false;
-      Future<void> event(Map<String, dynamic> data) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall('event', data)),
-          null,
-        );
-      }
-
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'load') {
-          await event({
-            'type': 'httpRequest',
-            'requestId': 'update-1',
-            'url': 'https://example.invalid/check',
-            'options': {'method': 'GET'},
-          });
-          return {
-            'sources': {
-              'kw': {
-                'actions': ['musicUrl'],
-                'qualitys': ['128k'],
-              },
-            },
-          };
-        }
-        if (call.method == 'httpResponse') {
-          await event({
-            'type': 'updateAlert',
-            'sourceId': record.id,
-            'sourceKey': record.runtimeKey,
-            'log': 'Async update notes',
-            'updateUrl': 'https://example.invalid/update.js',
-          });
-        }
-        if (call.method == 'dispose') disposed = true;
-        return null;
-      });
+      engine.onLoad = (_) {
+        engine.onEvent('httpRequest', {
+          'requestId': 'update-1',
+          'url': 'https://example.invalid/check',
+          'options': {'method': 'GET'},
+        });
+      };
+      engine.onResponse = (response) {
+        expect(response['requestId'], 'update-1');
+        engine.onEvent('updateAlert', {
+          'sourceId': record.id,
+          'sourceKey': record.runtimeKey,
+          'log': 'Async update notes',
+          'updateUrl': 'https://example.invalid/update.js',
+        });
+      };
+      engine.onDispose = () => disposed = true;
       addTearDown(() {
         if (!responseGate.isCompleted) responseGate.complete();
-        messenger.setMockMethodCallHandler(channel, null);
-        channel.setMethodCallHandler(null);
       });
       var checked = false;
       final checking = runtime.checkForUpdates(record, _oldUpdateScript).then((
@@ -600,6 +578,74 @@ void main() {
       expect(harness.store.current.records[1].runtimeKey, record.runtimeKey);
     },
   );
+
+  test(
+    'reorderEnabled updates priority order without disposing runtime',
+    () async {
+      final harness = await _Harness.create(
+        MusicSourceState(
+          records: [_record('s1'), _record('s2'), _record('s3')],
+          enabledIds: const ['s1', 's2', 's3'],
+        ),
+      );
+      addTearDown(harness.container.dispose);
+      final controller = harness.container.read(
+        musicSourceControllerProvider.notifier,
+      );
+      final runtime =
+          harness.container.read(musicSourceRuntimeProvider)
+              as _ValidationRuntime;
+
+      await controller.reorderEnabled(0, 2);
+      var state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(state.enabledIds, ['s2', 's3', 's1']);
+      expect(state.primary?.id, 's2');
+      expect(state.priorityOf('s2'), 1);
+      expect(state.priorityOf('s3'), 2);
+      expect(state.priorityOf('s1'), 3);
+      expect(harness.store.current.enabledIds, ['s2', 's3', 's1']);
+      expect(runtime.disposeCount, 0);
+
+      // Out-of-range and no-op indices are ignored cleanly.
+      await controller.reorderEnabled(-1, 1);
+      await controller.reorderEnabled(0, 3);
+      await controller.reorderEnabled(1, 1);
+      state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(state.enabledIds, ['s2', 's3', 's1']);
+    },
+  );
+
+  test('promoteToPrimary moves selected enabled source to first', () async {
+    final harness = await _Harness.create(
+      MusicSourceState(
+        records: [_record('s1'), _record('s2'), _record('s3')],
+        enabledIds: const ['s1', 's2', 's3'],
+      ),
+    );
+    addTearDown(harness.container.dispose);
+    final controller = harness.container.read(
+      musicSourceControllerProvider.notifier,
+    );
+
+    await controller.promoteToPrimary('s3');
+    var state = harness.container
+        .read(musicSourceControllerProvider)
+        .requireValue;
+    expect(state.enabledIds, ['s3', 's1', 's2']);
+    expect(state.primary?.id, 's3');
+
+    // Already primary or disabled source is a no-op.
+    await controller.promoteToPrimary('s3');
+    await controller.promoteToPrimary('missing');
+    state = harness.container
+        .read(musicSourceControllerProvider)
+        .requireValue;
+    expect(state.enabledIds, ['s3', 's1', 's2']);
+  });
 }
 
 class _Harness {
@@ -722,11 +768,12 @@ class _ValidationRuntime extends MusicSourceRuntime {
            const {
              MusicSource.kw: [Quality.k128],
            },
-       super(Dio(), channel: const MethodChannel('test/controller-runtime'));
+       super(Dio());
 
   final Set<String> failingIds;
   final Map<MusicSource, List<Quality>> capabilities;
   final List<String> loadedIds = [];
+  int disposeCount = 0;
 
   @override
   Future<Map<MusicSource, List<Quality>>> load(
@@ -741,12 +788,14 @@ class _ValidationRuntime extends MusicSourceRuntime {
   }
 
   @override
-  Future<void> disposeRuntime() async {}
+  Future<void> disposeRuntime() async {
+    disposeCount++;
+  }
 }
 
 class _CheckingRuntime extends MusicSourceRuntime {
   _CheckingRuntime(this.failedIds, this.updateUrls, this.onNotice)
-    : super(Dio(), channel: const MethodChannel('test/source-update-runtime'));
+    : super(Dio());
 
   final Set<String> failedIds;
   final Map<String, String> updateUrls;

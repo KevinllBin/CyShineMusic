@@ -1,11 +1,19 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import '../../../core/ui/cover_radius.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_progress.dart';
 import '../../songs/widgets/song_actions_menu.dart';
 import '../resolved_playlist_track.dart';
 import 'playlist_artwork.dart';
+
+bool get _isDesktopPlaylistTrackTile =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
 
 const double _trackCoverSize = 52;
 const double _trackRowMinHeight = 68;
@@ -26,6 +34,7 @@ class PlaylistTrackTile extends ConsumerWidget {
     required this.onDownload,
     required this.onAddNext,
     required this.onRemove,
+    this.batchContextMenuItemsBuilder,
   });
 
   final String playlistId;
@@ -40,6 +49,8 @@ class PlaylistTrackTile extends ConsumerWidget {
   final VoidCallback? onDownload;
   final VoidCallback? onAddNext;
   final VoidCallback onRemove;
+  final List<prism.PopupMenuItem> Function(BuildContext context)?
+  batchContextMenuItemsBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,7 +85,28 @@ class PlaylistTrackTile extends ConsumerWidget {
         ? scheme.primary.withValues(alpha: 0.86)
         : scheme.onSurfaceVariant;
 
-    return AnimatedContainer(
+    final isDesktop = _isDesktopPlaylistTrackTile;
+    final batchItemsBuilder = batchContextMenuItemsBuilder;
+    final contextMenuEnabled =
+        !batchMode || (batchMode && batchItemsBuilder != null);
+
+    return prism.ContextMenuArea(
+      enabled: contextMenuEnabled,
+      useRootNavigator: true,
+      itemsBuilder: (menuContext) {
+        if (batchMode && batchItemsBuilder != null) {
+          return batchItemsBuilder(menuContext);
+        }
+        return SongActionsMenu.playlistItems(
+          onPlay: onPlay,
+          onRemove: onRemove,
+          onAddNext: onAddNext,
+          onDownload: onDownload,
+          downloadTask: task,
+          downloaded: isLocal,
+        );
+      },
+      child: AnimatedContainer(
       duration: shortDuration,
       curve: AppMotion.emphasized,
       constraints: const BoxConstraints(minHeight: _trackRowMinHeight),
@@ -97,7 +129,7 @@ class PlaylistTrackTile extends ConsumerWidget {
                     playlistId: playlistId,
                     track: item.track,
                     size: _trackCoverSize,
-                    radius: _trackCoverRadius,
+                    radius: CoverRadius.track(mobile: _trackCoverRadius),
                     placeholder: Container(
                       width: _trackCoverSize,
                       height: _trackCoverSize,
@@ -203,6 +235,10 @@ class PlaylistTrackTile extends ConsumerWidget {
                                 ),
                               ),
                             )
+                          : isDesktop
+                          ? const SizedBox.shrink(
+                              key: ValueKey('playlist-menu-hidden-desktop'),
+                            )
                           : SongActionsMenu.playlist(
                               key: ValueKey('playlist-menu-${item.track.id}'),
                               onRemove: onRemove,
@@ -219,6 +255,7 @@ class PlaylistTrackTile extends ConsumerWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

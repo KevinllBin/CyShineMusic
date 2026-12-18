@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/desktop_window_service.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../theme/app_motion.dart';
 import '../lyric_parser.dart';
@@ -14,7 +17,7 @@ import '../player_controller.dart';
 import 'lyric_line.dart';
 import 'player_layout.dart';
 
-const double _kLyricScrollAnchor = 0.42;
+const double kDefaultLyricScrollAnchor = 0.42;
 const double _kLyricScrollStiffness = 210;
 const double _kLyricScrollDamping = 27;
 const double _kLyricEdgeFadeExtent = 48;
@@ -51,12 +54,16 @@ class KaraokeLyricsView extends ConsumerStatefulWidget {
     required this.showTranslation,
     this.edgeFadeEnabled = true,
     this.horizontalPadding = playerContentInset,
+    this.scrollAnchor = kDefaultLyricScrollAnchor,
+    this.centerFirstLine = false,
   });
 
   final KaraokeLyrics lyrics;
   final bool showTranslation;
   final bool edgeFadeEnabled;
   final double horizontalPadding;
+  final double scrollAnchor;
+  final bool centerFirstLine;
 
   @override
   ConsumerState<KaraokeLyricsView> createState() => _KaraokeLyricsViewState();
@@ -103,7 +110,12 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
   final Stopwatch _anchorAge = Stopwatch();
   bool _hasDocumentScope = false;
   bool _documentLive = true;
+  bool _lifecycleVisible = true;
+  bool _windowVisible = DesktopWindowService.isWindowVisibleSync;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
+  bool _tickerModeEnabled = true;
   bool _appLifecycleActive = true;
+  double? _lastViewportHeight;
 
   bool get _acceptDocumentUpdates =>
       _documentLive &&
@@ -111,24 +123,37 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
       (!_hasDocumentScope ||
           identical(ref.read(playerControllerProvider).lyrics, widget.lyrics));
 
+  static bool _isAppLifecycleVisible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _appLifecycleActive =
-        WidgetsBinding.instance.lifecycleState == null ||
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _lifecycleVisible = _isAppLifecycleVisible(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    _windowVisible = DesktopWindowService.isWindowVisibleSync;
+    DesktopWindowService.windowVisibleListenable.addListener(
+      _handleWindowVisibilityChanged,
+    );
+    _appLifecycleActive = _lifecycleVisible && _windowVisible;
     _translationLayoutTicker = createTicker(_handleTranslationLayoutTick);
     _lyricScrollTicker = createTicker(_handleLyricScrollTick);
     final initial = ref.read(playerControllerProvider);
     _anchorMs.value = initial.position.inMilliseconds;
-    _playing.value = initial.playing;
+    _playing.value = _appLifecycleActive && initial.playing;
     _buffering.value = initial.buffering;
     if (_appLifecycleActive && initial.playing && !initial.buffering) {
       _anchorAge.start();
     }
     _activeIndex = widget.lyrics.activeIndex(initial.position);
-    _scheduleScrollToActive(retriesLeft: 1);
+    _scheduleScrollToActive(
+      retriesLeft: widget.centerFirstLine ? 2 : 1,
+      immediate: widget.centerFirstLine,
+    );
     _scheduleLineAdvance();
     ref.listenManual(
       settingsProvider.select((s) => (s.lyricFontWeight, s.lyricFontSize)),
@@ -181,7 +206,28 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final active = state == AppLifecycleState.resumed;
+    final visible = _isAppLifecycleVisible(state);
+    if (_lifecycleVisible == visible) return;
+    _lifecycleVisible = visible;
+    _syncVisualLifecycle();
+  }
+
+  void _handleWindowVisibilityChanged() {
+    final visible = DesktopWindowService.isWindowVisibleSync;
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    _syncVisualLifecycle();
+  }
+
+  void _handleTickerModeChanged() {
+    final enabled = _tickerModeNotifier?.value.enabled ?? true;
+    if (_tickerModeEnabled == enabled) return;
+    _tickerModeEnabled = enabled;
+    _syncVisualLifecycle();
+  }
+
+  void _syncVisualLifecycle() {
+    final active = _lifecycleVisible && _windowVisible && _tickerModeEnabled;
     if (_appLifecycleActive == active) return;
     _appLifecycleActive = active;
     if (!active) {
@@ -229,15 +275,23 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final nextTickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(_tickerModeNotifier, nextTickerMode)) {
+      _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
+      _tickerModeNotifier = nextTickerMode;
+      nextTickerMode.addListener(_handleTickerModeChanged);
+    }
+    _tickerModeEnabled = nextTickerMode.value.enabled;
     final scope = LyricDocumentScope.maybeOf(context);
     _hasDocumentScope = scope != null;
     final wasLive = _documentLive;
     _documentLive = scope?.live ?? true;
+    _syncVisualLifecycle();
     if (!_documentLive) {
       _freezeDocument();
     } else if (!wasLive) {
       final current = ref.read(playerControllerProvider);
-      _playing.value = current.playing;
+      _playing.value = _appLifecycleActive && current.playing;
       _buffering.value = current.buffering;
       _reanchorPlaybackClock(current.position);
       _syncActiveLine(current.position);
@@ -291,9 +345,19 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
       final position = current.position;
       _reanchorPlaybackClock(position);
       _activeIndex = widget.lyrics.activeIndex(position);
-      _scheduleScrollToActive(retriesLeft: 1);
+      _scheduleScrollToActive(
+        retriesLeft: widget.centerFirstLine ? 2 : 1,
+        immediate: widget.centerFirstLine,
+      );
       _scheduleLineAdvance();
       return;
+    }
+    if (widget.scrollAnchor != oldWidget.scrollAnchor ||
+        widget.centerFirstLine != oldWidget.centerFirstLine) {
+      _scheduleScrollToActive(
+        retriesLeft: 1,
+        immediate: widget.centerFirstLine,
+      );
     }
     if (widget.showTranslation != oldWidget.showTranslation) {
       _beginTranslationLayoutAnchor();
@@ -303,6 +367,10 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    DesktopWindowService.windowVisibleListenable.removeListener(
+      _handleWindowVisibilityChanged,
+    );
+    _tickerModeNotifier?.removeListener(_handleTickerModeChanged);
     _selectedLineTimer?.cancel();
     _autoScrollResumeTimer?.cancel();
     _blurRestoreTimer?.cancel();
@@ -406,7 +474,9 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
       ..stop()
       ..reset();
     _anchorMs.value = position.inMilliseconds;
-    if ((playing ?? _playing.value) && !(buffering ?? _buffering.value)) {
+    if (_appLifecycleActive &&
+        (playing ?? _playing.value) &&
+        !(buffering ?? _buffering.value)) {
       _anchorAge.start();
     }
   }
@@ -426,6 +496,16 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
       _releaseAutoScrollAfterUserScroll();
     }
     return false;
+  }
+
+  // Mouse-wheel scrolling does not carry dragDetails, so it used to look
+  // like a programmatic scroll to the lyric follower. Hold the follower for
+  // the same quiet period as a touch drag, then let it return smoothly.
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_documentLive) return;
+    if (event.scrollDelta.dx == 0 && event.scrollDelta.dy == 0) return;
+    _holdAutoScrollForUser();
+    _releaseAutoScrollAfterUserScroll();
   }
 
   void _holdAutoScrollForUser() {
@@ -611,7 +691,7 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
       _lyricScrollTarget =
           (_controller.offset +
                   currentY -
-                  viewportObject.size.height * _kLyricScrollAnchor)
+                  viewportObject.size.height * widget.scrollAnchor)
               .clamp(position.minScrollExtent, position.maxScrollExtent);
       _lyricScrollTargetIsRough = false;
       return;
@@ -885,59 +965,89 @@ class _KaraokeLyricsViewState extends ConsumerState<KaraokeLyricsView>
   Widget build(BuildContext context) {
     final controller = ref.read(playerControllerProvider.notifier);
     final lines = widget.lyrics.lines;
-    final lyricsList = NotificationListener<ScrollNotification>(
-      onNotification: _handleScrollNotification,
-      child: ListView.builder(
-        key: const ValueKey('karaoke-lyrics-list'),
-        controller: _controller,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(0, 104, 0, 94),
-        itemCount: lines.length,
-        itemBuilder: (context, index) {
-          final line = lines[index];
-          final active = index == _activeIndex;
-          final distance = _activeIndex < 0
-              ? index
-              : (index - _activeIndex).abs();
-          return StaggeredLyricLine(
-            // The key sits OUTSIDE the stagger Transform on purpose: line
-            // measurements (_activeLineCenterInViewport and friends) start
-            // at this render object, and localToGlobal excludes the start
-            // object's own paint transform. That keeps the spring tracker
-            // reading pure *layout* positions — if it saw the stagger
-            // offset too, it would fight the wave and yank the whole list
-            // (large visible jitter on every line advance).
-            key: _lineKeys.putIfAbsent(index, GlobalKey.new),
-            lineStartMs: line.startMs,
-            index: index,
-            generation: _lyricStaggerGeneration,
-            shiftPx: _lyricStaggerShiftPx,
-            visibleStartIndex: _lyricStaggerVisibleStartIndex,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.horizontalPadding,
-              ),
-              child: LyricLineTile(
-                line: line,
-                active: active,
-                selected: index == _selectedIndex,
-                distance: distance,
-                blurSuppressed: _blurSuppressed,
-                showTranslation: widget.showTranslation,
-                anchorMs: _anchorMs,
-                playing: _playing,
-                buffering: _buffering,
-                onSelect: () => _selectLine(index),
-                onSeek: () {
-                  if (!_documentLive) return;
-                  _selectLine(index);
-                  controller.seek(Duration(milliseconds: line.startMs));
-                },
-              ),
+    final lyricsList = LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportHeight = constraints.maxHeight;
+        final hasFiniteHeight = viewportHeight.isFinite && viewportHeight > 0;
+        if (widget.centerFirstLine && hasFiniteHeight) {
+          final previousHeight = _lastViewportHeight;
+          _lastViewportHeight = viewportHeight;
+          if (previousHeight != null &&
+              (previousHeight - viewportHeight).abs() > 0.5) {
+            _scheduleScrollToActive(retriesLeft: 1, immediate: true);
+          }
+        }
+        final topPadding = widget.centerFirstLine && hasFiniteHeight
+            ? math.max(104.0, viewportHeight * widget.scrollAnchor)
+            : 104.0;
+        final bottomPadding = widget.centerFirstLine && hasFiniteHeight
+            ? math.max(94.0, viewportHeight * (1 - widget.scrollAnchor))
+            : 94.0;
+        return Listener(
+          onPointerSignal: _handlePointerSignal,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _handleScrollNotification,
+            child: ListView.builder(
+              key: const ValueKey('karaoke-lyrics-list'),
+              controller: _controller,
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
+              itemCount: lines.length,
+              itemBuilder: (context, index) {
+                final line = lines[index];
+                final active = index == _activeIndex;
+                final distance = _activeIndex < 0
+                    ? index
+                    : (index - _activeIndex).abs();
+                return StaggeredLyricLine(
+                  // The key sits OUTSIDE the stagger Transform on purpose: line
+                  // measurements (_activeLineCenterInViewport and friends) start
+                  // at this render object, and localToGlobal excludes the start
+                  // object's own paint transform. That keeps the spring tracker
+                  // reading pure *layout* positions — if it saw the stagger
+                  // offset too, it would fight the wave and yank the whole list
+                  // (large visible jitter on every line advance).
+                  key: _lineKeys.putIfAbsent(index, GlobalKey.new),
+                  lineStartMs: line.startMs,
+                  index: index,
+                  generation: _lyricStaggerGeneration,
+                  shiftPx: _lyricStaggerShiftPx,
+                  visibleStartIndex: _lyricStaggerVisibleStartIndex,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: math.max(
+                        0.0,
+                        widget.horizontalPadding - kLyricTileHorizontalPadding,
+                      ),
+                    ),
+                    child: LyricLineTile(
+                      line: line,
+                      active: active,
+                      selected: index == _selectedIndex,
+                      distance: distance,
+                      blurSuppressed: _blurSuppressed,
+                      showTranslation: widget.showTranslation,
+                      anchorMs: _anchorMs,
+                      playing: _playing,
+                      buffering: _buffering,
+                      horizontalPadding: math.min(
+                        widget.horizontalPadding,
+                        kLyricTileHorizontalPadding,
+                      ),
+                      onSelect: () => _selectLine(index),
+                      onSeek: () {
+                        if (!_documentLive) return;
+                        _selectLine(index);
+                        controller.seek(Duration(milliseconds: line.startMs));
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
     return SizedBox.expand(
       key: _viewportKey,

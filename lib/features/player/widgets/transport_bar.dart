@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' as prism_icons;
+
+import '../../../core/ui/music_player_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../player_controller.dart';
 import 'playback_queue_sheet.dart';
@@ -258,22 +261,22 @@ class _PlaybackModeButton extends StatelessWidget {
             ),
           );
         },
-        child: Icon(
-          _playbackModeIcon(mode),
+        child: prism_icons.GlyphIcon(
+          _playbackModeGlyph(mode),
           key: ValueKey(mode),
           color: iconColor,
-          size: 25,
+          size: 24,
         ),
       ),
     );
   }
 }
 
-IconData _playbackModeIcon(PlayerPlaybackMode mode) {
+prism_icons.Glyph _playbackModeGlyph(PlayerPlaybackMode mode) {
   return switch (mode) {
-    PlayerPlaybackMode.sequence => Icons.format_list_numbered_rounded,
-    PlayerPlaybackMode.shuffle => Icons.shuffle_rounded,
-    PlayerPlaybackMode.repeatOne => Icons.repeat_one_rounded,
+    PlayerPlaybackMode.sequence => MusicPlayerGlyphs.modeRepeat,
+    PlayerPlaybackMode.shuffle => MusicPlayerGlyphs.modeShuffle,
+    PlayerPlaybackMode.repeatOne => MusicPlayerGlyphs.modeRepeatOne,
   };
 }
 
@@ -316,12 +319,14 @@ class _PlayButton extends StatelessWidget {
                       color: color,
                     ),
                   )
+                : ended
+                ? prism_icons.GlyphIcon(
+                    MusicPlayerGlyphs.replay,
+                    size: 42,
+                    color: canControl ? color : color.withValues(alpha: 0.22),
+                  )
                 : Icon(
-                    ended
-                        ? Icons.replay_rounded
-                        : playing
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     size: 56,
                     color: canControl ? color : color.withValues(alpha: 0.22),
                   ),

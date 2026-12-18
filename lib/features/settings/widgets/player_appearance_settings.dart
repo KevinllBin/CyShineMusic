@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -6,6 +8,7 @@ import 'package:prism_ui/icons/prism_glyphs.dart';
 import '../../../core/storage/settings_store.dart';
 import 'lyrics_appearance_settings.dart';
 import 'settings_action.dart';
+import 'settings_menu.dart';
 
 /// Player options and their lyric typography subsection, expanded on Appearance.
 class PlayerAppearanceSettings extends ConsumerWidget {
@@ -17,6 +20,8 @@ class PlayerAppearanceSettings extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isWindows =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
     final options = ref.watch(
       settingsProvider.select(
         (settings) => (
@@ -24,6 +29,7 @@ class PlayerAppearanceSettings extends ConsumerWidget {
           squareCover: settings.squareAlbumCoverEnabled,
           immersive: settings.immersivePlayerEnabled,
           flowingLight: settings.flowingLightEnabled,
+          barMode: settings.navigationMode,
         ),
       ),
     );
@@ -38,12 +44,13 @@ class PlayerAppearanceSettings extends ConsumerWidget {
           ),
         SettingsGroup(
           children: [
-            SettingsSwitchAction(
-              icon: Icons.panorama_rounded,
-              title: '沉浸式播放效果',
-              value: options.immersive,
-              onChanged: notifier.setImmersivePlayerEnabled,
-            ),
+            if (!isWindows)
+              SettingsSwitchAction(
+                icon: Icons.panorama_rounded,
+                title: '沉浸式播放效果',
+                value: options.immersive,
+                onChanged: notifier.setImmersivePlayerEnabled,
+              ),
             SettingsSwitchAction(
               key: const ValueKey('flowing-light-setting'),
               icon: Icons.blur_on_rounded,
@@ -65,6 +72,33 @@ class PlayerAppearanceSettings extends ConsumerWidget {
               value: options.squareCover,
               onChanged: notifier.setSquareAlbumCoverEnabled,
             ),
+            if (isWindows) ...[
+              const SizedBox(height: 4),
+              SettingsMenuAction(
+                key: const ValueKey('desktop-player-bar-mode-setting'),
+                menuId: 'desktop-player-bar-mode-menu',
+                icon: Icons.view_stream_rounded,
+                title: '桌面播放条',
+                options: [
+                  SettingsMenuOption(
+                    id: AppNavigationMode.floatingCapsule.code,
+                    label: '悬浮胶囊',
+                    selected:
+                        options.barMode == AppNavigationMode.floatingCapsule,
+                    onSelected: () => notifier.setNavigationMode(
+                      AppNavigationMode.floatingCapsule,
+                    ),
+                  ),
+                  SettingsMenuOption(
+                    id: AppNavigationMode.native.code,
+                    label: '底部横栏',
+                    selected: options.barMode == AppNavigationMode.native,
+                    onSelected: () =>
+                        notifier.setNavigationMode(AppNavigationMode.native),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
         const LyricsAppearanceSettings(),

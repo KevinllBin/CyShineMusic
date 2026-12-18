@@ -12,6 +12,7 @@ import '../../../core/ui/animated_empty_state.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../core/ui/cover_image_source.dart';
+import '../../../core/ui/cover_radius.dart';
 import '../../discovery/discovery_controller.dart';
 import '../../downloads/download_progress.dart';
 import '../../shell/shell_bottom_area.dart';
@@ -56,7 +57,7 @@ class CatalogResults extends ConsumerWidget {
     final children = <Widget>[
       if (response.notices.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Material(
             color: scheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(14),
@@ -91,7 +92,7 @@ class CatalogResults extends ConsumerWidget {
         ),
       if (!overview)
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
           child: Row(
             children: [
               Expanded(
@@ -141,18 +142,20 @@ class CatalogResults extends ConsumerWidget {
         }
       } else {
         for (final item in entries.take(overview ? 3 : entries.length)) {
-          children.add(CatalogResultTile(item: item));
+          children.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: CatalogResultTile(item: item),
+            ),
+          );
         }
       }
       if (overview) children.add(const SizedBox(height: 14));
     }
     return ListView.builder(
       controller: scrollController,
-      padding: EdgeInsets.fromLTRB(
-        12,
-        0,
-        12,
-        ShellBottomArea.contentPadding(context, 156),
+      padding: EdgeInsets.only(
+        bottom: ShellBottomArea.contentPadding(context, 156),
       ),
       itemCount: children.length,
       itemBuilder: (_, index) => children[index],
@@ -174,7 +177,9 @@ class CatalogResultTile extends StatelessWidget {
       _ => OnlineCollectionKind.playlist,
     };
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(artist ? 30 : 12);
+    final radius = BorderRadius.circular(
+      artist ? 30 : CoverRadius.medium(mobile: 12),
+    );
     final image = CoverImageSource.normalizeUrl(summary.coverUrl, size: 180);
     final fallback = ColoredBox(
       color: scheme.surfaceContainerHighest,
@@ -295,7 +300,7 @@ class _SectionHeading extends StatelessWidget {
   final VoidCallback onMore;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 4),
+    padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
     child: Row(
       children: [
         Expanded(
@@ -333,6 +338,7 @@ class _SongResult extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => SearchResultTile(
     music: music,
+    contentPadding: const EdgeInsets.fromLTRB(16, 2, 14, 2),
     onDownload: () => onDownload(music),
     onPlay: () => onPlay(music),
     onAddToPlaylist: () => onAdd(music),

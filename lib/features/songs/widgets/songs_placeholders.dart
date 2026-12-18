@@ -137,7 +137,10 @@ class SongsSearchBar extends StatelessWidget {
 }
 
 class SongListDivider extends StatelessWidget {
-  const SongListDivider({super.key});
+  const SongListDivider({super.key, this.indent = 66, this.endIndent = 4});
+
+  final double indent;
+  final double endIndent;
 
   @override
   Widget build(BuildContext context) {
@@ -145,8 +148,8 @@ class SongListDivider extends StatelessWidget {
     return Divider(
       height: 1,
       thickness: 0.7,
-      indent: 66,
-      endIndent: 4,
+      indent: indent,
+      endIndent: endIndent,
       color: scheme.outlineVariant.withValues(alpha: 0.3),
     );
   }

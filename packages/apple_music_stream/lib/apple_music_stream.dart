@@ -11,7 +11,6 @@ class AppleMusicStream {
     required String adamId,
     required String keyEndpoint,
     required String card,
-    String service = 'ikun',
     String? codec,
     void Function(Map<Object?, Object?>)? onTimings,
   }) async {
@@ -22,7 +21,7 @@ class AppleMusicStream {
         'adamId': adamId,
         'keyEndpoint': keyEndpoint,
         'card': card,
-        'service': service,
+        'service': 'ceru',
         'codec': codec,
       });
       final address = result is Map ? result['url'] : result;

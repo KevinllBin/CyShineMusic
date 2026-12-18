@@ -48,24 +48,100 @@ void main() {
     });
   });
 
+  group('release tag parsing', () {
+    test('parses Android v-prefixed tags and rejects Windows/prerelease', () {
+      expect(
+        parseReleaseTagVersion('v1.2.3', platform: AppReleasePlatform.android),
+        Version(1, 2, 3),
+      );
+      expect(
+        parseReleaseTagVersion('V2.0.0', platform: AppReleasePlatform.android),
+        Version(2, 0, 0),
+      );
+      expect(
+        parseReleaseTagVersion(
+          'win-v1.0.0',
+          platform: AppReleasePlatform.android,
+        ),
+        isNull,
+      );
+      expect(
+        parseReleaseTagVersion(
+          'dev-v1.1.0-abc',
+          platform: AppReleasePlatform.android,
+        ),
+        isNull,
+      );
+      expect(
+        parseReleaseTagVersion(
+          'v1.2.0-beta.1',
+          platform: AppReleasePlatform.android,
+        ),
+        isNull,
+      );
+    });
+
+    test('parses Windows win-v tags and rejects Android/prerelease', () {
+      expect(
+        parseReleaseTagVersion(
+          'win-v1.0.0',
+          platform: AppReleasePlatform.windows,
+        ),
+        Version(1, 0, 0),
+      );
+      expect(
+        parseReleaseTagVersion('v1.1.4', platform: AppReleasePlatform.windows),
+        isNull,
+      );
+      expect(
+        parseReleaseTagVersion(
+          'win-v1.0.0-rc.1',
+          platform: AppReleasePlatform.windows,
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('AppUpdateService', () {
-    test('parses a valid latest release response', () async {
-      final dio = _dioReturning({
-        'tag_name': 'v1.10.0',
-        'html_url':
-            'https://github.com/KevinllBin/CyShineMusic/releases/tag/v1.10.0',
-        'name': 'CyShineMusic 1.10.0',
-        'draft': false,
-        'prerelease': false,
-      });
+    test('picks the highest matching Android release and ignores Windows', () async {
+      final dio = _dioReturning([
+        {
+          'tag_name': 'win-v9.0.0',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/win-v9.0.0',
+          'name': 'CyshineMusic Windows 9.0.0',
+          'draft': false,
+          'prerelease': false,
+        },
+        {
+          'tag_name': 'v1.9.0',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/v1.9.0',
+          'name': 'CyshineMusic 1.9.0',
+          'draft': false,
+          'prerelease': false,
+        },
+        {
+          'tag_name': 'v1.10.0',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/v1.10.0',
+          'name': 'CyshineMusic 1.10.0',
+          'draft': false,
+          'prerelease': false,
+        },
+      ]);
       addTearDown(dio.close);
 
-      final release = await AppUpdateService(dio: dio).fetchLatestRelease();
+      final release = await AppUpdateService(
+        dio: dio,
+        platform: AppReleasePlatform.android,
+      ).fetchLatestRelease();
 
       expect(release, isNotNull);
       expect(release!.version, Version(1, 10, 0));
       expect(release.tagName, 'v1.10.0');
-      expect(release.title, 'CyShineMusic 1.10.0');
+      expect(release.title, 'CyshineMusic 1.10.0');
       expect(
         release.pageUri,
         Uri.parse(
@@ -74,53 +150,116 @@ void main() {
       );
     });
 
-    for (final field in ['draft', 'prerelease']) {
-      test('ignores a $field release', () async {
-        final dio = _dioReturning({
+    test('picks the highest matching Windows release and ignores Android', () async {
+      final dio = _dioReturning([
+        {
           'tag_name': 'v2.0.0',
           'html_url':
               'https://github.com/KevinllBin/CyShineMusic/releases/tag/v2.0.0',
-          field: true,
-        });
+          'name': 'CyshineMusic 2.0.0',
+          'draft': false,
+          'prerelease': false,
+        },
+        {
+          'tag_name': 'win-v1.0.0',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/win-v1.0.0',
+          'name': 'CyshineMusic Windows 1.0.0',
+          'draft': false,
+          'prerelease': false,
+        },
+        {
+          'tag_name': 'win-v1.2.0',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/win-v1.2.0',
+          'name': 'CyshineMusic Windows 1.2.0',
+          'draft': false,
+          'prerelease': false,
+        },
+      ]);
+      addTearDown(dio.close);
+
+      final release = await AppUpdateService(
+        dio: dio,
+        platform: AppReleasePlatform.windows,
+      ).fetchLatestRelease();
+
+      expect(release, isNotNull);
+      expect(release!.version, Version(1, 2, 0));
+      expect(release.tagName, 'win-v1.2.0');
+      expect(release.title, 'CyshineMusic Windows 1.2.0');
+    });
+
+    for (final field in ['draft', 'prerelease']) {
+      test('ignores a $field release', () async {
+        final dio = _dioReturning([
+          {
+            'tag_name': 'v2.0.0',
+            'html_url':
+                'https://github.com/KevinllBin/CyShineMusic/releases/tag/v2.0.0',
+            field: true,
+          },
+        ]);
         addTearDown(dio.close);
 
-        expect(await AppUpdateService(dio: dio).fetchLatestRelease(), isNull);
+        expect(
+          await AppUpdateService(
+            dio: dio,
+            platform: AppReleasePlatform.android,
+          ).fetchLatestRelease(),
+          isNull,
+        );
       });
     }
 
-    test('rejects a response that is not a JSON object', () async {
-      final dio = _dioReturning(['v2.0.0']);
+    test('returns null when only another platform has releases', () async {
+      final dio = _dioReturning([
+        {
+          'tag_name': 'v1.1.4',
+          'html_url':
+              'https://github.com/KevinllBin/CyShineMusic/releases/tag/v1.1.4',
+          'draft': false,
+          'prerelease': false,
+        },
+      ]);
       addTearDown(dio.close);
 
-      await expectLater(
-        AppUpdateService(dio: dio).fetchLatestRelease(),
-        throwsA(isA<FormatException>()),
+      expect(
+        await AppUpdateService(
+          dio: dio,
+          platform: AppReleasePlatform.windows,
+        ).fetchLatestRelease(),
+        isNull,
       );
     });
 
-    test('rejects invalid release fields', () async {
-      final dio = _dioReturning({
-        'tag_name': 'invalid',
-        'html_url':
-            'https://github.com/KevinllBin/CyShineMusic/releases/tag/invalid',
-      });
+    test('rejects a response that is not a JSON list', () async {
+      final dio = _dioReturning({'tag_name': 'v2.0.0'});
       addTearDown(dio.close);
 
       await expectLater(
-        AppUpdateService(dio: dio).fetchLatestRelease(),
+        AppUpdateService(
+          dio: dio,
+          platform: AppReleasePlatform.android,
+        ).fetchLatestRelease(),
         throwsA(isA<FormatException>()),
       );
     });
 
     test('rejects a release URL outside the project GitHub releases', () async {
-      final dio = _dioReturning({
-        'tag_name': 'v2.0.0',
-        'html_url': 'https://example.com/releases/tag/v2.0.0',
-      });
+      final dio = _dioReturning([
+        {
+          'tag_name': 'v2.0.0',
+          'html_url': 'https://example.com/releases/tag/v2.0.0',
+        },
+      ]);
       addTearDown(dio.close);
 
       await expectLater(
-        AppUpdateService(dio: dio).fetchLatestRelease(),
+        AppUpdateService(
+          dio: dio,
+          platform: AppReleasePlatform.android,
+        ).fetchLatestRelease(),
         throwsA(isA<FormatException>()),
       );
     });
@@ -146,7 +285,7 @@ class _FakeAdapter implements HttpClientAdapter {
     expect(
       options.uri,
       Uri.parse(
-        'https://api.github.com/repos/KevinllBin/CyShineMusic/releases/latest',
+        'https://api.github.com/repos/KevinllBin/CyShineMusic/releases?per_page=30',
       ),
     );
     return ResponseBody.fromString(

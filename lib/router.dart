@@ -1,12 +1,16 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heroine/heroine.dart';
 
 import 'features/debug/debug_log_page.dart';
+import 'features/discovery/discovery_page.dart';
 import 'features/discovery/leaderboards_page.dart';
 import 'features/discovery/online_playlist_detail_page.dart';
 import 'features/downloads/download_history_page.dart';
 import 'features/equalizer/equalizer_page.dart';
+import 'features/history/playback_history_page.dart';
 import 'core/models/enums.dart';
 import 'core/models/leaderboard_info.dart';
 import 'core/models/online_collection_kind.dart';
@@ -23,6 +27,7 @@ import 'features/settings/settings_section.dart';
 import 'features/settings/webdav_sync_page.dart';
 import 'features/music_sources/music_source_page.dart';
 import 'features/shell/app_shell.dart';
+import 'features/shell/desktop_app_shell.dart';
 import 'features/shell/player_pull_scope.dart';
 import 'features/shell/shell_navigation.dart';
 import 'features/shell/shell_page_storage.dart';
@@ -37,6 +42,11 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 final appRouter = createAppRouter(navigatorKey: rootNavigatorKey);
 
+bool get _isDesktopTarget =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
+
 GoRouter createAppRouter({
   String initialLocation = '/',
   GlobalKey<NavigatorState>? navigatorKey,
@@ -49,15 +59,29 @@ GoRouter createAppRouter({
     routes: [
       ShellRoute(
         builder: (context, state, child) {
+          final isDesktop = _isDesktopTarget;
           return ShellTabNavigationScope(
             navigationKey: tabShellKey,
-            child: AppShell(
-              location: state.uri.path,
-              routeLocation: state.uri.toString(),
-              playerReturnLocation: _playerReturnLocationFromExtra(state.extra),
-              playlistBackLocation: _playlistBackLocationFromUri(state.uri),
-              child: child,
-            ),
+            child: isDesktop
+                ? DesktopAppShell(
+                    location: state.uri.path,
+                    routeLocation: state.uri.toString(),
+                    playerReturnLocation: _playerReturnLocationFromExtra(
+                      state.extra,
+                    ),
+                    child: child,
+                  )
+                : AppShell(
+                    location: state.uri.path,
+                    routeLocation: state.uri.toString(),
+                    playerReturnLocation: _playerReturnLocationFromExtra(
+                      state.extra,
+                    ),
+                    playlistBackLocation: _playlistBackLocationFromUri(
+                      state.uri,
+                    ),
+                    child: child,
+                  ),
           );
         },
         routes: [
@@ -76,10 +100,29 @@ GoRouter createAppRouter({
                 routes: [
                   GoRoute(
                     path: '/',
+                    redirect: (_, _) => _isDesktopTarget ? '/discover' : null,
                     pageBuilder: (context, state) => NoTransitionPage(
                       child: _shellPageContent(
                         state,
                         child: const SearchPage(),
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: '/discover',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const DiscoveryPage(),
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: '/search',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const SearchPage(showDiscoveryWhenEmpty: false),
                       ),
                     ),
                   ),
@@ -207,7 +250,6 @@ GoRouter createAppRouter({
                       ),
                     ),
                   ),
-                  GoRoute(path: '/history', redirect: (_, _) => '/downloads'),
                   GoRoute(
                     path: '/songs',
                     pageBuilder: (context, state) => NoTransitionPage(
@@ -225,6 +267,7 @@ GoRouter createAppRouter({
                   ),
                   GoRoute(
                     path: '/playlists',
+                    redirect: (_, _) => _isDesktopTarget ? '/songs' : null,
                     pageBuilder: (context, state) => NoTransitionPage(
                       child: _shellPageContent(
                         state,
@@ -256,6 +299,20 @@ GoRouter createAppRouter({
                 ],
               ),
               StatefulShellBranch(
+                initialLocation: '/history',
+                routes: [
+                  GoRoute(
+                    path: '/history',
+                    pageBuilder: (context, state) => NoTransitionPage(
+                      child: _shellPageContent(
+                        state,
+                        child: const PlaybackHistoryPage(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
                 initialLocation: '/settings',
                 routes: [
                   GoRoute(
@@ -272,7 +329,7 @@ GoRouter createAppRouter({
                       ),
                     ),
                     routes: [
-                      for (final section in SettingsSection.values)
+                      for (final section in SettingsSection.available)
                         GoRoute(
                           path: section.name,
                           pageBuilder: (context, state) => SettingsRoutePage(
@@ -520,6 +577,7 @@ String _playerReturnLocationFromExtra(Object? extra) {
 }
 
 String _playlistBackLocationFromUri(Uri uri) {
+  if (_isDesktopTarget) return '/songs';
   if (uri.path == '/playlists/import') return '/playlists';
   if (uri.path.startsWith('/playlists/') &&
       uri.queryParameters['from'] == 'manage') {

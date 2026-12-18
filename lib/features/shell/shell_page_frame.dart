@@ -35,9 +35,11 @@ class ShellPageFrame extends ConsumerWidget {
         : 0.0;
     final hidesHeader =
         isDiscoveryLocation(location) ||
+        location == '/search' ||
+        location == '/history' ||
         isImmersivePlaylistDetailLocation(location);
     return ColoredBox(
-      color: location.startsWith('/settings')
+      color: location.startsWith('/settings') || location == '/debug'
           ? Theme.of(context).colorScheme.appSettingsSurface
           : Colors.transparent,
       child: Padding(

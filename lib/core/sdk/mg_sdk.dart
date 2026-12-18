@@ -110,6 +110,16 @@ class MgSdk {
     return out;
   }
 
+  static Future<List<String>> hotWords() async {
+    final body = await SdkHttp.getJson(
+      'https://app.c.nf.migu.cn/pc/bmw/hot-search/hot-search/v1.0',
+      headers: const {'Accept': 'application/json'},
+    );
+    final rows = body['data']?['hotWordItemList'];
+    if (rows is! List) throw const FormatException('咪咕热搜加载失败');
+    return [for (final row in rows.whereType<Map>()) decodeName(row['word'])];
+  }
+
   static Future<List<String>> tip(String keyword) async {
     final url =
         'https://app.u.nf.migu.cn/pc/resource/content/tone_search_suggest/v1.0'

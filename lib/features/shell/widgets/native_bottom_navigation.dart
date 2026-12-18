@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/glyph_icon.dart';
+import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../theme/app_motion.dart';
@@ -51,11 +52,7 @@ class NativeBottomNavigation extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transition = PlayerTransitionScope.maybeOf(context);
-    final selectedIndex = switch (toolbarIndexFor(location)) {
-      0 => 0,
-      1 => 1,
-      _ => 2,
-    };
+    final selectedIndex = toolbarIndexFor(location);
     final controls = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -104,7 +101,7 @@ class NativeBottomNavigation extends ConsumerWidget {
                 ref,
                 location,
                 routeLocation,
-                const ['/', '/songs', '/settings'][index],
+                const ['/', '/songs', '/history', '/settings'][index],
               ),
               destinations: const [
                 NavigationDestination(
@@ -113,13 +110,27 @@ class NativeBottomNavigation extends ConsumerWidget {
                   label: '发现',
                 ),
                 NavigationDestination(
-                  icon: GlyphIcon(MusicActionGlyphs.musicLibrary),
-                  selectedIcon: GlyphIcon(MusicActionGlyphs.musicLibrary),
+                  icon: GlyphIcon(MusicActionGlyphs.sidebarSongs),
+                  selectedIcon: GlyphIcon(
+                    MusicActionGlyphs.sidebarSongs,
+                    fill: 1,
+                  ),
                   label: '歌曲',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings_rounded),
+                  icon: GlyphIcon(prism_glyphs.AppGlyphs.clock),
+                  selectedIcon: GlyphIcon(
+                    prism_glyphs.AppGlyphs.clock,
+                    fill: 1,
+                  ),
+                  label: '历史',
+                ),
+                NavigationDestination(
+                  icon: GlyphIcon(MusicActionGlyphs.navSettings),
+                  selectedIcon: GlyphIcon(
+                    MusicActionGlyphs.navSettings,
+                    fill: 1,
+                  ),
                   label: '设置',
                 ),
               ],

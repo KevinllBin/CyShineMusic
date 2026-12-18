@@ -1,9 +1,12 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'src/windows_bass_backend.dart';
 
 enum BassProcessingState { idle, loading, buffering, ready, completed, error }
 
@@ -89,6 +92,119 @@ class BassEngineInfo {
           : const {},
     );
   }
+}
+
+@immutable
+class BassAudioSpectrum {
+  const BassAudioSpectrum({
+    required this.bass,
+    required this.mid,
+    required this.treble,
+    required this.level,
+    required this.bands,
+  });
+
+  static const int bandCount = 16;
+
+  static const BassAudioSpectrum silent = BassAudioSpectrum(
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    level: 0,
+    bands: <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  );
+
+  /// Normalized low-frequency rhythm energy (sub-bass & kick, ~45–180 Hz).
+  final double bass;
+
+  /// Normalized mid-frequency energy (snare, vocals, body, ~180–1600 Hz).
+  final double mid;
+
+  /// Normalized high-frequency energy (hats, shimmer, ~1.6–8 kHz).
+  final double treble;
+
+  /// Overall perceived energy in [0, 1].
+  final double level;
+
+  /// 16 logarithmically-spaced frequency bands in [0, 1].
+  final List<double> bands;
+}
+
+/// Converts a 512-bin (1024-point) BASS FFT magnitude array into a normalized
+/// [BassAudioSpectrum] with 16 log-spaced bands and perceptual compression.
+BassAudioSpectrum analyzeBassFftMagnitudes(List<double> bins) {
+  const bandEdges = <int>[
+    1,
+    2,
+    3,
+    4,
+    6,
+    8,
+    11,
+    15,
+    20,
+    27,
+    36,
+    48,
+    64,
+    86,
+    115,
+    154,
+    200,
+  ];
+  final binCount = bins.length;
+  if (binCount <= 1) return BassAudioSpectrum.silent;
+
+  const logScale = 28.0;
+  final invLogNorm = 1.0 / math.log(1.0 + logScale);
+  final bands = List<double>.filled(BassAudioSpectrum.bandCount, 0.0);
+
+  for (var b = 0; b < BassAudioSpectrum.bandCount; b++) {
+    final start = bandEdges[b];
+    if (start >= binCount) break;
+    final end = math.min(bandEdges[b + 1], binCount);
+    if (end <= start) continue;
+    var sumSq = 0.0;
+    var count = 0;
+    for (var i = start; i < end; i++) {
+      final value = bins[i];
+      if (value.isFinite && value > 0) {
+        sumSq += value * value;
+      }
+      count++;
+    }
+    if (count == 0 || sumSq <= 0) continue;
+    final rms = math.sqrt(sumSq / count);
+    // Compensate natural 1/f spectral roll-off so mid and treble voices still
+    // animate the secondary wave cleanly.
+    final compensated = rms * (1.0 + b * 0.24);
+    bands[b] = (math.log(1.0 + compensated * logScale) * invLogNorm).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  final bass =
+      (bands[0] * 0.32 + bands[1] * 0.32 + bands[2] * 0.22 + bands[3] * 0.14)
+          .clamp(0.0, 1.0);
+  var midSum = 0.0;
+  for (var b = 4; b <= 10; b++) {
+    midSum += bands[b];
+  }
+  final mid = (midSum / 7.0).clamp(0.0, 1.0);
+  var trebleSum = 0.0;
+  for (var b = 11; b <= 15; b++) {
+    trebleSum += bands[b];
+  }
+  final treble = (trebleSum / 5.0).clamp(0.0, 1.0);
+  final level = (bass * 0.48 + mid * 0.36 + treble * 0.16).clamp(0.0, 1.0);
+  return BassAudioSpectrum(
+    bass: bass,
+    mid: mid,
+    treble: treble,
+    level: level,
+    bands: bands,
+  );
 }
 
 @immutable
@@ -237,6 +353,8 @@ class BassPlayer {
   }
 
   Future<BassEngineInfo>? _initialization;
+  WindowsBassBackend? _windowsBackend;
+  int _windowsLoadGeneration = 0;
   BassEqualizerConfiguration? _pendingEqualizer;
   bool _equalizerPumpRunning = false;
   bool _disposed = false;
@@ -266,6 +384,13 @@ class BassPlayer {
   BassProcessingState get processingState => _snapshot.processingState;
   double get speed => 1;
 
+  /// Samples the active playback stream's real-time FFT spectrum when running
+  /// on a backend that supports synchronous analysis (Windows BASS FFI).
+  BassAudioSpectrum? sampleSpectrum() {
+    if (_disposed) return null;
+    return _windowsBackend?.sampleSpectrum();
+  }
+
   Future<void> setDiagnosticRecording({
     required bool playback,
     required bool smartTransition,
@@ -279,6 +404,7 @@ class BassPlayer {
   }
 
   Future<void> _sendDiagnosticRecording() async {
+    if (_windowsBackend != null) return;
     await _invokeMap('setDiagnosticRecording', {
       'playback': _playbackDiagnosticsEnabled,
       'smartTransition': _smartTransitionDiagnosticsEnabled,
@@ -301,8 +427,20 @@ class BassPlayer {
   }
 
   Future<BassEngineInfo> _initialize() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      final backend = WindowsBassBackend(
+        onSnapshot: (snapshot) => _applyLocalState(snapshot),
+      );
+      final info = backend.initialize();
+      if (_disposed) {
+        backend.dispose();
+        throw StateError('BassPlayer was disposed during startup');
+      }
+      _windowsBackend = backend;
+      return info;
+    }
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('BASS playback is available on Android only');
+      throw UnsupportedError('BASS playback is available on Android and Windows only');
     }
     _eventSubscription ??= _events.receiveBroadcastStream().listen(
       _handleEvent,
@@ -320,7 +458,10 @@ class BassPlayer {
     String? formatHint,
     bool shortNetworkPrebuffer = false,
   }) async {
+    final generation = ++_windowsLoadGeneration;
     await initialize();
+    final windows = _windowsBackend;
+    if (windows != null && generation != _windowsLoadGeneration) return null;
     _applyLocalState(
       _snapshot.copyWith(
         playing: false,
@@ -330,6 +471,10 @@ class BassPlayer {
         clearDuration: true,
       ),
     );
+    if (windows != null) {
+      final snap = await windows.load(source, headers: headers);
+      return snap.duration;
+    }
     final raw = await _invokeMap('load', {
       'uri': source.toString(),
       'headers': headers,
@@ -340,22 +485,44 @@ class BassPlayer {
     return _snapshot.duration;
   }
 
+  /// Stop downloading a superseded Windows source while its replacement resolves.
+  void cancelPendingWindowsLoad() {
+    _windowsLoadGeneration++;
+    _windowsBackend?.cancelPendingLoad();
+  }
+
   Future<void> play() async {
     await initialize();
     if (_snapshot.processingState == BassProcessingState.completed) {
       _allowPositionRewindUntil =
           _clock.elapsed + const Duration(milliseconds: 800);
     }
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.play();
+      return;
+    }
     _updateFromMap(await _invokeMap('play'), notifyPlayback: true);
   }
 
   Future<void> pause() async {
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.pause();
+      return;
+    }
     _updateFromMap(await _invokeMap('pause'), notifyPlayback: true);
   }
 
   Future<void> stop() async {
+    _windowsLoadGeneration++;
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.stop();
+      return;
+    }
     _updateFromMap(await _invokeMap('stop'), notifyPlayback: true);
   }
 
@@ -363,6 +530,11 @@ class BassPlayer {
     if (_initialization == null) return;
     _allowPositionRewindUntil =
         _clock.elapsed + const Duration(milliseconds: 800);
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.seek(position);
+      return;
+    }
     _updateFromMap(
       await _invokeMap('seek', {'positionMs': position.inMilliseconds}),
       notifyPlayback: true,
@@ -371,6 +543,11 @@ class BassPlayer {
 
   Future<void> setVolume(double volume) async {
     if (_initialization == null) return;
+    final windows = _windowsBackend;
+    if (windows != null) {
+      windows.setVolume(volume);
+      return;
+    }
     await _invokeMap('setVolume', {'volume': volume.clamp(0.0, 1.0)});
   }
 
@@ -387,6 +564,7 @@ class BassPlayer {
         if (pending == null) break;
         try {
           await initialize();
+          if (_windowsBackend != null) continue;
           await _invokeMap('setEqualizer', pending.toMap());
         } catch (error, stackTrace) {
           firstError ??= error;
@@ -403,12 +581,16 @@ class BassPlayer {
 
   Future<void> dispose() async {
     if (_disposed) return;
+    _windowsLoadGeneration++;
     _disposed = true;
     _positionTimer?.cancel();
     _positionTimer = null;
     await _eventSubscription?.cancel();
     _eventSubscription = null;
-    if (_initialization != null) {
+    if (_windowsBackend != null) {
+      _windowsBackend!.dispose();
+      _windowsBackend = null;
+    } else if (_initialization != null) {
       try {
         await _methods.invokeMethod<void>('dispose');
       } on MissingPluginException {
@@ -429,6 +611,7 @@ class BassPlayer {
     String method, [
     Object? arguments,
   ]) async {
+    if (_windowsBackend != null) return const {};
     try {
       final value = await _methods.invokeMethod<Object?>(method, arguments);
       if (value is Map<Object?, Object?>) return value;
@@ -446,19 +629,22 @@ class BassPlayer {
   Future<void> setGrooveShiftEnabled(bool enabled) async {
     if (!enabled && _initialization == null) return;
     await initialize();
+    if (_windowsBackend != null) return;
     await _invokeMap('setGrooveShift', {'enabled': enabled});
   }
 
   Future<void> setGrooveShiftNext({String? id, Uri? uri}) async {
+    if (_windowsBackend != null) return;
     await _invokeMap('setGrooveShiftNext', {'id': id, 'uri': uri?.toString()});
   }
 
   Future<void> confirmGrooveShift(String id) async {
+    if (_windowsBackend != null) return;
     await _invokeMap('confirmGrooveShift', {'id': id});
   }
 
   Future<void> cancelGrooveShift() async {
-    if (_initialization == null || _disposed) return;
+    if (_initialization == null || _disposed || _windowsBackend != null) return;
     await _invokeMap('cancelGrooveShift');
   }
 

@@ -10,6 +10,7 @@ import '../../core/models/enums.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
+import '../../core/ui/cover_radius.dart';
 import '../../core/ui/music_action_glyphs.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
@@ -179,23 +180,15 @@ class _PlaylistManagementPageState
         0,
         (total, playlist) => total + playlist.tracks.length,
       );
-      final skipped = document.skippedTrackCount;
-      final message = imported.length == 1
-          ? '已导入“${imported.single.name}”，共 $trackCount 首'
-          : '已导入 ${imported.length} 个洛雪歌单，共 $trackCount 首';
-      final coverMessage = coverResolution.resolvedCount > 0
-          ? '，补全 ${coverResolution.resolvedCount} 张封面'
-          : '';
-      final skippedParts = <String>[
-        if (document.skippedPlaylistCount > 0)
-          '${document.skippedPlaylistCount} 个无效歌单',
-        if (skipped > 0) '$skipped 首无效或不支持的歌曲',
-      ];
       showAppToast(
         context,
-        skippedParts.isEmpty
-            ? '$message$coverMessage'
-            : '$message$coverMessage，跳过 ${skippedParts.join('、')}',
+        formatLxPlaylistImportMessage(
+          importedNames: [for (final playlist in imported) playlist.name],
+          trackCount: trackCount,
+          resolvedCoverCount: coverResolution.resolvedCount,
+          skippedPlaylistCount: document.skippedPlaylistCount,
+          skippedTrackCount: document.skippedTrackCount,
+        ),
         type: AppToastType.success,
       );
     } on LxPlaylistImportException catch (error) {
@@ -324,73 +317,76 @@ class _PlaylistManagementTile extends StatelessWidget {
     final importedSource = MusicSource.fromCode(
       playlist.originSourceCode ?? '',
     );
-    return prism.Card(
-      radius: prism.AppCorner.xl,
-      padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-      onPressed: onOpen,
-      child: Padding(
-        padding: EdgeInsets.zero,
-        child: Row(
-          children: [
-            _PlaylistCover(playlist: playlist),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    playlist.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: prism.AppTextStyle.subheadline.of(
-                      context,
-                      emphasized: true,
+    final menuItems = [
+      if (onUpdate != null)
+        prism.PopupMenuItem(
+          label: updating ? '正在更新' : '更新歌单',
+          glyph: prism_glyphs.AppGlyphs.refresh,
+          executeImmediately: true,
+          onPressed: updating ? null : onUpdate,
+        ),
+      prism.PopupMenuItem(
+        label: '重命名',
+        glyph: prism_glyphs.AppGlyphs.edit,
+        executeImmediately: true,
+        onPressed: onRename,
+      ),
+      prism.PopupMenuItem(
+        label: '删除',
+        glyph: MusicActionGlyphs.trash,
+        executeImmediately: true,
+        onPressed: onDelete,
+        danger: true,
+      ),
+    ];
+    return prism.ContextMenuArea(
+      useRootNavigator: true,
+      itemsBuilder: (_) => menuItems,
+      child: prism.Card(
+        radius: prism.AppCorner.xl,
+        padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+        onPressed: onOpen,
+        child: Padding(
+          padding: EdgeInsets.zero,
+          child: Row(
+            children: [
+              _PlaylistCover(playlist: playlist),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: prism.AppTextStyle.subheadline.of(
+                        context,
+                        emphasized: true,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    playlist.isOnlineImport
-                        ? '${importedSource.label}导入 · ${playlist.tracks.length} 首'
-                        : '${playlist.tracks.length} 首歌曲',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: prism.AppTextStyle.caption1.of(context),
-                  ),
-                ],
-              ),
-            ),
-            prism.PopupAnchor(
-              targetBuilder: (open) => prism.IconButton(
-                tooltip: '歌单选项',
-                onPressed: open,
-                icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),
-              ),
-              popupBuilder: (_) => prism.PopupMenu(
-                items: [
-                  if (onUpdate != null)
-                    prism.PopupMenuItem(
-                      label: updating ? '正在更新' : '更新歌单',
-                      glyph: prism_glyphs.AppGlyphs.refresh,
-                      executeImmediately: true,
-                      onPressed: updating ? null : onUpdate,
+                    const SizedBox(height: 5),
+                    Text(
+                      playlist.isOnlineImport
+                          ? '${importedSource.label}导入 · ${playlist.tracks.length} 首'
+                          : '${playlist.tracks.length} 首歌曲',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: prism.AppTextStyle.caption1.of(context),
                     ),
-                  prism.PopupMenuItem(
-                    label: '重命名',
-                    glyph: prism_glyphs.AppGlyphs.edit,
-                    executeImmediately: true,
-                    onPressed: onRename,
-                  ),
-                  prism.PopupMenuItem(
-                    label: '删除',
-                    glyph: MusicActionGlyphs.trash,
-                    executeImmediately: true,
-                    onPressed: onDelete,
-                    danger: true,
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+              prism.PopupAnchor(
+                targetBuilder: (open) => prism.IconButton(
+                  tooltip: '歌单选项',
+                  onPressed: open,
+                  icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),
+                ),
+                popupBuilder: (_) => prism.PopupMenu(items: menuItems),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -421,7 +417,7 @@ class _PlaylistCover extends StatelessWidget {
     return PlaylistCover(
       playlist: playlist,
       size: 58,
-      radius: 16,
+      radius: CoverRadius.medium(mobile: 16),
       placeholder: placeholder,
     );
   }
