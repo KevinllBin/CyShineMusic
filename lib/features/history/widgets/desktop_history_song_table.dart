@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
-import '../../../core/models/enums.dart';
 import '../../../core/ui/cover_radius.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../playlists/widgets/playlist_submenu_items.dart';
@@ -305,16 +304,15 @@ class _DesktopHistorySongRowState
 
     final cells = <Widget>[
       Center(
-        child: widget.playing
-            ? Icon(Icons.graphic_eq_rounded, size: 18, color: scheme.primary)
-            : Text(
-                widget.rank.toString().padLeft(2, '0'),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: subtleColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+        child: Text(
+          widget.rank.toString().padLeft(2, '0'),
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: widget.playing ? FontWeight.w600 : FontWeight.w400,
+            color: widget.playing ? scheme.primary : subtleColor,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ),
       Row(
         children: [
@@ -387,35 +385,7 @@ class _DesktopHistorySongRowState
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 12.5, color: mutedColor),
         ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.entry.source == MusicSource.all)
-            Icon(Icons.folder_outlined, size: 15, color: scheme.onSurfaceVariant)
-          else
-            SizedBox.square(
-              dimension: 15,
-              child: FittedBox(
-                child: MusicPlatformIcon(source: widget.entry.source),
-              ),
-            ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              widget.entry.source == MusicSource.all
-                  ? '本地'
-                  : widget.entry.source.shortName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
-      ),
+      MusicPlatformBadge(source: widget.entry.source, localAsFolder: true),
       Align(
         alignment: Alignment.centerRight,
         child: _hovered
