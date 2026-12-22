@@ -8,6 +8,7 @@ import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
+import '../../../core/services/desktop_window_service.dart';
 import '../../../core/ui/app_toast.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/music_player_glyphs.dart';
@@ -18,6 +19,7 @@ import '../../search/widgets/quality_picker_sheet.dart';
 import '../../shell/desktop_shortcuts.dart';
 import '../../shell/desktop_volume_provider.dart';
 import '../../shell/widgets/desktop_capsule_controls.dart';
+import '../desktop_lyrics.dart';
 import '../player_controller.dart';
 import '../sleep_timer_controller.dart';
 import 'player_cover_actions_sheet.dart';
@@ -341,6 +343,29 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
   }
 }
 
+List<prism.PopupMenuItem> _desktopLyricsItems(WidgetRef ref) {
+  if (!DesktopWindowService.isSupported) return const [];
+  final options = ref.read(desktopLyricsProvider);
+  final notifier = ref.read(desktopLyricsProvider.notifier);
+  return [
+    prism.PopupMenuItem(
+      label: options.enabled ? '隐藏桌面歌词' : '显示桌面歌词',
+      glyph: MusicPlayerGlyphs.lyrics,
+      executeImmediately: true,
+      onPressed: notifier.toggle,
+    ),
+    if (options.enabled)
+      prism.PopupMenuItem(
+        label: options.locked ? '解锁桌面歌词' : '锁定桌面歌词',
+        glyph: options.locked
+            ? prism_glyphs.AppGlyphs.lockOpen
+            : prism_glyphs.AppGlyphs.lock,
+        executeImmediately: true,
+        onPressed: notifier.toggleLock,
+      ),
+  ];
+}
+
 /// Compact PrismUI menu items for the desktop capsule's `...` button.
 ///
 /// Transport, mode, queue, quality, and volume already sit directly on the
@@ -358,6 +383,7 @@ List<prism.PopupMenuItem> buildDesktopCapsuleMoreMenuItems({
       : null;
 
   return [
+    ..._desktopLyricsItems(ref),
     if (showTranslation != null)
       prism.PopupMenuItem(
         label: showTranslation ? '隐藏歌词翻译' : '显示歌词翻译',
@@ -501,6 +527,7 @@ List<prism.PopupMenuItem> buildDesktopPlayerMenuItems({
       executeImmediately: true,
       onPressed: () => unawaited(showPlayerSleepTimerSheet(context, ref)),
     ),
+    ..._desktopLyricsItems(ref),
     if (track != null)
       prism.PopupMenuItem(
         label: '歌曲选项与外观',

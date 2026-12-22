@@ -1,0 +1,271 @@
+import 'dart:async';
+
+import 'package:cy_shine_music/core/storage/settings_store.dart';
+import 'package:cy_shine_music/features/player/desktop_lyrics.dart';
+import 'package:cy_shine_music/features/player/lyric_parser.dart';
+import 'package:cy_shine_music/features/player/player_models.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _timed = KaraokeLyricLine(
+  text: '你🌙 moon',
+  startMs: 1000,
+  endMs: 3000,
+  translation: '月亮',
+  roman: 'yuè liàng',
+  words: [
+    KaraokeWordTiming(text: ' 你', startMs: 1000, endMs: 1200),
+    KaraokeWordTiming(text: '🌙', startMs: 1400, endMs: 1800),
+    KaraokeWordTiming(text: ' moon ', startMs: 1800, endMs: 2400),
+  ],
+);
+const _plain = KaraokeLyricLine(startMs: 3000, endMs: 6000, text: '下一句');
+const _options = DesktopLyricsOptions(enabled: true);
+final _player = PlayerState(
+  track: PlayerTrack.fromFile('歌手 - 歌名.flac'),
+  playing: true,
+  lyrics: const KaraokeLyrics([_timed, _plain]),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'UTF-16 word boundaries, rests and seeks keep the measured text intact',
+    () {
+      final line = DesktopLyricLine(_timed);
+      expect(line.wordEnds, [1, 3, 8]);
+      expect(line.wordStarts, [1000, 1400, 1800]);
+      expect(line.wordStops, [1200, 1800, 2400]);
+      expect(line.progressAt(800), 0);
+      expect(line.progressAt(1300), 1);
+      expect(line.progressAt(1600), 1.5);
+      expect(line.progressAt(2800), 3);
+      expect(line.progressAt(1100), 0.5);
+      final partial = DesktopLyricLine(
+        const KaraokeLyricLine(
+          text: 'a b',
+          startMs: 0,
+          endMs: 1000,
+          words: [KaraokeWordTiming(text: 'b', startMs: 300, endMs: 800)],
+        ),
+      );
+      expect(partial.wordEnds, isEmpty);
+      expect(partial.wordStarts, isEmpty);
+      expect(partial.wordStops, isEmpty);
+      expect(partial.progressAt(500), 0.5);
+    },
+  );
+
+  test(
+    'second line uses the selected language and falls back to the next line',
+    () {
+      final line = DesktopLyricLine(_timed);
+      expect(line.extraLine(DesktopLyricSubtitle.auto), '月亮');
+      expect(line.extraLine(DesktopLyricSubtitle.roman), 'yuè liàng');
+      expect(line.extraLine(DesktopLyricSubtitle.none), isEmpty);
+      expect(line.extraLine(DesktopLyricSubtitle.next), isNull);
+      expect(
+        DesktopLyricLine(_plain).extraLine(DesktopLyricSubtitle.auto),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'desktop preferences default off and restore bounded values and lock',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      ProviderContainer open() {
+        final container = ProviderContainer(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      final container = open();
+      expect(container.read(desktopLyricsProvider).enabled, isFalse);
+      final notifier = container.read(desktopLyricsProvider.notifier);
+      notifier.toggle();
+      notifier.toggleLock();
+      notifier.update(
+        color: DesktopLyricColor.gold,
+        fontSize: 99,
+        background: true,
+        subtitle: DesktopLyricSubtitle.none,
+      );
+      final restored = open().read(desktopLyricsProvider);
+      expect(restored.enabled, isTrue);
+      expect(restored.locked, isTrue);
+      expect(restored.fontSize, DesktopLyricsOptions.maxSize);
+      expect(restored.color, DesktopLyricColor.gold);
+      expect(restored.subtitle, DesktopLyricSubtitle.none);
+      expect(restored.background, isTrue);
+      expect(DesktopLyricsOptions.restore('{').enabled, isFalse);
+      expect(
+        DesktopLyricsOptions.restore('{"color":"missing"}').color,
+        DesktopLyricColor.white,
+      );
+    },
+  );
+
+  group('desktop lyric channel', () {
+    const channel = MethodChannel('cy_shine_music/desktop_window');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    late DesktopLyricsSync sync;
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      calls.clear();
+      sync = DesktopLyricsSync(fail);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        final data = call.arguments;
+        return data is Map ? (data['wordEnds'] as Int32List).isNotEmpty : null;
+      });
+    });
+    tearDown(() {
+      sync.close();
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    Future<void> at(int ms, {bool playing = true}) async {
+      sync.sync(
+        _player.copyWith(
+          position: Duration(milliseconds: ms),
+          playing: playing,
+        ),
+        _options,
+        '',
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    test(
+      'sends content once, skips static frames and follows backward seeks',
+      () async {
+        await at(0);
+        expect(calls.single.arguments['text'], '歌名');
+        expect(calls.single.arguments['title'], '歌名');
+        expect(calls.single.arguments['artist'], '歌手');
+        expect(calls.single.arguments['top'], 0xffffff);
+        expect(calls.single.arguments['subtitle'], '歌手');
+        await at(500);
+        expect(calls, hasLength(1));
+        await at(1000);
+        expect(calls.last.arguments['text'], _timed.text);
+        expect(calls.last.arguments['preview'], isFalse);
+        expect(calls.last.arguments['title'], '歌名');
+        expect(calls.last.arguments['wordEnds'], [1, 3, 8]);
+        await at(1600);
+        expect(calls.last.method, 'desktopLyricsProgress');
+        expect(calls.last.arguments, 1.5);
+        await at(1600, playing: false);
+        expect(calls.last.arguments['playing'], isFalse);
+        expect(calls.last.arguments['progress'], 1.5);
+        await at(1600, playing: false);
+        expect(calls, hasLength(4));
+        await at(3000);
+        expect(calls.last.arguments['text'], _plain.text);
+        expect(calls.last.arguments['advance'], isTrue);
+        await at(3400);
+        await at(5100);
+        expect(calls, hasLength(5));
+        await at(1100);
+        expect(calls.last.arguments['progress'], 0.5);
+        expect(calls.last.arguments['advance'], isFalse);
+        sync.sync(
+          PlayerState(track: PlayerTrack.fromFile('新歌.flac')),
+          _options,
+          '',
+        );
+        expect(calls.last.arguments['text'], '新歌');
+        expect(calls.last.arguments['switched'], isTrue);
+        expect(calls.last.arguments['advance'], isFalse);
+        sync.close();
+        sync.close();
+        expect(calls.last.method, 'desktopLyrics');
+        expect(calls.last.arguments, isNull);
+        expect(calls, hasLength(8));
+      },
+    );
+
+    test(
+      'preview stays separate from translation and sequential skips',
+      () async {
+        const preview = DesktopLyricsOptions(
+          enabled: true,
+          subtitle: DesktopLyricSubtitle.next,
+        );
+        sync.sync(
+          _player.copyWith(position: const Duration(seconds: 1)),
+          preview,
+          '',
+        );
+        expect(calls.single.arguments['preview'], isTrue);
+        expect(calls.single.arguments['subtitle'], _plain.text);
+        expect(calls.single.arguments['lineKey'], _timed.startMs);
+        expect(calls.single.arguments['nextLineKey'], _plain.startMs);
+        expect(calls.single.arguments['switched'], isFalse);
+        for (final title in ['乙', '丙', '丁']) {
+          final track = PlayerTrack.fromFile('歌手 - $title.flac');
+          final opening = PlayerState(track: track, loading: true);
+          sync.sync(opening, preview, '');
+          expect(calls.last.arguments['title'], title);
+          expect(calls.last.arguments['switched'], isTrue);
+          expect(calls.last.arguments['preview'], isFalse);
+          sync.sync(
+            opening.copyWith(playing: true, loading: false),
+            preview,
+            '',
+          );
+          expect(calls.last.arguments['switched'], isFalse);
+        }
+        sync.close();
+        await at(1000);
+        expect(calls.last.arguments['switched'], isFalse);
+      },
+    );
+
+    test(
+      'an old reply cannot suppress the next song or resurrect a closed overlay',
+      () async {
+        final pending = Completer<bool>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (calls.length == 1) return pending.future;
+          return true;
+        });
+        await at(3600);
+        await at(1000);
+        pending.complete(false);
+        await Future<void>.delayed(Duration.zero);
+        await at(1100);
+        expect(calls.last.arguments, 0.5);
+        sync.sync(_player, const DesktopLyricsOptions(), '');
+        expect(calls.last.arguments, isNull);
+      },
+    );
+
+    test(
+      'arms exact boundary timer so line transitions do not wait for coarse ticks',
+      () async {
+        await at(2920);
+        expect(calls.last.method, 'desktopLyrics');
+        expect(calls.last.arguments['text'], _timed.text);
+        await Future<void>.delayed(const Duration(milliseconds: 110));
+        expect(calls.last.method, 'desktopLyrics');
+        expect(calls.last.arguments['text'], _plain.text);
+        expect(calls.last.arguments['advance'], isTrue);
+        expect(calls.last.arguments['positionMs'], 3000);
+      },
+    );
+  });
+}

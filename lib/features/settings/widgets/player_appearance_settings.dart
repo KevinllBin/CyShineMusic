@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/prism_glyphs.dart';
 
 import '../../../core/storage/settings_store.dart';
+import 'desktop_lyrics_settings.dart';
 import 'lyrics_appearance_settings.dart';
 import 'settings_action.dart';
 import 'settings_menu.dart';
@@ -102,6 +103,7 @@ class PlayerAppearanceSettings extends ConsumerWidget {
           ],
         ),
         const LyricsAppearanceSettings(),
+        if (isWindows) const DesktopLyricsSettings(),
       ],
     );
   }

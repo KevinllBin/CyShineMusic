@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import 'package:prism_ui/icons/icons.dart' as glyph;
+import 'package:file_picker/file_picker.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/ui/app_scrollbar.dart';
@@ -117,6 +120,7 @@ class _PlaylistManagementPageState
                           updating: _updatingPlaylistIds.contains(playlist.id),
                           onDelete: () =>
                               _deletePlaylist(context, ref, playlist),
+                          onExportLx: () => _exportLxPlaylist(playlist),
                         ),
                       ),
                     );
@@ -233,6 +237,41 @@ class _PlaylistManagementPageState
     }
   }
 
+  Future<void> _exportLxPlaylist(LocalPlaylist playlist) async {
+    try {
+      final result = encodeLxPlaylistFile(playlist);
+      final bytes = Uint8List.fromList(result.bytes);
+      var path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出洛雪歌单',
+        fileName: '${playlist.name}.lxmc',
+        type: FileType.custom,
+        allowedExtensions: const ['lxmc'],
+        bytes: Platform.isAndroid || Platform.isIOS ? bytes : null,
+      );
+      if (path == null || path.isEmpty || !mounted) return;
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        if (!path.toLowerCase().endsWith('.lxmc')) path = '$path.lxmc';
+        await File(path).writeAsBytes(bytes, flush: true);
+      }
+      if (!mounted) return;
+      final skipped = result.skippedTrackCount;
+      final suffix = skipped > 0 ? '，跳过 $skipped 首本地歌曲' : '';
+      showAppToast(
+        context,
+        '已导出“${playlist.name}”，共 ${result.exportedTrackCount} 首$suffix',
+        type: AppToastType.success,
+      );
+    } on LxPlaylistImportException catch (error) {
+      if (mounted) {
+        showAppToast(context, error.message, type: AppToastType.warning);
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppToast(context, '导出洛雪歌单失败：$error', type: AppToastType.error);
+      }
+    }
+  }
+
   Future<void> _updatePlaylist(LocalPlaylist playlist) async {
     if (_updatingPlaylistIds.contains(playlist.id)) return;
     setState(() => _updatingPlaylistIds.add(playlist.id));
@@ -303,6 +342,7 @@ class _PlaylistManagementTile extends StatelessWidget {
     required this.onUpdate,
     required this.updating,
     required this.onDelete,
+    required this.onExportLx,
   });
 
   final LocalPlaylist playlist;
@@ -311,6 +351,7 @@ class _PlaylistManagementTile extends StatelessWidget {
   final VoidCallback? onUpdate;
   final bool updating;
   final VoidCallback onDelete;
+  final VoidCallback onExportLx;
 
   @override
   Widget build(BuildContext context) {
@@ -330,6 +371,12 @@ class _PlaylistManagementTile extends StatelessWidget {
         glyph: prism_glyphs.AppGlyphs.edit,
         executeImmediately: true,
         onPressed: onRename,
+      ),
+      prism.PopupMenuItem(
+        label: '导出',
+        glyph: prism_glyphs.AppGlyphs.export,
+        executeImmediately: true,
+        onPressed: onExportLx,
       ),
       prism.PopupMenuItem(
         label: '删除',

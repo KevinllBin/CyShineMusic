@@ -61,6 +61,8 @@ enum DesktopAction {
   mute(ShortcutGroup.volume, '静音/取消静音', LogicalKeyboardKey.keyM, ctrl: true),
   window(ShortcutGroup.window, '显示/隐藏主窗口', null),
   lyrics(ShortcutGroup.window, '显示/隐藏播放器歌词', null),
+  desktopLyrics(ShortcutGroup.window, '显示/隐藏桌面歌词', null),
+  desktopLyricsLock(ShortcutGroup.window, '锁定/解锁桌面歌词', null),
   back(ShortcutGroup.other, '返回', LogicalKeyboardKey.escape),
   search(ShortcutGroup.other, '搜索', LogicalKeyboardKey.keyF, ctrl: true),
   refresh(ShortcutGroup.other, '刷新音乐库', LogicalKeyboardKey.f5),

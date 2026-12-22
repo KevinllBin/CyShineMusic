@@ -16,6 +16,7 @@
 #include "win32_window.h"
 
 struct ITaskbarList3;
+class DesktopLyricsWindow;
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -75,6 +76,7 @@ class FlutterWindow : public Win32Window {
   // Native window control channel for custom desktop title bar and tray.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::unique_ptr<DesktopLyricsWindow> desktop_lyrics_;
   std::set<int> hot_keys_;
   bool frameless_ = false;
   bool backdrop_enabled_ = false;
