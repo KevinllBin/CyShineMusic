@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
+import 'playlist_models.dart';
 
 class LxPlaylistImportException implements Exception {
   const LxPlaylistImportException(this.message);
@@ -48,6 +49,18 @@ class LxPlaylistPickedFile {
   final List<int> bytes;
 }
 
+class LxPlaylistExportResult {
+  const LxPlaylistExportResult({
+    required this.bytes,
+    required this.exportedTrackCount,
+    required this.skippedTrackCount,
+  });
+
+  final List<int> bytes;
+  final int exportedTrackCount;
+  final int skippedTrackCount;
+}
+
 typedef LxPlaylistFilePicker = Future<LxPlaylistPickedFile?> Function();
 
 final lxPlaylistFilePickerProvider = Provider<LxPlaylistFilePicker>(
@@ -79,6 +92,38 @@ Future<LxPlaylistPickedFile?> pickLxPlaylistFile() async {
 bool isSupportedLxPlaylistFileName(String fileName) {
   final normalized = fileName.trim().toLowerCase();
   return normalized.endsWith('.lxmc') || normalized.endsWith('.json');
+}
+
+LxPlaylistExportResult encodeLxPlaylistFile(LocalPlaylist playlist) {
+  final tracks = <Map<String, dynamic>>[];
+  var skippedTrackCount = 0;
+  for (final track in playlist.tracks) {
+    final music = track.musicInfo;
+    if (music == null || music.source == MusicSource.all) {
+      skippedTrackCount++;
+      continue;
+    }
+    tracks.add(Map<String, dynamic>.from(music.toJson()));
+  }
+  if (tracks.isEmpty) {
+    throw const LxPlaylistImportException('这个歌单没有可导出的在线歌曲');
+  }
+
+  final document = <String, dynamic>{
+    'type': 'playListPart_v2',
+    'data': <String, dynamic>{
+      'id': playlist.id,
+      'name': playlist.name,
+      'list': tracks,
+    },
+  };
+  final jsonBytes = utf8.encode(jsonEncode(document));
+  final bytes = const GZipEncoder().encode(jsonBytes);
+  return LxPlaylistExportResult(
+    bytes: bytes,
+    exportedTrackCount: tracks.length,
+    skippedTrackCount: skippedTrackCount,
+  );
 }
 
 LxPlaylistDocument parseLxPlaylistFile(List<int> bytes, {String? fileName}) {

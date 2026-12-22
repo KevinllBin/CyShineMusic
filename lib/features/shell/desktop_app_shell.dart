@@ -1,17 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:file_picker/file_picker.dart';
 
 import '../../core/app_info.dart';
+import '../../core/services/app_font_service.dart';
 import '../../core/services/desktop_window_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_toast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
+import '../player/desktop_lyrics.dart';
 import '../player/player_controller.dart';
 import '../player/widgets/desktop_player_controls.dart';
 import '../player/widgets/player_control_color.dart';
@@ -94,7 +98,12 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   bool? _lastBackdropDark;
   int? _lastBackdropTint;
   bool? _lastMinimizeOnExit;
-  (bool, bool, bool, bool, String, String)? _lastTraySignature;
+  ProviderSubscription<PlayerState>? _lyricsPlayer;
+  late final _desktopLyrics = DesktopLyricsSync((message) {
+    if (!mounted) return;
+    ref.read(desktopLyricsProvider.notifier).update(enabled: false);
+    showAppToast(context, message, type: AppToastType.error);
+  });
   String? _lastWindowTitle;
   (bool, bool, bool, bool, int, int)? _lastTaskbarSignature;
   String _playerReturnLocation = '/songs';
@@ -134,6 +143,50 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     DesktopWindowService.onHotKey = _handleGlobalShortcut;
     DesktopWindowService.addTrayActionListener(_handleTrayAction);
     DesktopWindowService.addTaskbarActionListener(_handleTrayAction);
+    if (DesktopWindowService.isSupported) {
+      DesktopWindowService.onLyricsAction = _handleLyricsAction;
+      // The tray, taskbar, and overlay must update without a Flutter build when
+      // the main window is minimized or hidden.
+      ref.listenManual(
+        playerControllerProvider.select(
+          (s) => (
+            s.playing,
+            s.hasTrack,
+            s.canPlayPrevious,
+            s.canPlayNext,
+            s.track?.title,
+            s.track?.artist,
+          ),
+        ),
+        (_, _) => _syncTray(),
+      );
+      ref.listenManual(
+        playerControllerProvider.select(_selectTaskbarPlayback),
+        (_, _) => _syncTaskbarPlayback(ref.read(playerControllerProvider)),
+        fireImmediately: true,
+      );
+      ref.listenManual(
+        appFontSettingsProvider.select((s) => (s.preset, s.systemFontFamily)),
+        (_, _) => _syncLyrics(),
+      );
+      ref.listenManual(desktopLyricsProvider, (previous, next) {
+        if (previous?.enabled != next.enabled ||
+            previous?.locked != next.locked) {
+          _syncTray();
+        }
+        if (next.enabled) {
+          _lyricsPlayer ??= ref.listenManual(
+            playerControllerProvider,
+            (_, player) => _syncLyrics(player),
+          );
+          _syncLyrics();
+        } else {
+          _lyricsPlayer?.close();
+          _lyricsPlayer = null;
+          _desktopLyrics.close();
+        }
+      }, fireImmediately: true);
+    }
     final startsOnPlayer = widget.location == '/player';
     // Keep the full player stage laid out from the first desktop frame. The
     // startup gate keeps it offscreen while its artwork, lyrics and transition
@@ -238,6 +291,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
     if (DesktopWindowService.onHotKey == _handleGlobalShortcut) {
       DesktopWindowService.onHotKey = null;
+    }
+    if (DesktopWindowService.onLyricsAction == _handleLyricsAction) {
+      DesktopWindowService.onLyricsAction = null;
+      _desktopLyrics.close();
     }
     DesktopWindowService.removeTrayActionListener(_handleTrayAction);
     DesktopWindowService.removeTaskbarActionListener(_handleTrayAction);
@@ -558,6 +615,41 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     }
   }
 
+  Future<void> _exportLxPlaylist(LocalPlaylist playlist) async {
+    try {
+      final result = encodeLxPlaylistFile(playlist);
+      final bytes = Uint8List.fromList(result.bytes);
+      var path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出洛雪歌单',
+        fileName: '${playlist.name}.lxmc',
+        type: FileType.custom,
+        allowedExtensions: const ['lxmc'],
+        bytes: Platform.isAndroid || Platform.isIOS ? bytes : null,
+      );
+      if (path == null || path.isEmpty || !mounted) return;
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        if (!path.toLowerCase().endsWith('.lxmc')) path = '$path.lxmc';
+        await File(path).writeAsBytes(bytes, flush: true);
+      }
+      if (!mounted) return;
+      final skipped = result.skippedTrackCount;
+      final suffix = skipped > 0 ? '，跳过 $skipped 首本地歌曲' : '';
+      showAppToast(
+        context,
+        '已导出“${playlist.name}”，共 ${result.exportedTrackCount} 首$suffix',
+        type: AppToastType.success,
+      );
+    } on LxPlaylistImportException catch (error) {
+      if (mounted) {
+        showAppToast(context, error.message, type: AppToastType.warning);
+      }
+    } catch (error) {
+      if (mounted) {
+        showAppToast(context, '导出洛雪歌单失败：$error', type: AppToastType.error);
+      }
+    }
+  }
+
   Future<void> _updatePlaylist(LocalPlaylist playlist) async {
     if (_updatingPlaylistIds.contains(playlist.id)) return;
     final isLeaderboard = playlist.isOnlineLeaderboard;
@@ -709,6 +801,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       case DesktopAction.lyrics:
         final hidden = ref.read(desktopPlayerHideLyricsProvider.notifier);
         hidden.state = !hidden.state;
+      case DesktopAction.desktopLyrics:
+        ref.read(desktopLyricsProvider.notifier).toggle();
+      case DesktopAction.desktopLyricsLock:
+        ref.read(desktopLyricsProvider.notifier).toggleLock();
       case DesktopAction.back:
         if (widget.location == '/player') {
           _dismissPlayer();
@@ -752,6 +848,54 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
   }
 
+  void _syncLyrics([PlayerState? player]) {
+    final options = ref.read(desktopLyricsProvider);
+    if (!options.enabled) return;
+    final font = ref.read(appFontSettingsProvider);
+    _desktopLyrics.sync(
+      player ?? ref.read(playerControllerProvider),
+      options,
+      font.preset == AppFontPreset.systemInstalled
+          ? font.systemFontFamily ?? ''
+          : '',
+      artwork: ref.read(playerArtworkProvider),
+    );
+  }
+
+  void _handleLyricsAction(String action) {
+    if (!mounted) return;
+    final notifier = ref.read(desktopLyricsProvider.notifier);
+    if (action.startsWith('size:')) {
+      final size = int.tryParse(action.substring(5));
+      if (size != null) notifier.update(fontSize: size);
+      return;
+    }
+    switch (action) {
+      case 'progress_on':
+      case 'progress_off':
+        _desktopLyrics.setNeedsProgress(action == 'progress_on');
+      case 'close':
+        notifier.update(enabled: false);
+      case 'lock':
+        notifier.update(locked: true);
+      case 'unlock':
+        notifier.update(locked: false);
+      case 'color':
+        final color = ref.read(desktopLyricsProvider).color;
+        const colors = DesktopLyricColor.values;
+        notifier.update(color: colors[(color.index + 1) % colors.length]);
+      case 'smaller':
+      case 'larger':
+        final size = ref.read(desktopLyricsProvider).fontSize;
+        notifier.update(fontSize: size + (action == 'larger' ? 2 : -2));
+      case 'toggle_play':
+        _runShortcut(DesktopAction.playPause);
+      case 'previous':
+      case 'next':
+        _handleTrayAction(action);
+    }
+  }
+
   void _handleTrayAction(String action) {
     if (!mounted) return;
     switch (action) {
@@ -763,6 +907,10 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         unawaited(ref.read(playerControllerProvider.notifier).playPrevious());
       case 'next':
         unawaited(ref.read(playerControllerProvider.notifier).playNext());
+      case 'desktop_lyrics':
+        _runShortcut(DesktopAction.desktopLyrics);
+      case 'desktop_lyrics_lock':
+        _runShortcut(DesktopAction.desktopLyricsLock);
       case 'exit':
         unawaited(DesktopWindowService.exitApp());
     }
@@ -776,29 +924,13 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     unawaited(DesktopWindowService.setMinimizeOnExit(enabled));
   }
 
-  void _syncTray({
-    required bool playing,
-    required bool hasTrack,
-    required bool canPlayPrevious,
-    required bool canPlayNext,
-    required String title,
-    required String artist,
-  }) {
-    if (!DesktopWindowService.isSupported) return;
-    final cleanTitle = title.trim();
-    final cleanArtist = artist.trim();
-    final signature = (
-      playing,
-      hasTrack,
-      canPlayPrevious,
-      canPlayNext,
-      cleanTitle,
-      cleanArtist,
-    );
-    if (_lastTraySignature == signature) return;
-    _lastTraySignature = signature;
+  void _syncTray() {
+    final player = ref.read(playerControllerProvider);
+    final lyrics = ref.read(desktopLyricsProvider);
+    final cleanTitle = player.track?.title.trim() ?? '';
+    final cleanArtist = player.track?.artist.trim() ?? '';
 
-    final summary = !hasTrack || cleanTitle.isEmpty
+    final summary = !player.hasTrack || cleanTitle.isEmpty
         ? ''
         : (cleanArtist.isNotEmpty ? '$cleanTitle - $cleanArtist' : cleanTitle);
     final windowTitle = summary.isNotEmpty ? summary : appDisplayName;
@@ -820,15 +952,29 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
         ),
       DesktopTrayMenuItem(
         id: 'toggle_play',
-        label: playing ? '暂停' : '播放',
-        enabled: hasTrack,
+        label: player.playing ? '暂停' : '播放',
+        enabled: player.hasTrack,
       ),
       DesktopTrayMenuItem(
         id: 'previous',
         label: '上一首',
-        enabled: canPlayPrevious,
+        enabled: player.canPlayPrevious,
       ),
-      DesktopTrayMenuItem(id: 'next', label: '下一首', enabled: canPlayNext),
+      DesktopTrayMenuItem(
+        id: 'next',
+        label: '下一首',
+        enabled: player.canPlayNext,
+      ),
+      const DesktopTrayMenuItem.separator(),
+      DesktopTrayMenuItem(
+        id: 'desktop_lyrics',
+        label: lyrics.enabled ? '隐藏桌面歌词' : '显示桌面歌词',
+      ),
+      if (lyrics.enabled)
+        DesktopTrayMenuItem(
+          id: 'desktop_lyrics_lock',
+          label: lyrics.locked ? '解锁桌面歌词' : '锁定桌面歌词（鼠标穿透）',
+        ),
       const DesktopTrayMenuItem.separator(),
       const DesktopTrayMenuItem(id: 'exit', label: '退出'),
     ];
@@ -861,7 +1007,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   }
 
   void _syncTaskbarPlayback(PlayerState playerState) {
-    if (!DesktopWindowService.isSupported || !_windowVisible) return;
+    if (!DesktopWindowService.isSupported) return;
     final selected = _selectTaskbarPlayback(playerState);
     final signature = (
       selected.hasTrack,
@@ -943,10 +1089,6 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       settingsProvider.select((s) => s.squareAlbumCoverEnabled),
       (_, _) => _syncCoverRotation(),
     );
-    ref.listen(
-      playerControllerProvider.select(_selectTaskbarPlayback),
-      (_, _) => _syncTaskbarPlayback(ref.read(playerControllerProvider)),
-    );
 
     final showPlayerBar = ref.watch(
       playerControllerProvider.select((s) => s.hasTrack || s.loading),
@@ -968,18 +1110,6 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final minimizeOnExit = ref.watch(
       settingsProvider.select((s) => s.desktopMinimizeOnExit),
     );
-    final traySnapshot = ref.watch(
-      playerControllerProvider.select(
-        (s) => (
-          playing: s.playing,
-          hasTrack: s.hasTrack,
-          canPlayPrevious: s.canPlayPrevious,
-          canPlayNext: s.canPlayNext,
-          title: s.track?.title ?? '',
-          artist: s.track?.artist ?? '',
-        ),
-      ),
-    );
     final playlists = ref.watch(localPlaylistsProvider);
     final viewport = MediaQuery.sizeOf(context);
     _transition.devicePixelRatio = View.of(context).devicePixelRatio;
@@ -998,17 +1128,6 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
     _syncBackdrop(prismScheme, enabled: sidebarBlur);
     _syncMinimizeOnExit(minimizeOnExit);
-    _syncTray(
-      playing: traySnapshot.playing,
-      hasTrack: traySnapshot.hasTrack,
-      canPlayPrevious: traySnapshot.canPlayPrevious,
-      canPlayNext: traySnapshot.canPlayNext,
-      title: traySnapshot.title,
-      artist: traySnapshot.artist,
-    );
-    if (_lastTaskbarSignature == null) {
-      _syncTaskbarPlayback(ref.read(playerControllerProvider));
-    }
     final effectiveBackdropOpacity = sidebarBlur ? _backdropOpacity : null;
     final pageBg = prism.SurfaceLevel.page.colorOf(prismScheme);
     final theme = Theme.of(context);
@@ -1119,6 +1238,8 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
                               lxImportLabel: _importingLx
                                   ? _lxImportProgress ?? '正在导入'
                                   : '洛雪导入',
+                              onExportLxPlaylist: (playlist) =>
+                                  unawaited(_exportLxPlaylist(playlist)),
                               onUpdatePlaylist: (playlist) =>
                                   unawaited(_updatePlaylist(playlist)),
                               updatingPlaylistIds: _updatingPlaylistIds,

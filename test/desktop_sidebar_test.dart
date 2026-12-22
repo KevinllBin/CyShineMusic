@@ -21,6 +21,7 @@ import 'package:cy_shine_music/core/api/music_api.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
 import 'package:cy_shine_music/core/models/playlist_info.dart';
+import 'package:cy_shine_music/core/services/desktop_window_service.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/core/ui/app_toast.dart';
 import 'package:cy_shine_music/core/ui/music_action_glyphs.dart';
@@ -1266,6 +1267,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
       addTearDown(() {
+        DesktopWindowService.setWindowVisibleForTesting(true);
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
@@ -1403,6 +1405,41 @@ void main() {
       expect(taskbarUpdates.last['playing'], isFalse);
       expect(taskbarUpdates.last['positionMs'], 45000);
       expect(taskbarUpdates.last['canPlayNext'], isFalse);
+
+      // Minimizing pauses Flutter UI rendering (windowVisible=false), yet
+      // playback toggles triggered from desktop lyrics or tray must still sync
+      // the Windows taskbar progress color/state without waiting for a build.
+      DesktopWindowService.setWindowVisibleForTesting(false);
+      await tester.pumpAndSettle();
+
+      fakePlayer.setTestState(
+        const PlayerState(
+          track: track,
+          playing: true,
+          position: Duration(seconds: 60),
+          duration: Duration(seconds: 200),
+          canPlayPrevious: true,
+          canPlayNext: true,
+        ),
+      );
+      expect(taskbarUpdates.last['playing'], isTrue);
+      expect(taskbarUpdates.last['positionMs'], 60000);
+
+      fakePlayer.setTestState(
+        const PlayerState(
+          track: track,
+          playing: false,
+          position: Duration(seconds: 75),
+          duration: Duration(seconds: 200),
+          canPlayPrevious: true,
+          canPlayNext: true,
+        ),
+      );
+      expect(taskbarUpdates.last['playing'], isFalse);
+      expect(taskbarUpdates.last['positionMs'], 75000);
+
+      DesktopWindowService.setWindowVisibleForTesting(true);
+      await tester.pump();
 
       // Native taskbar thumbnail toolbar clicks dispatch to PlayerController.
       Future<void> sendNativeTaskbarAction(String action) async {

@@ -62,6 +62,7 @@ class DesktopWindowService {
   static final List<ValueChanged<String>> _trayActionListeners = [];
   static final List<ValueChanged<String>> _taskbarActionListeners = [];
   static ValueChanged<int>? onHotKey;
+  static ValueChanged<String>? onLyricsAction;
   static bool _handlerRegistered = false;
   static String? _cachedMusicDirectory;
 
@@ -148,6 +149,8 @@ class DesktopWindowService {
         _windowVisibleNotifier.value = call.arguments as bool;
       } else if (call.method == 'hotKey' && call.arguments is int) {
         onHotKey?.call(call.arguments as int);
+      } else if (call.method == 'lyricsAction' && call.arguments is String) {
+        onLyricsAction?.call(call.arguments as String);
       } else if (call.method == 'trayAction' && call.arguments is String) {
         final action = call.arguments as String;
         for (final listener in List<ValueChanged<String>>.of(
@@ -163,6 +166,32 @@ class DesktopWindowService {
           listener(action);
         }
       }
+    });
+  }
+
+  /// Null closes the overlay. The runner reports whether the current line
+  /// needs position updates (karaoke or horizontal overflow).
+  static Future<bool> updateDesktopLyrics(Map<String, Object>? data) async {
+    if (!isSupported) return false;
+    _ensureHandlerRegistered();
+    return await _channel.invokeMethod<bool>('desktopLyrics', data) ?? false;
+  }
+
+  static Future<void> setDesktopLyricsProgress(double progress) async {
+    if (!isSupported) return;
+    await _channel.invokeMethod<void>('desktopLyricsProgress', progress);
+  }
+
+  static Future<void> setDesktopLyricsCover(
+    int width,
+    int height,
+    Uint8List rgba,
+  ) async {
+    if (!isSupported) return;
+    await _channel.invokeMethod<void>('desktopLyricsCover', {
+      'width': width,
+      'height': height,
+      'rgba': rgba,
     });
   }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -90,6 +91,8 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   Uint8List? _artworkBytes;
   String? _artworkPath;
 
+  static const _sortPreferencesKey = 'playlist_sort_preferences_v1';
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +100,53 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       playlistDetailToolbarStateProvider.notifier,
     );
     _shellToolbarController = ref.read(shellToolbarVisibleProvider.notifier);
+    _restoreSortPreference(widget.playlistId);
+  }
+
+  void _restoreSortPreference(String playlistId) {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final raw = prefs.getString(_sortPreferencesKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final root = jsonDecode(raw);
+      if (root is! Map) return;
+      final value = root[playlistId];
+      if (value is! Map) return;
+      final mode = SongSortMode.fromCode(value['mode'] as String?);
+      final ascending = value['ascending'];
+      if (ascending is! bool) return;
+      _sortMode = mode;
+      _ascending = ascending;
+    } catch (_) {
+      // Ignore a malformed preference and use the default order.
+    }
+  }
+
+  Future<void> _persistSortPreference() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final values = <String, dynamic>{};
+    final raw = prefs.getString(_sortPreferencesKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            if (entry.key is String && entry.value is Map) {
+              values[entry.key as String] = Map<String, dynamic>.from(
+                entry.value as Map,
+              );
+            }
+          }
+        }
+      } catch (_) {
+        // Replace an invalid preference with the current valid value.
+      }
+    }
+    values[widget.playlistId] = {
+      'mode': _sortMode.code,
+      'ascending': _ascending,
+    };
+    await prefs.setString(_sortPreferencesKey, jsonEncode(values));
   }
 
   @override
@@ -847,6 +897,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       _sortMode = mode;
       _ascending = ascending;
     });
+    unawaited(_persistSortPreference());
   }
 
   Future<void> _openSortSheet() async {

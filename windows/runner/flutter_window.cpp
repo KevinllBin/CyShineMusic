@@ -18,6 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "desktop_lyrics_window.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
 #include "utils.h"
@@ -432,6 +433,60 @@ std::wstring Utf8ToWideDisplay(const std::string& utf8) {
   return wide;
 }
 
+template <typename T>
+T LyricField(const flutter::EncodableMap& args, const char* name) {
+  const auto it = args.find(flutter::EncodableValue(name));
+  if (it != args.end()) {
+    if (const auto* value = std::get_if<T>(&it->second)) return *value;
+  }
+  return {};
+}
+
+int32_t LyricInt(const flutter::EncodableMap& args, const char* name,
+                 int32_t fallback = 0) {
+  const auto it = args.find(flutter::EncodableValue(name));
+  if (it == args.end()) return fallback;
+  if (const auto* value = std::get_if<int32_t>(&it->second)) return *value;
+  if (const auto* value = std::get_if<int64_t>(&it->second)) {
+    return static_cast<int32_t>(*value);
+  }
+  return fallback;
+}
+
+DesktopLyricsData ParseDesktopLyrics(const flutter::EncodableMap& args) {
+  DesktopLyricsData data;
+  data.title = Utf8ToWideDisplay(LyricField<std::string>(args, "title"));
+  data.artist = Utf8ToWideDisplay(LyricField<std::string>(args, "artist"));
+  data.clear_cover = LyricField<bool>(args, "clearCover");
+  data.two_lines = LyricField<bool>(args, "twoLines");
+  data.preview = LyricField<bool>(args, "preview");
+  data.advance = LyricField<bool>(args, "advance");
+  data.switched = LyricField<bool>(args, "switched");
+  data.has_lyrics = LyricField<bool>(args, "hasLyrics");
+  data.text = Utf8ToWideDisplay(LyricField<std::string>(args, "text"));
+  data.subtitle = Utf8ToWideDisplay(LyricField<std::string>(args, "subtitle"));
+  data.font = Utf8ToWideDisplay(LyricField<std::string>(args, "font"));
+  data.position_ms = LyricInt(args, "positionMs", -1);
+  data.line_start_ms = LyricInt(args, "lineStartMs", 0);
+  data.line_end_ms = LyricInt(args, "lineEndMs", 0);
+  data.line_key = LyricInt(args, "lineKey", -1);
+  data.next_line_key = LyricInt(args, "nextLineKey", -1);
+  data.word_ends = LyricField<std::vector<int32_t>>(args, "wordEnds");
+  data.word_starts = LyricField<std::vector<int32_t>>(args, "wordStarts");
+  data.word_stops = LyricField<std::vector<int32_t>>(args, "wordStops");
+  data.progress = LyricField<double>(args, "progress");
+  data.size = std::clamp(LyricInt(args, "size"), 18, 60);
+  data.top = static_cast<uint32_t>(LyricInt(args, "top"));
+  data.bottom = static_cast<uint32_t>(LyricInt(args, "bottom"));
+  data.background = LyricField<bool>(args, "background");
+  data.locked = LyricField<bool>(args, "locked");
+  data.playing = LyricField<bool>(args, "playing");
+  data.can_play = LyricField<bool>(args, "canPlay");
+  data.previous = LyricField<bool>(args, "previous");
+  data.next = LyricField<bool>(args, "next");
+  return data;
+}
+
 // Win32 menus treat '&' as a mnemonic prefix, so double literal ampersands.
 std::wstring EscapeWin32MenuLabel(const std::wstring& label) {
   std::wstring escaped;
@@ -736,6 +791,46 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
             minimize_on_exit_ = *value;
           }
           result->Success();
+        } else if (method == "desktopLyrics") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!args) {
+            desktop_lyrics_.reset();
+            result->Success();
+            return;
+          }
+          if (!desktop_lyrics_) {
+            desktop_lyrics_ = std::make_unique<DesktopLyricsWindow>(
+                hwnd, [this](const char* action) {
+                  if (window_channel_) {
+                    window_channel_->InvokeMethod(
+                        "lyricsAction",
+                        std::make_unique<flutter::EncodableValue>(action));
+                  }
+                });
+          }
+          if (!desktop_lyrics_->Update(ParseDesktopLyrics(*args))) {
+            desktop_lyrics_.reset();
+            result->Error("lyrics_failed", "Could not display desktop lyrics");
+            return;
+          }
+          result->Success(flutter::EncodableValue(
+              desktop_lyrics_->needs_progress()));
+        } else if (method == "desktopLyricsCover") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (desktop_lyrics_ && args) {
+            desktop_lyrics_->SetCover(
+                LyricInt(*args, "width"), LyricInt(*args, "height"),
+                LyricField<std::vector<uint8_t>>(*args, "rgba"));
+          }
+          result->Success();
+        } else if (method == "desktopLyricsProgress") {
+          const auto* progress = std::get_if<double>(call.arguments());
+          if (desktop_lyrics_ && progress &&
+              !desktop_lyrics_->SetProgress(*progress)) {
+            result->Error("lyrics_failed", "Could not advance desktop lyrics");
+            return;
+          }
+          result->Success();
         } else if (method == "updateTray") {
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
@@ -808,6 +903,10 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
           }
           result->Success();
         } else if (method == "updateTaskbarPlayback") {
+          const bool prev_has_track = taskbar_has_track_;
+          const bool prev_playing = taskbar_playing_;
+          const bool prev_can_previous = taskbar_can_previous_;
+          const bool prev_can_next = taskbar_can_next_;
           if (const auto* args =
                   std::get_if<flutter::EncodableMap>(call.arguments())) {
             if (auto it = args->find(flutter::EncodableValue("hasTrack"));
@@ -840,7 +939,15 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
           if (shown_ && taskbar_list_ == nullptr) {
             InitializeTaskbarList(hwnd);
           }
-          ApplyTaskbarPlayback(hwnd);
+          const bool buttons_changed =
+              prev_has_track != taskbar_has_track_ ||
+              prev_playing != taskbar_playing_ ||
+              prev_can_previous != taskbar_can_previous_ ||
+              prev_can_next != taskbar_can_next_;
+          if (!thumb_buttons_added_ || buttons_changed) {
+            UpdateTaskbarButtons(hwnd);
+          }
+          UpdateTaskbarProgress(hwnd);
           result->Success();
         } else if (method == "show") {
           ShowAndFocusWindow(hwnd);
@@ -1590,6 +1697,7 @@ void FlutterWindow::OnDestroy() {
   }
   thumb_buttons_added_ = false;
   DestroyThumbButtonIcons();
+  desktop_lyrics_.reset();
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

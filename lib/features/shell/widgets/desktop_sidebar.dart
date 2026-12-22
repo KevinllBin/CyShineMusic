@@ -42,6 +42,7 @@ class DesktopSidebar extends StatelessWidget {
     required this.onImportOnlinePlaylist,
     this.onImportLxPlaylist,
     this.lxImportLabel = '洛雪导入',
+    this.onExportLxPlaylist,
     required this.onUpdatePlaylist,
     this.updatingPlaylistIds = const <String>{},
     required this.onRenamePlaylist,
@@ -68,6 +69,7 @@ class DesktopSidebar extends StatelessWidget {
   final VoidCallback onImportOnlinePlaylist;
   final VoidCallback? onImportLxPlaylist;
   final String lxImportLabel;
+  final ValueChanged<LocalPlaylist>? onExportLxPlaylist;
   final ValueChanged<LocalPlaylist> onUpdatePlaylist;
   final Set<String> updatingPlaylistIds;
   final ValueChanged<LocalPlaylist> onRenamePlaylist;
@@ -79,7 +81,8 @@ class DesktopSidebar extends StatelessWidget {
     final focusNode = FocusManager.instance.primaryFocus;
     final focusContext = focusNode?.context;
     final preserveNavigationFocus =
-        focusContext?.findAncestorWidgetOfExactType<prism.NavigationSidebar>() !=
+        focusContext
+            ?.findAncestorWidgetOfExactType<prism.NavigationSidebar>() !=
         null;
     onNavigate(path);
     if (!preserveNavigationFocus || focusNode == null) {
@@ -204,8 +207,7 @@ class DesktopSidebar extends StatelessWidget {
       ),
       _SidebarEntry(
         path: '/discover',
-        selected:
-            location == '/discover' || location.startsWith('/discover/'),
+        selected: location == '/discover' || location.startsWith('/discover/'),
         destination: const prism.SidebarDestination(
           glyph: MusicActionGlyphs.sidebarDiscover,
           label: '发现',
@@ -237,8 +239,7 @@ class DesktopSidebar extends StatelessWidget {
       ),
       _SidebarEntry(
         path: '/settings',
-        selected:
-            location == '/settings' || location.startsWith('/settings/'),
+        selected: location == '/settings' || location.startsWith('/settings/'),
         destination: const prism.SidebarDestination(
           glyph: MusicActionGlyphs.navSettings,
           label: '设置',
@@ -298,6 +299,13 @@ class DesktopSidebar extends StatelessWidget {
                   executeImmediately: true,
                   onPressed: () => onRenamePlaylist(playlist),
                 ),
+                if (onExportLxPlaylist != null)
+                  prism.PopupMenuItem(
+                    label: '导出',
+                    glyph: prism_glyphs.AppGlyphs.export,
+                    executeImmediately: true,
+                    onPressed: () => onExportLxPlaylist!(playlist),
+                  ),
                 prism.PopupMenuItem(
                   label: '删除',
                   glyph: MusicActionGlyphs.trash,
