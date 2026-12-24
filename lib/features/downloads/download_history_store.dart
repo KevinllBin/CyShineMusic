@@ -1,34 +1,27 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
-import '../../core/storage/settings_store.dart';
+import '../../core/storage/app_json_store.dart';
 import '../../core/ui/cover_image_source.dart';
 import 'download_history_entry.dart';
 
 export 'download_history_entry.dart';
 
-const String _kDownloadHistoryKey = 'download_history_v1';
+const String downloadHistoryStorageKey = 'download_history_v1';
 const int _kMaxHistoryEntries = 160;
 
 class DownloadHistoryNotifier extends Notifier<List<DownloadHistoryEntry>> {
+  late AppJsonStore _store;
+
   @override
   List<DownloadHistoryEntry> build() {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final raw = prefs.getStringList(_kDownloadHistoryKey) ?? const [];
+    _store = ref.read(appJsonStoreProvider);
+    final rows = _store.readJsonList(downloadHistoryStorageKey);
     final entries = <DownloadHistoryEntry>[];
-    for (final item in raw) {
+    for (final row in rows) {
       try {
-        final decoded = jsonDecode(item);
-        if (decoded is Map<String, dynamic>) {
-          entries.add(DownloadHistoryEntry.fromJson(decoded));
-        } else if (decoded is Map) {
-          entries.add(
-            DownloadHistoryEntry.fromJson(Map<String, dynamic>.from(decoded)),
-          );
-        }
+        entries.add(DownloadHistoryEntry.fromJson(row));
       } catch (_) {
         // Ignore corrupt rows so one bad record never hides the whole history.
       }
@@ -114,9 +107,8 @@ class DownloadHistoryNotifier extends Notifier<List<DownloadHistoryEntry>> {
   }
 
   Future<void> _persist() {
-    final prefs = ref.read(sharedPreferencesProvider);
-    return prefs.setStringList(_kDownloadHistoryKey, [
-      for (final entry in state) jsonEncode(entry.toJson()),
+    return _store.writeJsonList(downloadHistoryStorageKey, [
+      for (final entry in state) entry.toJson(),
     ]);
   }
 }

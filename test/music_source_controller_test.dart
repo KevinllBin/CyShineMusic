@@ -646,6 +646,77 @@ void main() {
         .requireValue;
     expect(state.enabledIds, ['s3', 's1', 's2']);
   });
+
+  test(
+    'importScript validates before persisting and keeps existing state on failure',
+    () async {
+      const brokenScript = '// @name Broken Source\n// @author bad\n';
+      final brokenId = musicSourceId(parseMusicSourceMetadata(brokenScript));
+      final existing = _record('existing');
+      final harness = await _Harness.create(
+        MusicSourceState(records: [existing], enabledIds: const ['existing']),
+        failingIds: {brokenId},
+      );
+      addTearDown(harness.container.dispose);
+      final controller = harness.container.read(
+        musicSourceControllerProvider.notifier,
+      );
+
+      await expectLater(
+        controller.importScript(
+          script: brokenScript,
+          origin: 'https://example.invalid/broken.js',
+        ),
+        throwsA(isA<MusicSourceRuntimeException>()),
+      );
+
+      final state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(state.records.map((record) => record.id), ['existing']);
+      expect(state.enabledIds, ['existing']);
+      expect(state.activatingId, isNull);
+      expect(harness.store.scripts.containsKey(brokenId), isFalse);
+      expect(harness.store.current.records.map((r) => r.id), ['existing']);
+    },
+  );
+
+  test(
+    'importScript enables new valid source up to the limit and rolls back save failure',
+    () async {
+      const validScript =
+          '// @name Valid Source\n// @author ok\n// @version 1.0\n';
+      final validId = musicSourceId(parseMusicSourceMetadata(validScript));
+      final harness = await _Harness.create(MusicSourceState.empty);
+      addTearDown(harness.container.dispose);
+      final controller = harness.container.read(
+        musicSourceControllerProvider.notifier,
+      );
+
+      harness.store.failNextSave = true;
+      await expectLater(
+        controller.importScript(
+          script: validScript,
+          origin: 'https://example.invalid/valid.js',
+        ),
+        throwsStateError,
+      );
+      expect(harness.store.scripts.containsKey(validId), isFalse);
+      expect(harness.store.current.records, isEmpty);
+
+      final imported = await controller.importScript(
+        script: validScript,
+        origin: 'https://example.invalid/valid.js',
+      );
+      final state = harness.container
+          .read(musicSourceControllerProvider)
+          .requireValue;
+      expect(imported.id, validId);
+      expect(state.records.map((record) => record.id), [validId]);
+      expect(state.enabledIds, [validId]);
+      expect(harness.store.scripts[validId], validScript);
+    },
+  );
 }
 
 class _Harness {
@@ -748,6 +819,11 @@ class _MemoryStore extends MusicSourceStore {
 
   @override
   Future<String> readScript(String id) async => scripts[id] ?? 'script:$id';
+
+  @override
+  Future<void> deleteScript(String id) async {
+    scripts.remove(id);
+  }
 
   @override
   Future<void> replaceAll(

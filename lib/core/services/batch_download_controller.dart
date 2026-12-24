@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +7,7 @@ import '../../features/downloads/download_progress.dart';
 import '../models/batch_download_task.dart';
 import '../models/enums.dart';
 import '../models/music_info.dart';
-import '../storage/settings_store.dart';
+import '../storage/app_json_store.dart';
 import 'app_logger.dart';
 import 'download_service.dart';
 
@@ -18,30 +17,25 @@ const batchDownloadStorageKey = 'batch_download_tasks_v1';
 
 class BatchDownloadController extends Notifier<List<BatchDownloadTask>> {
   final Map<(String, int), CancelToken> _active = {};
-  Future<void> _saveQueue = Future.value();
+  late AppJsonStore _store;
   var _sequence = 0;
   var _disposed = false;
 
   @override
   List<BatchDownloadTask> build() {
     _disposed = false;
+    _store = ref.read(appJsonStoreProvider);
     ref.onDispose(() {
       _disposed = true;
       for (final token in _active.values) {
         if (!token.isCancelled) token.cancel('任务管理器已关闭');
       }
     });
-    final raw =
-        ref
-            .read(sharedPreferencesProvider)
-            .getStringList(batchDownloadStorageKey) ??
-        const [];
+    final rows = _store.readJsonList(batchDownloadStorageKey);
     final tasks = <BatchDownloadTask>[];
-    for (final row in raw) {
+    for (final row in rows) {
       try {
-        final task = BatchDownloadTask.fromJson(
-          Map<String, dynamic>.from(jsonDecode(row) as Map),
-        );
+        final task = BatchDownloadTask.fromJson(row);
         if (task.id.isNotEmpty) tasks.add(task);
       } catch (_) {
         // A damaged task must not hide other saved tasks.
@@ -151,15 +145,14 @@ class BatchDownloadController extends Notifier<List<BatchDownloadTask>> {
   }
 
   void _persist() {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final rows = [for (final task in state) jsonEncode(task.toJson())];
-    _saveQueue = _saveQueue
-        .then((_) async {
-          await prefs.setStringList(batchDownloadStorageKey, rows);
-        })
-        .catchError((Object error) {
-          AppLogger.write('batch-download', 'save FAIL: $error');
-        });
+    final rows = [for (final task in state) task.toJson()];
+    unawaited(
+      _store
+          .writeJsonList(batchDownloadStorageKey, rows)
+          .catchError((Object error) {
+            return AppLogger.write('batch-download', 'save FAIL: $error');
+          }),
+    );
   }
 
   /// One scheduler caps concurrency across every managed batch.

@@ -115,11 +115,16 @@ class TaglibBindings {
     }
   }
 
+  static bool _attempted = false;
+  static TaglibBindings? _cached;
+
   static TaglibBindings? tryLoad() {
+    if (_attempted) return _cached;
+    _attempted = true;
     final lib = _tryOpenLibrary();
     if (lib == null) return null;
     try {
-      return TaglibBindings(lib);
+      return _cached = TaglibBindings(lib);
     } catch (_) {
       return null;
     }

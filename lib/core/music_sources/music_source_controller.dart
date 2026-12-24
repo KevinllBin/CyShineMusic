@@ -176,7 +176,7 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
       throw const MusicSourceRuntimeException('最多只能保存 20 个音源');
     }
     final now = DateTime.now();
-    final record = MusicSourceRecord(
+    final candidate = MusicSourceRecord(
       id: id,
       name: metadata.name,
       description: metadata.description,
@@ -188,20 +188,55 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
       updatedAt: now,
       capabilities: previous?.capabilities ?? const {},
     );
-    await _store.writeScript(id, script);
-    final records = previous == null
-        ? [...current.records, record]
-        : _replace(current.records, record);
-    final next = current.copyWith(records: List.unmodifiable(records));
-    state = AsyncData(next);
-    await _store.save(next);
-    if (current.isEnabled(id) ||
-        current.enabledIds.length < kMaxEnabledMusicSourceCount) {
-      await activate(id);
-    } else {
-      await _validateInactive(record);
+    final shouldEnable =
+        current.isEnabled(id) ||
+        current.enabledIds.length < kMaxEnabledMusicSourceCount;
+    String? previousScript;
+    if (previous != null) {
+      try {
+        previousScript = await _store.readScript(id);
+      } catch (_) {
+        previousScript = null;
+      }
     }
-    return state.requireValue.records.firstWhere((item) => item.id == id);
+    state = AsyncData(current.copyWith(activatingId: id));
+    var wroteScript = false;
+    try {
+      // Validate before persisting so a script that fails or crashes QuickJS
+      // during initialization cannot poison startup update checks.
+      final ready = await _validate(candidate, script);
+      final records = previous == null
+          ? [...current.records, ready]
+          : _replace(current.records, ready);
+      final enabledIds = shouldEnable && !current.isEnabled(id)
+          ? List<String>.unmodifiable([...current.enabledIds, id])
+          : current.enabledIds;
+      final next = current.copyWith(
+        records: List.unmodifiable(records),
+        enabledIds: enabledIds,
+        clearActivating: true,
+      );
+      await _store.writeScript(id, script);
+      wroteScript = true;
+      await _store.save(next);
+      state = AsyncData(next);
+      return ready;
+    } catch (_) {
+      try {
+        await _runtime.disposeRuntime();
+        if (wroteScript) {
+          if (previousScript != null) {
+            await _store.writeScript(id, previousScript);
+          } else {
+            await _store.deleteScript(id);
+          }
+          await _store.save(current);
+        }
+      } finally {
+        state = AsyncData(current);
+      }
+      rethrow;
+    }
   });
 
   Future<bool> updateScript(MusicSourceUpdateNotice notice) async {
@@ -464,30 +499,6 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
       rethrow;
     }
   });
-
-  Future<void> _validateInactive(MusicSourceRecord record) async {
-    final current = await future;
-    state = AsyncData(current.copyWith(activatingId: record.id));
-    try {
-      final script = await _store.readScript(record.id);
-      final ready = await _validate(record, script);
-      final next = current.copyWith(
-        records: _replace(current.records, ready),
-        clearActivating: true,
-      );
-      state = AsyncData(next);
-      await _store.save(next);
-    } catch (error) {
-      final failed = record.copyWith(lastError: error.toString());
-      final next = current.copyWith(
-        records: _replace(current.records, failed),
-        clearActivating: true,
-      );
-      state = AsyncData(next);
-      await _store.save(next);
-      rethrow;
-    }
-  }
 
   Future<MusicSourceRecord> _validate(
     MusicSourceRecord record,
