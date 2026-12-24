@@ -125,8 +125,8 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
 
   final BassPlayer _player;
   final Duration _remoteLoadTimeout;
-  // Notification and home-widget updates often request the same byte buffer.
-  // Weak keys share that work without retaining artwork from old tracks.
+  // Notification artwork updates often request the same byte buffer. Weak keys
+  // share that work without retaining artwork from old tracks.
   final _artworkFiles = Expando<Future<Uri>>('player-artwork-files');
   bool _allowMixWithOthers;
   bool _audioSessionConfigured = false;

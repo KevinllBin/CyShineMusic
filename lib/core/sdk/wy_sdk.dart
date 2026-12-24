@@ -181,23 +181,43 @@ class WySdk {
   static Future<Map<String, List<QualityOption>>> _getQualityDetails(
     List<Map> songs,
   ) async {
-    final payload = buildWyQualityBatchPayload(songs.map((song) => song['id']));
-    if (payload.isEmpty) return const {};
+    return getQualityDetails(songs.map((song) => song['id']));
+  }
 
-    final result = await SdkHttp.fetch<dynamic>(
-      'https://interface.music.163.com/eapi/batch',
-      method: 'POST',
-      headers: const {
-        'User-Agent': _wyDetailUserAgent,
-        'Cookie': 'os=android; appver=9.1.40;',
-      },
-      form: _eapi('/api/batch', payload),
-    );
-    final body = _decodeBody(result.body);
-    if (body is! Map || body['code'] != 200) {
-      throw Exception('wy quality detail failed');
+  /// Fetches premium quality metadata for a group of NetEase song IDs.
+  ///
+  /// Playlist endpoints omit the `jm`/`je`/`sk` fields that identify Master
+  /// and Atmos. Keep the same batch request used by search, but split large
+  /// playlists into bounded requests so a long playlist does not exceed the
+  /// upstream form size limit.
+  static Future<Map<String, List<QualityOption>>> getQualityDetails(
+    Iterable<Object?> songIds,
+  ) async {
+    final ids = songIds.toList(growable: false);
+    final merged = <String, List<QualityOption>>{};
+    for (var offset = 0; offset < ids.length; offset += 200) {
+      final chunk = ids.skip(offset).take(200);
+      final payload = buildWyQualityBatchPayload(chunk);
+      if (payload.isEmpty) continue;
+
+      final result = await SdkHttp.fetch<dynamic>(
+        'https://interface.music.163.com/eapi/batch',
+        method: 'POST',
+        headers: const {
+          'User-Agent': _wyDetailUserAgent,
+          'Cookie': 'os=android; appver=9.1.40;',
+        },
+        form: _eapi('/api/batch', payload),
+      );
+      final body = _decodeBody(result.body);
+      if (body is! Map || body['code'] != 200) {
+        throw Exception('wy quality detail failed');
+      }
+      for (final entry in parseWyBatchQualityDetails(body).entries) {
+        merged[entry.key] = entry.value;
+      }
     }
-    return parseWyBatchQualityDetails(body);
+    return merged;
   }
 
   static Future<List<String>> hotWords() async {

@@ -8,6 +8,7 @@ import '../../../core/models/music_info.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/cover_placeholder.dart';
 import '../../../core/ui/cover_radius.dart';
+import '../../../core/ui/quality_badge.dart';
 import '../../../theme/app_motion.dart';
 import '../../discovery/discovery_controller.dart';
 
@@ -22,41 +23,19 @@ class DesktopQualityChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isDark = scheme.brightness == Brightness.dark;
-    final (label, bg, fg) = switch (quality) {
-      Quality.master => (
-        '臻品',
-        scheme.tertiaryContainer.withValues(alpha: isDark ? 0.56 : 0.82),
-        scheme.onTertiaryContainer,
-      ),
-      Quality.atmosPlus => (
-        'Atmos+',
-        scheme.primaryContainer.withValues(alpha: isDark ? 0.64 : 0.88),
-        scheme.onPrimaryContainer,
-      ),
-      Quality.atmos => (
-        'Atmos',
-        scheme.primaryContainer.withValues(alpha: isDark ? 0.52 : 0.78),
-        scheme.onPrimaryContainer,
-      ),
-      Quality.hires || Quality.flac24bit => (
-        'Hi-Res',
-        scheme.tertiary.withValues(alpha: isDark ? 0.24 : 0.14),
-        isDark ? scheme.tertiary : scheme.onTertiaryContainer,
-      ),
-      Quality.flac || Quality.wav || Quality.ape => (
-        source == MusicSource.am ? 'ALAC' : 'FLAC',
-        scheme.primary.withValues(alpha: isDark ? 0.20 : 0.11),
-        scheme.primary,
-      ),
-      Quality.k320 => (
-        source == MusicSource.am ? 'AAC' : '320K',
-        scheme.surfaceContainerHighest.withValues(alpha: isDark ? 0.65 : 0.9),
-        scheme.onSurfaceVariant,
-      ),
-      Quality.k192 ||
-      Quality.k128 => ('', Colors.transparent, Colors.transparent),
+    if (quality == Quality.k192 || quality == Quality.k128) {
+      return const SizedBox.shrink();
+    }
+    final style = qualityBadgeStyle(scheme, quality.code, source: source);
+    final label = switch (quality) {
+      Quality.flac ||
+      Quality.wav ||
+      Quality.ape => source == MusicSource.am ? 'ALAC' : 'FLAC',
+      Quality.k320 => source == MusicSource.am ? 'AAC' : '320K',
+      _ => style.label,
     };
+    final bg = style.background;
+    final fg = style.foreground;
     if (label.isEmpty) return const SizedBox.shrink();
     return prism.TonalChip(
       label: label,

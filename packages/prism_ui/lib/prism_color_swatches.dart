@@ -116,7 +116,11 @@ class _ColorSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final surface = context.surfaceLevel.colorOf(colorScheme);
     final fill = color ?? systemColor;
+    final lowContrast =
+        (fill.computeLuminance() - surface.computeLuminance()).abs() < 0.12;
     final selected = isSelected;
     final check = ThemeData.estimateBrightnessForColor(fill) == Brightness.dark
         ? Colors.white
@@ -141,7 +145,10 @@ class _ColorSwatch extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
                     shape: AppShape.circle.copyWith(
-                      side: BorderSide(color: fill, width: _ring),
+                      side: BorderSide(
+                        color: lowContrast ? colorScheme.outline : fill,
+                        width: _ring,
+                      ),
                     ),
                   ),
                   child: const SizedBox.expand(),
@@ -152,7 +159,14 @@ class _ColorSwatch extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
                     color: fill,
-                    shape: AppShape.circle,
+                    shape: lowContrast
+                        ? AppShape.circle.copyWith(
+                            side: BorderSide(
+                              color: colorScheme.outlineVariant,
+                              width: 1,
+                            ),
+                          )
+                        : AppShape.circle,
                   ),
                 ),
               ),

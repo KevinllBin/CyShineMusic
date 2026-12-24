@@ -4,6 +4,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "windows_shell_integration.h"
 
 namespace {
 
@@ -35,24 +36,42 @@ HWND FindExistingMainWindow() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  const auto initial_audio_path = ExtractAudioFilePathFromCommandLine();
+
   // Single-instance guard: if CyShineMusic is already running (including when
   // minimized to the system tray or displaying the current song in its title),
-  // activate its window and exit cleanly.
+  // forward any audio file path and activate its window before exiting cleanly.
   HANDLE instance_mutex =
       ::CreateMutexW(nullptr, FALSE, L"Local\\CyshineMusicSingleInstance");
   if (instance_mutex != nullptr &&
       ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = FindExistingMainWindow();
+    for (int attempt = 0; existing == nullptr && attempt < 15; ++attempt) {
+      ::Sleep(40);
+      existing = FindExistingMainWindow();
+    }
     if (existing != nullptr) {
       DWORD existing_pid = 0;
       ::GetWindowThreadProcessId(existing, &existing_pid);
       if (existing_pid != 0) {
         ::AllowSetForegroundWindow(existing_pid);
       }
-      const UINT activate_msg =
-          ::RegisterWindowMessageW(L"CyshineMusic.ActivateWindow");
-      if (activate_msg != 0) {
-        ::PostMessageW(existing, activate_msg, 0, 0);
+      if (initial_audio_path.has_value() && !initial_audio_path->empty()) {
+        COPYDATASTRUCT cds = {};
+        cds.dwData = kCopyDataOpenAudio;
+        cds.cbData = static_cast<DWORD>(initial_audio_path->size());
+        cds.lpData = const_cast<char*>(initial_audio_path->data());
+        DWORD_PTR send_result = 0;
+        ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
+                              reinterpret_cast<LPARAM>(&cds),
+                              SMTO_ABORTIFHUNG | SMTO_NORMAL, 5000,
+                              &send_result);
+      } else {
+        const UINT activate_msg =
+            ::RegisterWindowMessageW(L"CyshineMusic.ActivateWindow");
+        if (activate_msg != 0) {
+          ::PostMessageW(existing, activate_msg, 0, 0);
+        }
       }
       ::CloseHandle(instance_mutex);
       return EXIT_SUCCESS;
@@ -77,6 +96,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
+  if (initial_audio_path.has_value() && !initial_audio_path->empty()) {
+    window.SetInitialAudioPath(*initial_audio_path);
+  }
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(kAppDisplayName, origin, size)) {

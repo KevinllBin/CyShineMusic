@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/enums.dart';
 import '../../../core/services/local_audio_source.dart';
+import '../../../core/ui/quality_badge.dart';
 import '../../downloads/download_history_entry.dart';
 import '../playback_history_entry.dart';
 
@@ -63,11 +64,7 @@ List<HistoryDateGroup> groupHistoryByDate(
   ];
 }
 
-String formatHistoryTime(
-  DateTime date, {
-  DateTime? now,
-  bool compact = true,
-}) {
+String formatHistoryTime(DateTime date, {DateTime? now, bool compact = true}) {
   final local = date.toLocal();
   final reference = (now ?? DateTime.now()).toLocal();
   final todayStart = DateTime(reference.year, reference.month, reference.day);
@@ -98,7 +95,9 @@ bool matchesHistoryQuery(PlaybackHistoryEntry entry, String lowerQuery) {
   if (entry.artist.toLowerCase().contains(lowerQuery)) return true;
   if (entry.albumName.toLowerCase().contains(lowerQuery)) return true;
   if (entry.type.label.toLowerCase().contains(lowerQuery)) return true;
-  final sourceLabel = entry.source == MusicSource.all ? '本地' : entry.source.label;
+  final sourceLabel = entry.source == MusicSource.all
+      ? '本地'
+      : entry.source.label;
   return sourceLabel.toLowerCase().contains(lowerQuery);
 }
 
@@ -159,70 +158,15 @@ bool isHistorySongPlaying(
 
 ({String label, Color background, Color foreground})? historyQualityStyle(
   ColorScheme scheme,
-  String? qualityCode,
-) {
+  String? qualityCode, {
+  MusicSource? source,
+}) {
   final raw = qualityCode?.trim() ?? '';
   if (raw.isEmpty) return null;
-  final normalized = raw.toLowerCase();
-  final isAtmosPlus =
-      normalized == 'atmos_plus' ||
-      normalized == 'atmos+' ||
-      normalized == 'atmosplus';
-  if (isAtmosPlus) {
-    return (
-      label: 'Atmos+',
-      background: scheme.primaryContainer,
-      foreground: scheme.onPrimaryContainer,
-    );
-  }
-  if (normalized.contains('atmos')) {
-    return (
-      label: 'Atmos',
-      background: scheme.primaryContainer,
-      foreground: scheme.onPrimaryContainer,
-    );
-  }
-  if (normalized.contains('hi') ||
-      normalized.contains('hr') ||
-      normalized.contains('master') ||
-      normalized.contains('24bit')) {
-    return (
-      label: 'Hi-Res',
-      background: scheme.tertiaryContainer,
-      foreground: scheme.onTertiaryContainer,
-    );
-  }
-  if (normalized == 'alac') {
-    return (
-      label: 'ALAC',
-      background: scheme.secondaryContainer,
-      foreground: scheme.onSecondaryContainer,
-    );
-  }
-  if (normalized.contains('flac') ||
-      normalized.contains('lossless') ||
-      normalized.contains('sq')) {
-    return (
-      label: '无损',
-      background: scheme.secondaryContainer,
-      foreground: scheme.onSecondaryContainer,
-    );
-  }
-  if (normalized == 'wav' ||
-      normalized == 'ape' ||
-      normalized == 'aiff' ||
-      normalized == 'aif' ||
-      normalized == 'wv' ||
-      normalized == 'dsf') {
-    return (
-      label: raw.toUpperCase(),
-      background: scheme.secondaryContainer,
-      foreground: scheme.onSecondaryContainer,
-    );
-  }
+  final style = qualityBadgeStyle(scheme, raw, source: source);
   return (
-    label: raw.toUpperCase(),
-    background: scheme.surfaceContainerHighest,
-    foreground: scheme.onSurfaceVariant,
+    label: style.label,
+    background: style.background,
+    foreground: style.foreground,
   );
 }

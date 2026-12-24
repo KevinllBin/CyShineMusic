@@ -62,6 +62,8 @@ class DesktopWindowService {
   static final List<ValueChanged<String>> _trayActionListeners = [];
   static final List<ValueChanged<String>> _taskbarActionListeners = [];
   static ValueChanged<int>? onHotKey;
+  static ValueChanged<String>? onMediaKey;
+  static ValueChanged<int>? onMediaSeek;
   static ValueChanged<String>? onLyricsAction;
   static bool _handlerRegistered = false;
   static String? _cachedMusicDirectory;
@@ -149,6 +151,10 @@ class DesktopWindowService {
         _windowVisibleNotifier.value = call.arguments as bool;
       } else if (call.method == 'hotKey' && call.arguments is int) {
         onHotKey?.call(call.arguments as int);
+      } else if (call.method == 'mediaKey' && call.arguments is String) {
+        onMediaKey?.call(call.arguments as String);
+      } else if (call.method == 'mediaSeek' && call.arguments is int) {
+        onMediaSeek?.call(call.arguments as int);
       } else if (call.method == 'lyricsAction' && call.arguments is String) {
         onLyricsAction?.call(call.arguments as String);
       } else if (call.method == 'trayAction' && call.arguments is String) {
@@ -328,6 +334,41 @@ class DesktopWindowService {
     } catch (_) {}
   }
 
+  /// Registers or unregisters per-user (HKCU) audio file "Open with"
+  /// associations in Windows Explorer.
+  static Future<bool> setAudioFileAssociation(bool enabled) async {
+    if (!isSupported) return false;
+    _ensureHandlerRegistered();
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setAudioFileAssociation',
+            enabled,
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Returns whether Windows audio file associations currently point to this
+  /// executable.
+  static Future<bool> isAudioFileAssociationRegistered() async {
+    if (!isSupported) return false;
+    _ensureHandlerRegistered();
+    try {
+      return await _channel.invokeMethod<bool>(
+            'isAudioFileAssociationRegistered',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Creates or updates the native Windows system tray icon tooltip and
   /// right-click popup menu.
   static Future<void> updateTray({
@@ -377,6 +418,76 @@ class DesktopWindowService {
         'durationMs': durationMs,
       });
     } catch (_) {}
+  }
+
+  /// Updates Windows System Media Transport Controls (SMTC) playback state,
+  /// enabled buttons, and track metadata.
+  static Future<bool> updateSystemMediaControls({
+    required bool hasTrack,
+    required bool playing,
+    required bool loading,
+    required bool completed,
+    required bool canPlayPrevious,
+    required bool canPlayNext,
+    required bool clearCover,
+    required String title,
+    required String artist,
+    required String album,
+  }) async {
+    if (!isSupported) return false;
+    _ensureHandlerRegistered();
+    try {
+      return await _channel.invokeMethod<bool>('updateSystemMediaControls', {
+            'hasTrack': hasTrack,
+            'playing': playing,
+            'loading': loading,
+            'completed': completed,
+            'canPlayPrevious': canPlayPrevious,
+            'canPlayNext': canPlayNext,
+            'clearCover': clearCover,
+            'title': title,
+            'artist': artist,
+            'album': album,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Updates the Windows SMTC cover artwork from PNG-encoded bytes. Pass null
+  /// or empty bytes to clear the thumbnail.
+  static Future<void> setSystemMediaThumbnail(Uint8List? pngBytes) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('setSystemMediaThumbnail', pngBytes);
+    } on MissingPluginException {
+      // SMTC unavailable or window closed.
+    } on PlatformException {
+      // Ignore transient shell update errors.
+    }
+  }
+
+  /// Updates the Windows SMTC playback timeline position and duration.
+  static Future<void> updateSystemMediaTimeline({
+    required int positionMs,
+    required int durationMs,
+  }) async {
+    if (!isSupported) return;
+    _ensureHandlerRegistered();
+    try {
+      await _channel.invokeMethod<void>('updateSystemMediaTimeline', {
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+      });
+    } on MissingPluginException {
+      // SMTC unavailable or window closed.
+    } on PlatformException {
+      // Ignore transient shell update errors.
+    }
   }
 
   /// Restores and brings the main window to the foreground (e.g. from tray).

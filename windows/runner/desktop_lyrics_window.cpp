@@ -24,8 +24,8 @@ constexpr DWORD kLayoutVersionValue = 2;
 constexpr double kClockCorrectionTauMs = 200.0;
 constexpr double kClockDiscontinuityMs = 180.0;
 constexpr const char* kActions[Buttons::kButtons] = {
-    "style", "previous", "toggle_play", "next", "lock",
-    "close", "smaller",  "larger",      "color"};
+    "style",   "previous", "toggle_play", "next",  "lock",  "close",
+    "smaller", "larger",   "color",       "align", "stroke"};
 
 // High-resolution monotonic clock in milliseconds (never quantized to 15.6ms).
 double NowMs() {
@@ -210,7 +210,9 @@ bool DesktopLyricsWindow::Update(DesktopLyricsData data) {
                       data.font != data_.font ||
                       data.two_lines != data_.two_lines ||
                       data.preview != data_.preview || data.top != data_.top ||
-                      data.bottom != data_.bottom;
+                      data.bottom != data_.bottom ||
+                      data.alignment != data_.alignment ||
+                      data.stroke != data_.stroke;
   const bool was_playing = data_.playing;
   const double now = NowMs();
   const bool arriving = !data_.has_lyrics && data.has_lyrics;
@@ -440,7 +442,7 @@ void DesktopLyricsWindow::CheckLock() {
   RECT bounds = {origin.x, origin.y, origin.x + size.cx, origin.y + size.cy};
   const bool inside = GetCursorPos(&cursor) && PtInRect(&bounds, cursor);
   if (inside) {
-    auto button = renderer_.ButtonRect(Buttons::kLock);
+    auto button = renderer_.ButtonRect(Buttons::kLock, frame_.editing);
     OffsetRect(&button, origin.x, origin.y);
     RECT before;
     if (!near_lock_ || !GetWindowRect(unlock_, &before) ||
@@ -458,30 +460,51 @@ void DesktopLyricsWindow::CheckLock() {
 
 void DesktopLyricsWindow::UpdateTooltips() {
   if (!tooltip_) return;
-  const wchar_t* tips[] = {frame_.editing
-                               ? L"\u8fd4\u56de\u64ad\u653e\u63a7\u5236"
-                               : L"\u6b4c\u8bcd\u6837\u5f0f",
-                           L"\u4e0a\u4e00\u9996",
-                           data_.playing ? L"\u6682\u505c" : L"\u64ad\u653e",
-                           L"\u4e0b\u4e00\u9996",
-                           L"\u9501\u5b9a\u684c\u9762\u6b4c\u8bcd",
-                           L"\u9690\u85cf\u684c\u9762\u6b4c\u8bcd",
-                           L"\u51cf\u5c0f\u5b57\u53f7",
-                           L"\u589e\u5927\u5b57\u53f7",
-                           L"\u5207\u6362\u9ad8\u4eae\u989c\u8272"};
-  for (int i = 0; i <= Buttons::kClose; ++i) {
+  const wchar_t* align_tip =
+      data_.alignment == DesktopLyricsAlignment::kCenter
+          ? L"\u5bf9\u9f50\u65b9\u5f0f\uff1a\u5c45\u4e2d"
+          : data_.alignment == DesktopLyricsAlignment::kRight
+                ? L"\u5bf9\u9f50\u65b9\u5f0f\uff1a\u53f3\u5bf9\u9f50"
+                : L"\u5bf9\u9f50\u65b9\u5f0f\uff1a\u5de6\u5bf9\u9f50";
+  const wchar_t* tips[Buttons::kButtons] = {
+      frame_.editing ? L"\u8fd4\u56de\u64ad\u653e\u63a7\u5236"
+                     : L"\u6b4c\u8bcd\u6837\u5f0f",
+      L"\u4e0a\u4e00\u9996",
+      data_.playing ? L"\u6682\u505c" : L"\u64ad\u653e",
+      L"\u4e0b\u4e00\u9996",
+      L"\u9501\u5b9a\u684c\u9762\u6b4c\u8bcd",
+      L"\u9690\u85cf\u684c\u9762\u6b4c\u8bcd",
+      L"\u51cf\u5c0f\u5b57\u53f7",
+      L"\u589e\u5927\u5b57\u53f7",
+      L"\u5207\u6362\u9ad8\u4eae\u989c\u8272",
+      align_tip,
+      data_.stroke ? L"\u5173\u95ed\u6b4c\u8bcd\u63cf\u8fb9"
+                   : L"\u5f00\u542f\u6b4c\u8bcd\u63cf\u8fb9"};
+  for (int id = 1; id <= Buttons::kButtons; ++id) {
+    TOOLINFOW info = {};
+    info.cbSize = sizeof(info);
+    info.hwnd = hwnd_;
+    info.uId = id;
+    SendMessageW(tooltip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+  }
+  static constexpr int kPlaybackButtons[] = {
+      Buttons::kStyle, Buttons::kPrevious, Buttons::kPlay,
+      Buttons::kNext,  Buttons::kLock,     Buttons::kClose};
+  static constexpr int kEditButtons[] = {
+      Buttons::kStyle, Buttons::kSmaller, Buttons::kLarger, Buttons::kColor,
+      Buttons::kAlign, Buttons::kStroke,  Buttons::kLock,   Buttons::kClose};
+  const int* buttons = frame_.editing ? kEditButtons : kPlaybackButtons;
+  const size_t count =
+      frame_.editing ? std::size(kEditButtons) : std::size(kPlaybackButtons);
+  for (size_t i = 0; i < count; ++i) {
+    const int index = buttons[i];
     TOOLINFOW info = {};
     info.cbSize = sizeof(info);
     info.uFlags = TTF_SUBCLASS;
     info.hwnd = hwnd_;
-    info.uId = i + 1;
-    info.rect = renderer_.ButtonRect(i);
-    const int index =
-        frame_.editing && i >= Buttons::kPrevious && i <= Buttons::kNext
-            ? Buttons::kSmaller + (i - Buttons::kPrevious)
-            : i;
+    info.uId = index + 1;
+    info.rect = renderer_.ButtonRect(index, frame_.editing);
     info.lpszText = const_cast<wchar_t*>(tips[index]);
-    SendMessageW(tooltip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&info));
     SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
   }
 }
@@ -669,6 +692,9 @@ LRESULT DesktopLyricsWindow::Handle(UINT msg, WPARAM wp, LPARAM lp) {
           Present();
         } else {
           action_(kActions[button]);
+          if (button == Buttons::kAlign || button == Buttons::kStroke) {
+            UpdateTooltips();
+          }
         }
       }
       return 0;

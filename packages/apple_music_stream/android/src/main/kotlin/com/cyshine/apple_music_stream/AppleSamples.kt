@@ -1,9 +1,4 @@
-// Adapted from ikunshare/kunyin (MIT); see LICENSE.kunyin.
 package com.cyshine.apple_music_stream
-
-
-
-
 
 fun decryptAppleSamples(
     data: ByteArray,

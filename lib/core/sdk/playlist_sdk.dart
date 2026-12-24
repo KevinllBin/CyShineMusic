@@ -7,6 +7,8 @@ import 'internal/builders.dart';
 import 'internal/format.dart';
 import 'internal/sdk_http.dart';
 import 'internal/tx_quality.dart';
+import 'internal/wy_quality.dart';
+import 'wy_sdk.dart';
 import 'playlist_adapters/kg_playlist_adapter.dart';
 import 'playlist_adapters/kw_playlist_adapter.dart';
 import 'playlist_adapters/mg_playlist_adapter.dart';
@@ -415,8 +417,22 @@ class PlaylistSdk {
     final completedSongs = trackIds.isEmpty
         ? _takePlaylistMaps(songs, maxTracks)
         : await _completeWySongs(limitedTrackIds, songs);
+    Map<String, List<QualityOption>> qualityDetails = const {};
+    try {
+      qualityDetails = await WySdk.getQualityDetails(
+        completedSongs.map((song) => song['id']),
+      );
+    } catch (_) {
+      // Playlist loading remains usable when the optional detail endpoint is
+      // unavailable. The song payload still contains the common quality tiers.
+    }
     final tracks = completedSongs
-        .map(parseWySong)
+        .map(
+          (song) => parseWySong(
+            song,
+            qualityOptions: qualityDetails[song['id']?.toString()],
+          ),
+        )
         .whereType<MusicInfo>()
         .toList();
     return PlaylistInfo(
@@ -491,14 +507,17 @@ class PlaylistSdk {
     return out;
   }
 
-  static MusicInfo? parseWySong(Map item) {
+  static MusicInfo? parseWySong(
+    Map item, {
+    List<QualityOption>? qualityOptions,
+  }) {
     final id = item['id'];
     if (id == null) return null;
-    final qualities = <QualityOption>[];
+    final fallbackQualities = <QualityOption>[];
     void add(Quality type, Object? size) {
       final fmt = sizeFormat(size);
       if (fmt == null) return;
-      qualities.add(QualityOption(type: type, size: fmt));
+      fallbackQualities.add(QualityOption(type: type, size: fmt));
     }
 
     add(Quality.flac24bit, ((item['hr'] ?? item['hrMusic']) as Map?)?['size']);
@@ -517,6 +536,9 @@ class PlaylistSdk {
           (item['lMusic'] as Map?)?['size'] ??
           (item['bMusic'] as Map?)?['size'],
     );
+    final qualities = qualityOptions == null
+        ? fallbackQualities
+        : mergeWyQualityOptions(fallbackQualities, qualityOptions);
     return buildMusicInfo(
       name: item['name']?.toString() ?? '',
       singer: _wySinger(item['ar'] as List? ?? item['artists'] as List?),

@@ -13,11 +13,11 @@ import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/services/app_font_service.dart';
 import 'core/storage/settings_store.dart';
+import 'core/storage/windows_legacy_support_dir_migration.dart';
 import 'features/player/player_audio_handler.dart';
 import 'features/player/player_controller.dart';
 import 'features/player/player_session_store.dart';
 import 'features/playlists/playlist_store.dart';
-import 'features/player/music_home_widget_service.dart';
 import 'features/shell/desktop_volume_provider.dart';
 
 Future<void> main() async {
@@ -32,6 +32,8 @@ Future<void> main() async {
 }
 
 Future<void> _startApp() async {
+  // Temporary one-time Windows migration (%APPDATA%\com.cyshine\CyShineMusic -> %APPDATA%\CyShineMusic).
+  await migrateWindowsLegacySupportDirIfNeeded();
   final prefs = await SharedPreferences.getInstance();
   await AppFontSettingsNotifier.restoreBeforeRunApp(prefs);
   AppLogger.configureRecording(prefs);
@@ -97,19 +99,31 @@ Future<void> _startApp() async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     await container.read(desktopVolumeProvider.notifier).restore(prefs);
   }
+  var launchedWithExternalAudio = false;
+  if (Platform.isWindows) {
+    try {
+      launchedWithExternalAudio =
+          await const MethodChannel(
+            'cy_shine_music/audio_intent',
+          ).invokeMethod<bool>('hasPendingAudio') ??
+          false;
+    } catch (_) {
+      launchedWithExternalAudio = false;
+    }
+  }
   // Create the desktop controller during the startup screen so session
   // restoration and its first queue publication are already underway before
-  // the capsule can receive input.
-  if (Platform.isWindows) {
+  // the capsule can receive input. Skip eager initialization when launched
+  // with an external audio file so a persisted session cannot race ahead.
+  if (Platform.isWindows && !launchedWithExternalAudio) {
     container.read(playerControllerProvider.notifier);
   }
-  // The media-service engine can start without an Activity or a rendered
-  // frame. Install widget controls before runApp, using the same providers.
-  await container.read(musicHomeWidgetProvider).initialize();
   runApp(
     UncontrolledProviderScope(
       container: container,
-      child: const CyShineMusicApp(),
+      child: CyShineMusicApp(
+        launchedWithExternalAudio: launchedWithExternalAudio,
+      ),
     ),
   );
 }

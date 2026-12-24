@@ -9,10 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/models/enums.dart';
 import '../../../core/services/desktop_window_service.dart';
 import '../../../core/services/embedded_artwork_cache.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/cover_radius.dart';
+import '../../../core/ui/quality_badge.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../../downloads/download_progress.dart';
@@ -175,8 +177,7 @@ class SongRow extends ConsumerWidget {
                               fontSize: 14,
                               height: titleHeight,
                               forceStrutHeight: true,
-                              leadingDistribution:
-                                  TextLeadingDistribution.even,
+                              leadingDistribution: TextLeadingDistribution.even,
                             ),
                             textHeightBehavior: textHeightBehavior,
                             style: TextStyle(
@@ -184,8 +185,7 @@ class SongRow extends ConsumerWidget {
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               height: titleHeight,
-                              leadingDistribution:
-                                  TextLeadingDistribution.even,
+                              leadingDistribution: TextLeadingDistribution.even,
                               letterSpacing: 0,
                             ),
                           );
@@ -197,8 +197,7 @@ class SongRow extends ConsumerWidget {
                               fontSize: subtitleFontSize,
                               height: subtitleHeight,
                               forceStrutHeight: true,
-                              leadingDistribution:
-                                  TextLeadingDistribution.even,
+                              leadingDistribution: TextLeadingDistribution.even,
                             ),
                             textHeightBehavior: textHeightBehavior,
                             style: TextStyle(
@@ -208,8 +207,7 @@ class SongRow extends ConsumerWidget {
                                   ? FontWeight.w400
                                   : FontWeight.w500,
                               height: subtitleHeight,
-                              leadingDistribution:
-                                  TextLeadingDistribution.even,
+                              leadingDistribution: TextLeadingDistribution.even,
                             ),
                           );
                           return Column(
@@ -233,7 +231,10 @@ class SongRow extends ConsumerWidget {
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  _QualityBadge(code: entry.qualityCode),
+                                  _QualityBadge(
+                                    code: entry.qualityCode,
+                                    source: entry.source,
+                                  ),
                                   const SizedBox(width: 6),
                                   Expanded(child: subtitleText),
                                 ],
@@ -593,59 +594,16 @@ class _SongCoverState extends State<_SongCover> {
 }
 
 class _QualityBadge extends StatelessWidget {
-  const _QualityBadge({required this.code});
+  const _QualityBadge({required this.code, this.source});
 
   final String code;
+  final MusicSource? source;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final raw = code.trim();
-    final normalized = raw.toLowerCase();
-    final isAtmosPlus =
-        normalized == 'atmos_plus' ||
-        normalized == 'atmos+' ||
-        normalized == 'atmosplus';
-    final isAtmos = !isAtmosPlus && normalized.contains('atmos');
-    final isHiRes =
-        normalized.contains('hi') ||
-        normalized.contains('hr') ||
-        normalized.contains('master') ||
-        normalized.contains('24bit');
-    final isAlac = normalized == 'alac';
-    final isLossless =
-        normalized.contains('flac') ||
-        normalized.contains('lossless') ||
-        normalized.contains('sq');
-    final isOtherLosslessFormat =
-        normalized == 'wav' ||
-        normalized == 'ape' ||
-        normalized == 'aiff' ||
-        normalized == 'aif' ||
-        normalized == 'wv' ||
-        normalized == 'dsf';
-
-    final (label, backgroundColor, foregroundColor) = isAtmosPlus
-        ? ('Atmos+', scheme.primaryContainer, scheme.onPrimaryContainer)
-        : isAtmos
-        ? ('Atmos', scheme.primaryContainer, scheme.onPrimaryContainer)
-        : isHiRes
-        ? ('Hi-Res', scheme.tertiaryContainer, scheme.onTertiaryContainer)
-        : isAlac
-        ? ('ALAC', scheme.secondaryContainer, scheme.onSecondaryContainer)
-        : isLossless
-        ? ('无损', scheme.secondaryContainer, scheme.onSecondaryContainer)
-        : isOtherLosslessFormat
-        ? (
-            raw.toUpperCase(),
-            scheme.secondaryContainer,
-            scheme.onSecondaryContainer,
-          )
-        : (
-            raw.isEmpty ? '标准' : raw.toUpperCase(),
-            scheme.surfaceContainerHighest,
-            scheme.onSurfaceVariant,
-          );
+    final style = qualityBadgeStyle(scheme, raw, source: source);
 
     final isDesktop = _isDesktopSongRow;
     final badgeHeight = isDesktop ? 14.0 : 15.0;
@@ -660,12 +618,12 @@ class _QualityBadge extends StatelessWidget {
       ),
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 4.0 : 4.5),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: style.background,
         borderRadius: BorderRadius.circular(isDesktop ? 2 : 6),
       ),
       alignment: Alignment.center,
       child: Text(
-        label,
+        style.label,
         maxLines: 1,
         textAlign: TextAlign.center,
         strutStyle: StrutStyle(
@@ -680,7 +638,7 @@ class _QualityBadge extends StatelessWidget {
           leadingDistribution: TextLeadingDistribution.even,
         ),
         style: TextStyle(
-          color: foregroundColor,
+          color: style.foreground,
           fontSize: badgeFontSize,
           fontWeight: FontWeight.w600,
           height: 1.0,

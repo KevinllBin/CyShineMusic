@@ -17,8 +17,11 @@ import '../../theme/color_style.dart';
 import '../../theme/liquid_glass_mode.dart';
 import '../../theme/seed_palette.dart';
 import 'base_url.dart';
+import 'settings_models.dart';
+import 'settings_backup_codec.dart';
 
 export 'base_url.dart';
+export 'settings_models.dart';
 
 bool get _usesWindowsDefaultDirectories =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -83,6 +86,8 @@ const String _kUseDynamicColorKey = 'use_dynamic_color';
 const String _kLiquidGlassModeKey = 'liquid_glass_mode';
 const String _kDesktopSidebarBlurKey = 'desktop_sidebar_blur';
 const String _kDesktopMinimizeOnExitKey = 'desktop_minimize_on_exit';
+const String _kDesktopAudioFileAssociationKey =
+    'desktop_audio_file_association';
 const String _kPlaylistArtworkColorsEnabledKey =
     'playlist_artwork_colors_enabled';
 const String _kFlowingLightEnabledKey = 'flowing_light_enabled';
@@ -117,305 +122,6 @@ const String _kBluetoothFullLyricEnabledKey = 'bluetooth_full_lyric_enabled';
 const String _kBluetoothLyricNoticeSeenKey = 'bluetooth_lyric_notice_seen';
 const String _kDebugModeKey = 'debug_mode';
 const String _kLegacyBaseUrlKey = 'base_url';
-
-const kLyricFontWeightMin = 100.0;
-const kLyricFontWeightMax = 1000.0;
-const kLyricFontWeightDefault = 200.0;
-const kLyricFontSizeMin = 16.0;
-const kLyricFontSizeMax = 56.0;
-const kLyricFontSizeDefault = 28.0;
-
-double normalizeLyricFontWeight(double value) =>
-    (value.clamp(kLyricFontWeightMin, kLyricFontWeightMax) / 100)
-        .roundToDouble() *
-    100;
-
-double normalizeLyricFontSize(double value) =>
-    value.clamp(kLyricFontSizeMin, kLyricFontSizeMax).roundToDouble();
-
-enum AppNavigationMode {
-  native('native', '原生底栏', '系统风格底部导航栏搭配悬浮播放条'),
-  floatingCapsule('floating_capsule', '悬浮胶囊', '液态悬浮底栏，支持拖拽跟随和弹性选中动画');
-
-  const AppNavigationMode(this.code, this.label, this.description);
-
-  final String code;
-  final String label;
-  final String description;
-
-  // Kept as source-compatible aliases for older integrations and persisted
-  // settings. They are intentionally absent from [values], so the settings
-  // UI only exposes the two supported shell layouts.
-  static const AppNavigationMode singleCapsule =
-      AppNavigationMode.floatingCapsule;
-  static const AppNavigationMode dualCapsule =
-      AppNavigationMode.floatingCapsule;
-
-  static AppNavigationMode fromCode(String? code) {
-    if (code == 'single_capsule' || code == 'dual_capsule') {
-      return AppNavigationMode.floatingCapsule;
-    }
-    for (final mode in values) {
-      if (mode.code == code) return mode;
-    }
-    return floatingCapsule;
-  }
-}
-
-@immutable
-class AppSettings {
-  const AppSettings({
-    required this.downloadDir,
-    this.downloadFileNameFormat = DownloadFileNameFormat.artistTitle,
-    required this.localMusicDirs,
-    this.useBuiltInSourceFilePicker = false,
-    required this.themeMode,
-    required this.themeSeed,
-    this.themePalette = SeedPalette.defaultColors,
-    required this.colorStyle,
-    required this.useDynamicColor,
-    this.liquidGlassMode = LiquidGlassMode.standard,
-    this.desktopSidebarBlur = false,
-    this.desktopMinimizeOnExit = true,
-    this.playlistArtworkColorsEnabled = true,
-    required this.flowingLightEnabled,
-    this.lyricViewBlurDisabled = false,
-    this.squareAlbumCoverEnabled = false,
-    this.immersivePlayerEnabled = false,
-    this.lyricFontWeight = kLyricFontWeightDefault,
-    this.lyricFontSize = kLyricFontSizeDefault,
-    required this.carPadModeEnabled,
-    this.carDisplayEnabled = false,
-    this.carDisplaySize = 1.0,
-    this.autoPlayOnStartup = false,
-    this.skipStartupScreen = false,
-    this.checkForUpdatesOnStartup = true,
-    required this.navigationMode,
-    required this.networkAdapterMode,
-    required this.enabledSearchSources,
-    this.defaultSearchSource = MusicSource.all,
-    this.replaceQueueOnSearchPlay = true,
-    required this.discoverySourceOrder,
-    this.platformButtonOnLeft = false,
-    required this.onlinePlaybackQuality,
-    required this.batchDownloadQuality,
-    required this.showMiniLyrics,
-    this.grooveShiftEnabled = false,
-    required this.allowMixWithOthers,
-    required this.bluetoothLyricEnabled,
-    required this.bluetoothFullLyricEnabled,
-    required this.bluetoothLyricNoticeSeen,
-    required this.debugMode,
-  });
-
-  final String downloadDir;
-  final DownloadFileNameFormat downloadFileNameFormat;
-  final List<String> localMusicDirs;
-  String get localMusicDir => localMusicDirs.first;
-  final bool useBuiltInSourceFilePicker;
-  final ThemeMode themeMode;
-  final Color themeSeed;
-  final List<int> themePalette;
-  final AppColorStyle colorStyle;
-  final bool useDynamicColor;
-  final LiquidGlassMode liquidGlassMode;
-  final bool desktopSidebarBlur;
-  final bool desktopMinimizeOnExit;
-  final bool playlistArtworkColorsEnabled;
-
-  /// Whether the regular player backdrop animates its extracted colors.
-  final bool flowingLightEnabled;
-  final bool lyricViewBlurDisabled;
-  final bool squareAlbumCoverEnabled;
-  final bool immersivePlayerEnabled;
-  final double lyricFontWeight;
-  final double lyricFontSize;
-
-  /// Uses the split album-and-lyrics player layout on car displays and pads.
-  /// This is deliberately manual so ordinary large screens retain phone UI.
-  final bool carPadModeEnabled;
-
-  /// Device-local car adaptation, independent of the existing Pad preference.
-  /// Deliberately excluded from appearance sync to other devices.
-  final bool carDisplayEnabled;
-  final double carDisplaySize;
-  final bool autoPlayOnStartup;
-  final bool skipStartupScreen;
-  final bool checkForUpdatesOnStartup;
-  final AppNavigationMode navigationMode;
-  bool get useNativeNavigation => navigationMode == AppNavigationMode.native;
-  final NetworkAdapterMode networkAdapterMode;
-  final Set<MusicSource> enabledSearchSources;
-  final MusicSource defaultSearchSource;
-
-  MusicSource effectiveDefaultSearchSource(Set<MusicSource> availableSources) =>
-      availableSources.contains(defaultSearchSource)
-      ? defaultSearchSource
-      : MusicSource.all;
-
-  /// Applies to song search results in discovery, libraries and collections.
-  final bool replaceQueueOnSearchPlay;
-  final List<MusicSource> discoverySourceOrder;
-  final bool platformButtonOnLeft;
-  final OnlinePlaybackQuality onlinePlaybackQuality;
-  final OnlinePlaybackQuality batchDownloadQuality;
-  final bool showMiniLyrics;
-
-  /// Whether playback should avoid taking exclusive audio focus so other apps
-  /// can continue playing at the same time.
-  final bool grooveShiftEnabled;
-  final bool allowMixWithOthers;
-  final bool bluetoothLyricEnabled;
-  final bool bluetoothFullLyricEnabled;
-  final bool bluetoothLyricNoticeSeen;
-  final bool debugMode;
-
-  ({bool flowingLight, bool immersive}) _resolvePlayerEffects({
-    bool? flowingLight,
-    bool? immersive,
-  }) {
-    // An explicit choice replaces the current effect. If a legacy backup
-    // enables both, keep immersive, which already took precedence on screen.
-    final useImmersive =
-        immersive ?? (immersivePlayerEnabled && flowingLight != true);
-    return (
-      flowingLight: !useImmersive && (flowingLight ?? flowingLightEnabled),
-      immersive: useImmersive,
-    );
-  }
-
-  AppSettings copyWith({
-    String? downloadDir,
-    DownloadFileNameFormat? downloadFileNameFormat,
-    String? localMusicDir,
-    List<String>? localMusicDirs,
-    bool? useBuiltInSourceFilePicker,
-    ThemeMode? themeMode,
-    Color? themeSeed,
-    List<int>? themePalette,
-    AppColorStyle? colorStyle,
-    bool? useDynamicColor,
-    LiquidGlassMode? liquidGlassMode,
-    bool? desktopSidebarBlur,
-    bool? desktopMinimizeOnExit,
-    bool? playlistArtworkColorsEnabled,
-    bool? flowingLightEnabled,
-    bool? lyricViewBlurDisabled,
-    bool? squareAlbumCoverEnabled,
-    bool? immersivePlayerEnabled,
-    double? lyricFontWeight,
-    double? lyricFontSize,
-    bool? carPadModeEnabled,
-    bool? carDisplayEnabled,
-    double? carDisplaySize,
-    bool? autoPlayOnStartup,
-    bool? skipStartupScreen,
-    bool? checkForUpdatesOnStartup,
-    AppNavigationMode? navigationMode,
-    bool? useNativeNavigation,
-    NetworkAdapterMode? networkAdapterMode,
-    Set<MusicSource>? enabledSearchSources,
-    MusicSource? defaultSearchSource,
-    bool? replaceQueueOnSearchPlay,
-    List<MusicSource>? discoverySourceOrder,
-    bool? platformButtonOnLeft,
-    OnlinePlaybackQuality? onlinePlaybackQuality,
-    OnlinePlaybackQuality? batchDownloadQuality,
-    bool? showMiniLyrics,
-    bool? grooveShiftEnabled,
-    bool? allowMixWithOthers,
-    bool? bluetoothLyricEnabled,
-    bool? bluetoothFullLyricEnabled,
-    bool? bluetoothLyricNoticeSeen,
-    bool? debugMode,
-  }) => AppSettings(
-    downloadDir: downloadDir ?? this.downloadDir,
-    downloadFileNameFormat:
-        downloadFileNameFormat ?? this.downloadFileNameFormat,
-    localMusicDirs:
-        localMusicDirs ??
-        (localMusicDir != null ? [localMusicDir] : this.localMusicDirs),
-    useBuiltInSourceFilePicker:
-        useBuiltInSourceFilePicker ?? this.useBuiltInSourceFilePicker,
-    themeMode: themeMode ?? this.themeMode,
-    themeSeed: themeSeed ?? this.themeSeed,
-    themePalette: themePalette ?? this.themePalette,
-    colorStyle: colorStyle ?? this.colorStyle,
-    useDynamicColor: useDynamicColor ?? this.useDynamicColor,
-    liquidGlassMode: liquidGlassMode ?? this.liquidGlassMode,
-    desktopSidebarBlur: desktopSidebarBlur ?? this.desktopSidebarBlur,
-    desktopMinimizeOnExit:
-        desktopMinimizeOnExit ?? this.desktopMinimizeOnExit,
-    playlistArtworkColorsEnabled:
-        playlistArtworkColorsEnabled ?? this.playlistArtworkColorsEnabled,
-    flowingLightEnabled: flowingLightEnabled ?? this.flowingLightEnabled,
-    lyricViewBlurDisabled: lyricViewBlurDisabled ?? this.lyricViewBlurDisabled,
-    squareAlbumCoverEnabled:
-        squareAlbumCoverEnabled ?? this.squareAlbumCoverEnabled,
-    immersivePlayerEnabled:
-        immersivePlayerEnabled ?? this.immersivePlayerEnabled,
-    lyricFontWeight: lyricFontWeight ?? this.lyricFontWeight,
-    lyricFontSize: lyricFontSize ?? this.lyricFontSize,
-    carPadModeEnabled: carPadModeEnabled ?? this.carPadModeEnabled,
-    carDisplayEnabled: carDisplayEnabled ?? this.carDisplayEnabled,
-    carDisplaySize: carDisplaySize ?? this.carDisplaySize,
-    autoPlayOnStartup: autoPlayOnStartup ?? this.autoPlayOnStartup,
-    skipStartupScreen: skipStartupScreen ?? this.skipStartupScreen,
-    checkForUpdatesOnStartup:
-        checkForUpdatesOnStartup ?? this.checkForUpdatesOnStartup,
-    navigationMode:
-        navigationMode ??
-        (useNativeNavigation != null
-            ? (useNativeNavigation
-                  ? AppNavigationMode.native
-                  : AppNavigationMode.floatingCapsule)
-            : this.navigationMode),
-    networkAdapterMode: networkAdapterMode ?? this.networkAdapterMode,
-    enabledSearchSources: enabledSearchSources ?? this.enabledSearchSources,
-    defaultSearchSource: defaultSearchSource ?? this.defaultSearchSource,
-    replaceQueueOnSearchPlay:
-        replaceQueueOnSearchPlay ?? this.replaceQueueOnSearchPlay,
-    discoverySourceOrder: discoverySourceOrder ?? this.discoverySourceOrder,
-    platformButtonOnLeft: platformButtonOnLeft ?? this.platformButtonOnLeft,
-    onlinePlaybackQuality: onlinePlaybackQuality ?? this.onlinePlaybackQuality,
-    batchDownloadQuality: batchDownloadQuality ?? this.batchDownloadQuality,
-    showMiniLyrics: showMiniLyrics ?? this.showMiniLyrics,
-    grooveShiftEnabled: grooveShiftEnabled ?? this.grooveShiftEnabled,
-    allowMixWithOthers: allowMixWithOthers ?? this.allowMixWithOthers,
-    bluetoothLyricEnabled: bluetoothLyricEnabled ?? this.bluetoothLyricEnabled,
-    bluetoothFullLyricEnabled:
-        bluetoothFullLyricEnabled ?? this.bluetoothFullLyricEnabled,
-    bluetoothLyricNoticeSeen:
-        bluetoothLyricNoticeSeen ?? this.bluetoothLyricNoticeSeen,
-    debugMode: debugMode ?? this.debugMode,
-  );
-
-  static const AppSettings fallback = AppSettings(
-    downloadDir: kDefaultDownloadDir,
-    localMusicDirs: [kDefaultDownloadDir],
-    themeMode: ThemeMode.system,
-    themeSeed: SeedPalette.defaultSeed,
-    colorStyle: AppColorStyle.fallback,
-    useDynamicColor: false,
-    flowingLightEnabled: true,
-    carPadModeEnabled: false,
-    autoPlayOnStartup: false,
-    skipStartupScreen: false,
-    navigationMode: AppNavigationMode.floatingCapsule,
-    networkAdapterMode: NetworkAdapterMode.system,
-    enabledSearchSources: kDefaultEnabledSearchSources,
-    replaceQueueOnSearchPlay: true,
-    discoverySourceOrder: kDefaultDiscoverySourceOrder,
-    onlinePlaybackQuality: OnlinePlaybackQuality.highest,
-    batchDownloadQuality: OnlinePlaybackQuality.highest,
-    showMiniLyrics: true,
-    allowMixWithOthers: false,
-    bluetoothLyricEnabled: false,
-    bluetoothFullLyricEnabled: false,
-    bluetoothLyricNoticeSeen: false,
-    debugMode: false,
-  );
-}
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError('Override sharedPreferencesProvider before runApp');
@@ -474,7 +180,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.getString(_kDefaultSearchSourceKey) ?? 'all',
     );
     final storedFlowingLight = _prefs.getBool(_kFlowingLightEnabledKey);
-    final playerEffects = AppSettings.fallback._resolvePlayerEffects(
+    final playerEffects = AppSettings.fallback.resolvePlayerEffects(
       flowingLight: storedFlowingLight,
       immersive: _prefs.getBool(_kImmersivePlayerEnabledKey),
     );
@@ -527,6 +233,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       desktopSidebarBlur: _prefs.getBool(_kDesktopSidebarBlurKey) ?? false,
       desktopMinimizeOnExit:
           _prefs.getBool(_kDesktopMinimizeOnExitKey) ?? true,
+      desktopAudioFileAssociation:
+          _prefs.getBool(_kDesktopAudioFileAssociationKey) ?? true,
       playlistArtworkColorsEnabled:
           _prefs.getBool(_kPlaylistArtworkColorsEnabledKey) ?? true,
       flowingLightEnabled: playerEffects.flowingLight,
@@ -753,6 +461,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(desktopMinimizeOnExit: value);
   }
 
+  Future<void> setDesktopAudioFileAssociation(bool value) async {
+    await _prefs.setBool(_kDesktopAudioFileAssociationKey, value);
+    state = state.copyWith(desktopAudioFileAssociation: value);
+  }
+
   Future<void> setPlaylistArtworkColorsEnabled(bool value) async {
     await _prefs.setBool(_kPlaylistArtworkColorsEnabledKey, value);
     state = state.copyWith(playlistArtworkColorsEnabled: value);
@@ -775,7 +488,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _setPlayerEffects(immersive: value);
 
   Future<void> _setPlayerEffects({bool? flowingLight, bool? immersive}) async {
-    final effects = state._resolvePlayerEffects(
+    final effects = state.resolvePlayerEffects(
       flowingLight: flowingLight,
       immersive: immersive,
     );
@@ -876,260 +589,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   /// Exports user-facing application settings as a versioned, portable map.
-  ///
-  /// SettingsBackupService combines this section with music source scripts.
-  /// Runtime state, logs, playlists and WebDAV secrets stay outside it.
-  /// Paths are kept as part of the download and scan configuration.
-  Map<String, dynamic> exportForBackup() => {
-    'format': 'cyshine_music_settings',
-    'version': 1,
-    'settings': {
-      'downloadDir': state.downloadDir,
-      'downloadFileNameFormat': state.downloadFileNameFormat.code,
-      'localMusicDirs': state.localMusicDirs,
-      'useBuiltInSourceFilePicker': state.useBuiltInSourceFilePicker,
-      'themeMode': _encodeThemeMode(state.themeMode),
-      'themeSeedArgb': state.themeSeed.toARGB32(),
-      'themePalette': state.themePalette,
-      'colorStyle': state.colorStyle.code,
-      'useDynamicColor': state.useDynamicColor,
-      'liquidGlassMode': state.liquidGlassMode.code,
-      'desktopSidebarBlur': state.desktopSidebarBlur,
-      'desktopMinimizeOnExit': state.desktopMinimizeOnExit,
-      'playlistArtworkColorsEnabled': state.playlistArtworkColorsEnabled,
-      'flowingLightEnabled': state.flowingLightEnabled,
-      'lyricViewBlurDisabled': state.lyricViewBlurDisabled,
-      'squareAlbumCoverEnabled': state.squareAlbumCoverEnabled,
-      'immersivePlayerEnabled': state.immersivePlayerEnabled,
-      'lyricFontWeight': state.lyricFontWeight,
-      'lyricFontSize': state.lyricFontSize,
-      'carPadModeEnabled': state.carPadModeEnabled,
-      'carDisplayEnabled': state.carDisplayEnabled,
-      'carDisplaySize': state.carDisplaySize,
-      'autoPlayOnStartup': state.autoPlayOnStartup,
-      'skipStartupScreen': state.skipStartupScreen,
-      'checkForUpdatesOnStartup': state.checkForUpdatesOnStartup,
-      'navigationMode': state.navigationMode.code,
-      'networkAdapterMode': state.networkAdapterMode.code,
-      'enabledSearchSources': [
-        for (final source in state.enabledSearchSources) source.code,
-      ],
-      'defaultSearchSource': state.defaultSearchSource.code,
-      'replaceQueueOnSearchPlay': state.replaceQueueOnSearchPlay,
-      'discoverySourceOrder': [
-        for (final source in state.discoverySourceOrder) source.code,
-      ],
-      'platformButtonOnLeft': state.platformButtonOnLeft,
-      'onlinePlaybackQuality': state.onlinePlaybackQuality.code,
-      'batchDownloadQuality': state.batchDownloadQuality.code,
-      'showMiniLyrics': state.showMiniLyrics,
-      'grooveShiftEnabled': state.grooveShiftEnabled,
-      'allowMixWithOthers': state.allowMixWithOthers,
-      'bluetoothLyricEnabled': state.bluetoothLyricEnabled,
-      'bluetoothFullLyricEnabled': state.bluetoothFullLyricEnabled,
-      'bluetoothLyricNoticeSeen': state.bluetoothLyricNoticeSeen,
-      'debugMode': state.debugMode,
-    },
-  };
+  Map<String, dynamic> exportForBackup() =>
+      SettingsBackupCodec.exportForBackup(state);
 
   /// Parses a versioned settings backup without modifying persisted state.
-  /// Missing fields are retained from the current version, which keeps older
-  /// backups usable when new settings are added.
-  AppSettings parseBackup(Object? value) {
-    if (value is! Map) throw const FormatException('配置文件格式无效');
-    final root = Map<String, dynamic>.from(value);
-    if (root['format'] != 'cyshine_music_settings' ||
-        (root['version'] != 1 && root['version'] != 2)) {
-      throw const FormatException('不支持的配置文件版本');
-    }
-    final rawSettings = root['settings'];
-    if (rawSettings is! Map) throw const FormatException('配置内容缺失');
-
-    final current = state;
-    final json = Map<String, dynamic>.from(rawSettings);
-    final downloadDir = _backupString(json, 'downloadDir', current.downloadDir);
-    final localMusicDirs = json.containsKey('localMusicDirs')
-        ? _backupDirectories(json['localMusicDirs'], fallback: downloadDir)
-        : current.localMusicDirs;
-    var enabledSearchSources = json.containsKey('enabledSearchSources')
-        ? _backupSearchSources(json['enabledSearchSources'])
-        : current.enabledSearchSources;
-    final defaultSearchSource = json.containsKey('defaultSearchSource')
-        ? _backupMusicSource(json['defaultSearchSource'], 'defaultSearchSource')
-        : current.defaultSearchSource;
-    // Older backups stored an Apple Music default outside the enabled list.
-    if (defaultSearchSource == MusicSource.am &&
-        !enabledSearchSources.contains(MusicSource.am)) {
-      enabledSearchSources = Set.unmodifiable({
-        ...enabledSearchSources,
-        MusicSource.am,
-      });
-    }
-    if (!_canStoreDefaultSearchSource(
-      defaultSearchSource,
-      enabledSearchSources,
-    )) {
-      throw const FormatException('默认搜索平台未启用');
-    }
-    final discoverySourceOrder = json.containsKey('discoverySourceOrder')
-        ? _backupDiscoverySourceOrder(json['discoverySourceOrder'])
-        : current.discoverySourceOrder;
-    final playerEffects = current._resolvePlayerEffects(
-      flowingLight: json.containsKey('flowingLightEnabled')
-          ? _backupBool(
-              json,
-              'flowingLightEnabled',
-              current.flowingLightEnabled,
-            )
-          : null,
-      immersive: json.containsKey('immersivePlayerEnabled')
-          ? _backupBool(
-              json,
-              'immersivePlayerEnabled',
-              current.immersivePlayerEnabled,
-            )
-          : null,
-    );
-
-    return current.copyWith(
-      downloadDir: downloadDir,
-      downloadFileNameFormat: json.containsKey('downloadFileNameFormat')
-          ? _backupDownloadFileNameFormat(json['downloadFileNameFormat'])
-          : current.downloadFileNameFormat,
-      localMusicDirs: localMusicDirs,
-      useBuiltInSourceFilePicker: _backupBool(
-        json,
-        'useBuiltInSourceFilePicker',
-        current.useBuiltInSourceFilePicker,
-      ),
-      themeMode: _backupThemeMode(json, current.themeMode),
-      themeSeed: Color(
-        _backupColor(json, 'themeSeedArgb', current.themeSeed.toARGB32()),
-      ),
-      themePalette: _backupPalette(json, current.themePalette),
-      colorStyle: _backupColorStyle(json, current.colorStyle),
-      useDynamicColor: _backupBool(
-        json,
-        'useDynamicColor',
-        current.useDynamicColor,
-      ),
-      liquidGlassMode: _backupLiquidGlassMode(json, current.liquidGlassMode),
-      desktopSidebarBlur: _backupBool(
-        json,
-        'desktopSidebarBlur',
-        current.desktopSidebarBlur,
-      ),
-      desktopMinimizeOnExit: _backupBool(
-        json,
-        'desktopMinimizeOnExit',
-        current.desktopMinimizeOnExit,
-      ),
-      playlistArtworkColorsEnabled: _backupBool(
-        json,
-        'playlistArtworkColorsEnabled',
-        current.playlistArtworkColorsEnabled,
-      ),
-      flowingLightEnabled: playerEffects.flowingLight,
-      lyricViewBlurDisabled: _backupBool(
-        json,
-        'lyricViewBlurDisabled',
-        current.lyricViewBlurDisabled,
-      ),
-      squareAlbumCoverEnabled: _backupBool(
-        json,
-        'squareAlbumCoverEnabled',
-        current.squareAlbumCoverEnabled,
-      ),
-      immersivePlayerEnabled: playerEffects.immersive,
-      lyricFontWeight: _backupLyricFontWeight(json, current.lyricFontWeight),
-      lyricFontSize: _backupLyricFontSize(json, current.lyricFontSize),
-      carPadModeEnabled: _backupBool(
-        json,
-        'carPadModeEnabled',
-        current.carPadModeEnabled,
-      ),
-      carDisplayEnabled: _backupBool(
-        json,
-        'carDisplayEnabled',
-        current.carDisplayEnabled,
-      ),
-      carDisplaySize: _backupCarDisplaySize(json, current.carDisplaySize),
-      autoPlayOnStartup: _backupBool(
-        json,
-        'autoPlayOnStartup',
-        current.autoPlayOnStartup,
-      ),
-      skipStartupScreen: _backupBool(
-        json,
-        'skipStartupScreen',
-        current.skipStartupScreen,
-      ),
-      checkForUpdatesOnStartup: _backupBool(
-        json,
-        'checkForUpdatesOnStartup',
-        current.checkForUpdatesOnStartup,
-      ),
-      navigationMode: _backupNavigationMode(json, current.navigationMode),
-      networkAdapterMode: _backupNetworkAdapterMode(
-        json,
-        current.networkAdapterMode,
-      ),
-      enabledSearchSources: enabledSearchSources,
-      defaultSearchSource: defaultSearchSource,
-      replaceQueueOnSearchPlay: _backupBool(
-        json,
-        'replaceQueueOnSearchPlay',
-        current.replaceQueueOnSearchPlay,
-      ),
-      discoverySourceOrder: discoverySourceOrder,
-      platformButtonOnLeft: _backupBool(
-        json,
-        'platformButtonOnLeft',
-        current.platformButtonOnLeft,
-      ),
-      onlinePlaybackQuality: _backupOnlineQuality(
-        json,
-        'onlinePlaybackQuality',
-        current.onlinePlaybackQuality,
-      ),
-      batchDownloadQuality: _backupOnlineQuality(
-        json,
-        'batchDownloadQuality',
-        current.batchDownloadQuality,
-      ),
-      showMiniLyrics: _backupBool(
-        json,
-        'showMiniLyrics',
-        current.showMiniLyrics,
-      ),
-      grooveShiftEnabled: _backupBool(
-        json,
-        'grooveShiftEnabled',
-        current.grooveShiftEnabled,
-      ),
-      allowMixWithOthers: _backupBool(
-        json,
-        'allowMixWithOthers',
-        current.allowMixWithOthers,
-      ),
-      bluetoothLyricEnabled: _backupBool(
-        json,
-        'bluetoothLyricEnabled',
-        current.bluetoothLyricEnabled,
-      ),
-      bluetoothFullLyricEnabled: _backupBool(
-        json,
-        'bluetoothFullLyricEnabled',
-        current.bluetoothFullLyricEnabled,
-      ),
-      bluetoothLyricNoticeSeen: _backupBool(
-        json,
-        'bluetoothLyricNoticeSeen',
-        current.bluetoothLyricNoticeSeen,
-      ),
-      debugMode: _backupBool(json, 'debugMode', current.debugMode),
-    );
-  }
+  AppSettings parseBackup(Object? value) =>
+      SettingsBackupCodec.parseBackup(value, current: state);
 
   Future<void> applyFromBackup(Object? value) async {
     final next = parseBackup(value);
@@ -1156,6 +621,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.setString(_kLiquidGlassModeKey, next.liquidGlassMode.code),
       _prefs.setBool(_kDesktopSidebarBlurKey, next.desktopSidebarBlur),
       _prefs.setBool(_kDesktopMinimizeOnExitKey, next.desktopMinimizeOnExit),
+      _prefs.setBool(
+        _kDesktopAudioFileAssociationKey,
+        next.desktopAudioFileAssociation,
+      ),
       _prefs.setBool(
         _kPlaylistArtworkColorsEnabledKey,
         next.playlistArtworkColorsEnabled,
@@ -1217,241 +686,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     ]);
     NetworkAdapterPreference.current = next.networkAdapterMode;
     state = next;
-  }
-
-  static String _backupString(
-    Map<String, dynamic> json,
-    String key,
-    String current,
-  ) {
-    if (!json.containsKey(key)) return current;
-    final value = json[key];
-    if (value is! String || value.trim().isEmpty) {
-      throw FormatException('配置字段 $key 无效');
-    }
-    return value.trim();
-  }
-
-  static bool _backupBool(Map<String, dynamic> json, String key, bool current) {
-    if (!json.containsKey(key)) return current;
-    final value = json[key];
-    if (value is! bool) throw FormatException('配置字段 $key 无效');
-    return value;
-  }
-
-  static int _backupColor(Map<String, dynamic> json, String key, int current) {
-    if (!json.containsKey(key)) return current;
-    final value = json[key];
-    if (value is! int || value < 0 || value > 0xFFFFFFFF) {
-      throw FormatException('配置字段 $key 无效');
-    }
-    return value;
-  }
-
-  static List<int> _backupPalette(
-    Map<String, dynamic> json,
-    List<int> current,
-  ) {
-    if (!json.containsKey('themePalette')) return current;
-    final value = json['themePalette'];
-    if (value is! List ||
-        value.any(
-          (color) => color is! int || color < 0 || color > 0xFFFFFFFF,
-        )) {
-      throw const FormatException('配置字段 themePalette 无效');
-    }
-    return List<int>.unmodifiable(value.cast<int>());
-  }
-
-  static List<String> _backupDirectories(
-    Object? value, {
-    required String fallback,
-  }) {
-    if (value is! List || value.any((path) => path is! String)) {
-      throw const FormatException('配置字段 localMusicDirs 无效');
-    }
-    return _normalizeLocalMusicDirs(value.cast<String>(), fallback: fallback);
-  }
-
-  static Set<MusicSource> _backupSearchSources(Object? value) {
-    if (value is! List || value.any((code) => code is! String)) {
-      throw const FormatException('配置字段 enabledSearchSources 无效');
-    }
-    final sources = <MusicSource>{};
-    for (final code in value.cast<String>()) {
-      final source = MusicSource.tryFromCode(code);
-      if (source == null || !kManageableSearchSources.contains(source)) {
-        throw const FormatException('配置字段 enabledSearchSources 无效');
-      }
-      sources.add(source);
-    }
-    if (sources.isEmpty) {
-      throw const FormatException('配置至少需要启用一个搜索源');
-    }
-    return Set<MusicSource>.unmodifiable({
-      for (final source in kManageableSearchSources)
-        if (sources.contains(source)) source,
-    });
-  }
-
-  static MusicSource _backupMusicSource(Object? value, String key) {
-    if (value is! String) throw FormatException('配置字段 $key 无效');
-    final source = MusicSource.tryFromCode(value);
-    if (source == null) throw FormatException('配置字段 $key 无效');
-    return source;
-  }
-
-  static List<MusicSource> _backupDiscoverySourceOrder(Object? value) {
-    if (value is! List || value.any((code) => code is! String)) {
-      throw const FormatException('配置字段 discoverySourceOrder 无效');
-    }
-    final sources = <MusicSource>[];
-    for (final code in value.cast<String>()) {
-      final source = MusicSource.tryFromCode(code);
-      if (source == null || !kDefaultDiscoverySourceOrder.contains(source)) {
-        throw const FormatException('配置字段 discoverySourceOrder 无效');
-      }
-      sources.add(source);
-    }
-    return normalizeDiscoverySourceOrder(sources);
-  }
-
-  static DownloadFileNameFormat _backupDownloadFileNameFormat(Object? value) {
-    if (value is! String) {
-      throw const FormatException('配置字段 downloadFileNameFormat 无效');
-    }
-    for (final format in DownloadFileNameFormat.values) {
-      if (format.code == value) return format;
-    }
-    throw const FormatException('配置字段 downloadFileNameFormat 无效');
-  }
-
-  static ThemeMode _backupThemeMode(
-    Map<String, dynamic> json,
-    ThemeMode current,
-  ) {
-    if (!json.containsKey('themeMode')) return current;
-    final value = json['themeMode'];
-    if (value is! String ||
-        !const {'system', 'light', 'dark'}.contains(value)) {
-      throw const FormatException('配置字段 themeMode 无效');
-    }
-    return _decodeThemeMode(value);
-  }
-
-  static AppColorStyle _backupColorStyle(
-    Map<String, dynamic> json,
-    AppColorStyle current,
-  ) {
-    if (!json.containsKey('colorStyle')) return current;
-    final value = json['colorStyle'];
-    if (value is! String || !AppColorStyle.isKnownCode(value)) {
-      throw const FormatException('配置字段 colorStyle 无效');
-    }
-    return AppColorStyle.fromCode(value);
-  }
-
-  static LiquidGlassMode _backupLiquidGlassMode(
-    Map<String, dynamic> json,
-    LiquidGlassMode current,
-  ) {
-    if (!json.containsKey('liquidGlassMode')) return current;
-    final value = json['liquidGlassMode'];
-    if (value is! String ||
-        !LiquidGlassMode.values.any((mode) => mode.code == value)) {
-      throw const FormatException('配置字段 liquidGlassMode 无效');
-    }
-    return LiquidGlassMode.fromCode(value);
-  }
-
-  static double _backupNumber(
-    Map<String, dynamic> json,
-    String key,
-    double current,
-  ) {
-    if (!json.containsKey(key)) return current;
-    final value = json[key];
-    if (value is! num || !value.isFinite) {
-      throw FormatException('配置字段 $key 无效');
-    }
-    return value.toDouble();
-  }
-
-  static double _backupLyricFontWeight(
-    Map<String, dynamic> json,
-    double current,
-  ) {
-    final value = _backupNumber(json, 'lyricFontWeight', current);
-    if (!_validLyricFontWeight(value)) {
-      throw const FormatException('配置字段 lyricFontWeight 无效');
-    }
-    return normalizeLyricFontWeight(value);
-  }
-
-  static double _backupLyricFontSize(
-    Map<String, dynamic> json,
-    double current,
-  ) {
-    final value = _backupNumber(json, 'lyricFontSize', current);
-    if (!_validLyricFontSize(value)) {
-      throw const FormatException('配置字段 lyricFontSize 无效');
-    }
-    return normalizeLyricFontSize(value);
-  }
-
-  static double _backupCarDisplaySize(
-    Map<String, dynamic> json,
-    double current,
-  ) {
-    final value = _backupNumber(json, 'carDisplaySize', current);
-    if (value < 0.85 || value > 1.25) {
-      throw const FormatException('配置字段 carDisplaySize 无效');
-    }
-    return value;
-  }
-
-  static AppNavigationMode _backupNavigationMode(
-    Map<String, dynamic> json,
-    AppNavigationMode current,
-  ) {
-    if (!json.containsKey('navigationMode')) return current;
-    final value = json['navigationMode'];
-    if (value is! String ||
-        !{
-          ...AppNavigationMode.values.map((mode) => mode.code),
-          'single_capsule',
-          'dual_capsule',
-        }.contains(value)) {
-      throw const FormatException('配置字段 navigationMode 无效');
-    }
-    return AppNavigationMode.fromCode(value);
-  }
-
-  static NetworkAdapterMode _backupNetworkAdapterMode(
-    Map<String, dynamic> json,
-    NetworkAdapterMode current,
-  ) {
-    if (!json.containsKey('networkAdapterMode')) return current;
-    final value = json['networkAdapterMode'];
-    if (value is! String ||
-        !NetworkAdapterMode.values.any((mode) => mode.code == value)) {
-      throw const FormatException('配置字段 networkAdapterMode 无效');
-    }
-    return NetworkAdapterMode.fromCode(value);
-  }
-
-  static OnlinePlaybackQuality _backupOnlineQuality(
-    Map<String, dynamic> json,
-    String key,
-    OnlinePlaybackQuality current,
-  ) {
-    if (!json.containsKey(key)) return current;
-    final value = json[key];
-    if (value is! String ||
-        !OnlinePlaybackQuality.values.any((quality) => quality.code == value)) {
-      throw FormatException('配置字段 $key 无效');
-    }
-    return OnlinePlaybackQuality.fromCode(value);
   }
 
   Map<String, dynamic> exportAppearanceForSync() => {
@@ -1516,14 +750,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
         rawLyricBlurDisabled is! bool) {
       throw const FormatException('云端歌词视图模糊设置无效');
     }
-    final playerEffects = state._resolvePlayerEffects(
+    final rawImmersive = json['immersivePlayerEnabled'];
+    if (json.containsKey('immersivePlayerEnabled') &&
+        rawImmersive is! bool) {
+      throw const FormatException('配置字段 immersivePlayerEnabled 无效');
+    }
+    final playerEffects = state.resolvePlayerEffects(
       flowingLight: syncedFlowingLight,
       immersive: json.containsKey('immersivePlayerEnabled')
-          ? _backupBool(
-              json,
-              'immersivePlayerEnabled',
-              state.immersivePlayerEnabled,
-            )
+          ? rawImmersive as bool
           : null,
     );
     final rawSquareCover = json['squareAlbumCoverEnabled'];
@@ -1811,15 +1046,6 @@ Set<MusicSource> decodeEnabledSearchSources(List<String>? codes) {
       if (decoded.contains(source)) source,
   });
 }
-
-const List<MusicSource> kDefaultDiscoverySourceOrder = <MusicSource>[
-  MusicSource.wy,
-  MusicSource.tx,
-  MusicSource.kw,
-  MusicSource.kg,
-  MusicSource.mg,
-  MusicSource.qs,
-];
 
 List<MusicSource> decodeDiscoverySourceOrder(List<String>? codes) {
   if (codes == null) return kDefaultDiscoverySourceOrder;

@@ -276,13 +276,12 @@ class _QualityPickerSheetState extends ConsumerState<QualityPickerSheet> {
         final trackOption = trackQualities
             .where((option) => _canonicalQuality(option.type) == canonical)
             .firstOrNull;
-        if (trackOption == null) continue;
         available.add(
           QualityOption(
             type: sourceQuality,
-            size: trackOption.size,
-            hash: trackOption.hash,
-            mediaInfo: trackOption.mediaInfo,
+            size: trackOption?.size,
+            hash: trackOption?.hash,
+            mediaInfo: trackOption?.mediaInfo,
           ),
         );
       }

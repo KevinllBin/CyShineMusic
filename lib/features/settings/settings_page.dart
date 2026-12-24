@@ -40,6 +40,7 @@ import 'widgets/apple_music_settings_action.dart';
 import 'widgets/appearance_theme_settings.dart';
 import 'widgets/desktop_shortcut_settings.dart';
 import 'widgets/discovery_source_order_sheet.dart';
+import 'widgets/ikun_direct_settings_action.dart';
 import 'widgets/player_appearance_settings.dart';
 import 'widgets/settings_action.dart';
 import 'widgets/settings_menu.dart';
@@ -143,6 +144,7 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
+                              const IkunDirectSettingsAction(),
                               if (!isWindows) const AppleMusicSettingsAction(),
                               if (!isWindows)
                                 SettingsSwitchAction(
@@ -803,6 +805,19 @@ class SettingsPage extends ConsumerWidget {
                                 onChanged: (value) => ref
                                     .read(settingsProvider.notifier)
                                     .setDesktopMinimizeOnExit(value),
+                              ),
+                              SettingsSwitchAction(
+                                key: const ValueKey(
+                                  'desktop-audio-file-association-switch',
+                                ),
+                                icon: Icons.audio_file_outlined,
+                                title: '右键「打开方式」关联',
+                                subtitle:
+                                    '在资源管理器右键音频文件的「打开方式」中显示 CyShineMusic',
+                                value: settings.desktopAudioFileAssociation,
+                                onChanged: (value) => ref
+                                    .read(settingsProvider.notifier)
+                                    .setDesktopAudioFileAssociation(value),
                               ),
                             ],
                           ),

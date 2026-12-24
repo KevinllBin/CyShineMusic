@@ -228,9 +228,16 @@ class DownloadService {
               throw Exception('音源未返回音频地址');
             }
             final resolvedQuality = musicUrl.type ?? requestedQuality;
+            final resolvedFileExtension = _extensionFromFileName(
+              musicUrl.fileName,
+            );
             final extension = music.source == MusicSource.am
                 ? 'm4a'
-                : FileNaming.extensionFor(requestedQuality, resolvedQuality);
+                : resolvedFileExtension ??
+                      FileNaming.extensionFor(
+                        requestedQuality,
+                        resolvedQuality,
+                      );
             final fileName = FileNaming.build(
               music,
               extension,
@@ -455,6 +462,27 @@ class DownloadService {
         } catch (_) {}
       }
     }
+  }
+
+  String? _extensionFromFileName(String? fileName) {
+    final value = fileName?.trim();
+    if (value == null || value.isEmpty) return null;
+    final dot = value.lastIndexOf('.');
+    if (dot < 0 || dot == value.length - 1) return null;
+    final extension = value.substring(dot + 1).toLowerCase();
+    return const {
+          'aac',
+          'alac',
+          'ape',
+          'flac',
+          'm4a',
+          'mp3',
+          'ogg',
+          'opus',
+          'wav',
+        }.contains(extension)
+        ? extension
+        : null;
   }
 
   Future<Uint8List?> _fetchCoverBytes(
