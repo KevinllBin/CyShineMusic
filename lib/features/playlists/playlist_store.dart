@@ -2,12 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/models/playlist_info.dart';
-import '../../core/storage/settings_store.dart';
+import '../../core/storage/app_json_store.dart';
 import '../downloads/download_history_store.dart';
 import 'lx_playlist_import.dart';
 import 'playlist_models.dart';
@@ -24,17 +23,17 @@ class PlaylistStoreException implements Exception {
 }
 
 class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
-  late SharedPreferences _prefs;
+  late AppJsonStore _store;
   List<LocalPlaylist>? _preloaded;
   int _idSequence = 0;
 
   @override
   List<LocalPlaylist> build() {
-    _prefs = ref.read(sharedPreferencesProvider);
+    _store = ref.read(appJsonStoreProvider);
     final preloaded = _preloaded;
     _preloaded = null;
     return preloaded ??
-        _decodeStoredPlaylists(_prefs.get(localPlaylistsStorageKey));
+        _decodeStoredPlaylists(_store.readJsonList(localPlaylistsStorageKey));
   }
 
   LocalPlaylist? byId(String id) {
@@ -523,8 +522,8 @@ class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
   }
 
   Future<void> _persist() {
-    final rows = [for (final playlist in state) jsonEncode(playlist.toJson())];
-    return _prefs.setStringList(localPlaylistsStorageKey, rows);
+    final rows = [for (final playlist in state) playlist.toJson()];
+    return _store.writeJsonList(localPlaylistsStorageKey, rows);
   }
 }
 
@@ -537,9 +536,9 @@ final playlistStoreProvider = localPlaylistsProvider;
 
 /// Decode the desktop sidebar's library while the audio service starts. Only
 /// the first provider build consumes this snapshot; later builds read current data.
-Future<Override> preloadDesktopPlaylists(SharedPreferences prefs) async {
-  final raw = prefs.get(localPlaylistsStorageKey);
-  List<LocalPlaylist>? playlists = raw == null
+Future<Override> preloadDesktopPlaylists(AppJsonStore store) async {
+  final raw = store.readJsonList(localPlaylistsStorageKey);
+  List<LocalPlaylist>? playlists = raw.isEmpty
       ? const []
       : await compute(_decodeStoredPlaylists, raw);
   return localPlaylistsProvider.overrideWith(() {

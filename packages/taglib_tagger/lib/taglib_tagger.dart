@@ -42,20 +42,25 @@ class TaglibWriteData {
 class TaglibTagger {
   const TaglibTagger._();
 
+  static bool? _isolateAvailable;
+
   static bool get isAvailable => TaglibBindings.tryLoad() != null;
 
   static Future<TaglibReadData?> read(
     String path, {
     bool includeLyrics = true,
     bool includeArtwork = true,
-  }) {
-    return Isolate.run(
+  }) async {
+    if (_isolateAvailable == false) return null;
+    final result = await Isolate.run(
       () => _readSync(
         path,
         includeLyrics: includeLyrics,
         includeArtwork: includeArtwork,
       ),
     );
+    _isolateAvailable = result.available;
+    return result.data;
   }
 
   static Future<TaglibWriteData> write(
@@ -80,13 +85,13 @@ class TaglibTagger {
     );
   }
 
-  static TaglibReadData? _readSync(
+  static ({bool available, TaglibReadData? data}) _readSync(
     String path, {
     required bool includeLyrics,
     required bool includeArtwork,
   }) {
     final bindings = TaglibBindings.tryLoad();
-    if (bindings == null) return null;
+    if (bindings == null) return (available: false, data: null);
 
     final pathPtr = path.toNativeUtf8();
     final resultPtr = calloc<TaglibReadResultStruct>();
@@ -98,7 +103,7 @@ class TaglibTagger {
         resultPtr,
       );
       if (rc != 0) {
-        return null;
+        return (available: true, data: null);
       }
 
       final ref = resultPtr.ref;
@@ -111,12 +116,15 @@ class TaglibTagger {
         );
       }
 
-      return TaglibReadData(
-        title: _readNullableString(ref.title),
-        artist: _readNullableString(ref.artist),
-        album: _readNullableString(ref.album),
-        lyrics: includeLyrics ? _readNullableString(ref.lyrics) : null,
-        artworkBytes: artwork,
+      return (
+        available: true,
+        data: TaglibReadData(
+          title: _readNullableString(ref.title),
+          artist: _readNullableString(ref.artist),
+          album: _readNullableString(ref.album),
+          lyrics: includeLyrics ? _readNullableString(ref.lyrics) : null,
+          artworkBytes: artwork,
+        ),
       );
     } finally {
       bindings.freeReadResult(resultPtr);

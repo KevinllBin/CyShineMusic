@@ -1,17 +1,15 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/models/online_collection_kind.dart';
-import '../../core/storage/settings_store.dart';
+import '../../core/storage/app_json_store.dart';
 import '../../core/ui/cover_image_source.dart';
 import 'playback_history_entry.dart';
 
 export 'playback_history_entry.dart';
 
-const _playbackHistoryStorageKey = 'playback_history_v1';
+const String playbackHistoryStorageKey = 'playback_history_v1';
 const _maxPlaybackHistoryEntries = 500;
 
 String onlineCollectionRoute(
@@ -29,26 +27,16 @@ String onlineCollectionRoute(
 }
 
 class PlaybackHistoryNotifier extends Notifier<List<PlaybackHistoryEntry>> {
-  Future<void> _pendingWrite = Future<void>.value();
+  late AppJsonStore _store;
 
   @override
   List<PlaybackHistoryEntry> build() {
-    final raw =
-        ref
-            .read(sharedPreferencesProvider)
-            .getStringList(_playbackHistoryStorageKey) ??
-        const [];
+    _store = ref.read(appJsonStoreProvider);
+    final rows = _store.readJsonList(playbackHistoryStorageKey);
     final entries = <PlaybackHistoryEntry>[];
-    for (final row in raw) {
+    for (final row in rows) {
       try {
-        final decoded = jsonDecode(row);
-        if (decoded is Map<String, dynamic>) {
-          entries.add(PlaybackHistoryEntry.fromJson(decoded));
-        } else if (decoded is Map) {
-          entries.add(
-            PlaybackHistoryEntry.fromJson(Map<String, dynamic>.from(decoded)),
-          );
-        }
+        entries.add(PlaybackHistoryEntry.fromJson(row));
       } catch (_) {
         // Skip corrupt rows so valid history remains available.
       }
@@ -150,17 +138,8 @@ class PlaybackHistoryNotifier extends Notifier<List<PlaybackHistoryEntry>> {
   }
 
   Future<void> _persist() {
-    final rows = [for (final entry in state) jsonEncode(entry.toJson())];
-    final prefs = ref.read(sharedPreferencesProvider);
-    _pendingWrite = _pendingWrite.then(
-      (_) async {
-        await prefs.setStringList(_playbackHistoryStorageKey, rows);
-      },
-      onError: (_) async {
-        await prefs.setStringList(_playbackHistoryStorageKey, rows);
-      },
-    );
-    return _pendingWrite;
+    final rows = [for (final entry in state) entry.toJson()];
+    return _store.writeJsonList(playbackHistoryStorageKey, rows);
   }
 }
 

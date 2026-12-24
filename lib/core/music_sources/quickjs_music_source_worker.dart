@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show IntPtr, sizeOf;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
@@ -12,6 +13,26 @@ import 'package:pointycastle/asn1/primitives/asn1_integer.dart';
 import 'package:pointycastle/asn1/primitives/asn1_sequence.dart';
 
 import '../sdk/internal/crypto_util.dart';
+
+/// Returns a QuickJS C-stack limit that stays safely below the worker thread's
+/// OS stack so JS recursion throws a catchable `InternalError: stack overflow`
+/// instead of hitting the thread guard page with `SIGSEGV`.
+///
+/// On Android and POSIX targets, Dart VM worker isolates (`DartWorker`) run on
+/// `OSThread::GetMaxStackSize()` (`128 * kWordSize * KB`: 1 MiB on 64-bit,
+/// 512 KiB on 32-bit), whereas `flutter_qjs_next` defaults to a 1 MiB JS stack
+/// on non-Windows platforms — leaving no room for Dart/FFI frames or OS guard
+/// pages. On Windows, `flutter_tester` also uses a 1 MiB stack while the app
+/// runner (`windows/runner/CMakeLists.txt`) reserves an 8 MiB stack.
+int quickJsWorkerStackSize() {
+  const isFlutterTest = bool.fromEnvironment('FLUTTER_TEST');
+  if (Platform.isWindows &&
+      !isFlutterTest &&
+      Platform.environment['FLUTTER_TEST'] != 'true') {
+    return 4 * 1024 * 1024;
+  }
+  return sizeOf<IntPtr>() >= 8 ? 384 * 1024 : 192 * 1024;
+}
 
 void runQuickJsMusicSourceWorker(Map<String, dynamic> message) {
   final hostPort = message['hostPort'] as SendPort;
@@ -108,9 +129,7 @@ class _QuickJsMusicSourceWorker {
   Future<Map<String, dynamic>> load(Map<String, dynamic> arguments) async {
     await dispose();
     final js = getJavascriptRuntime(
-      // The Windows runner reserves extra stack for obfuscated scripts.
-      // Use the plugin's mobile limit on Android and iOS.
-      stackSize: Platform.isWindows ? 4 * 1024 * 1024 : null,
+      stackSize: quickJsWorkerStackSize(),
       timeout: 15000,
       memoryLimit: 64 * 1024 * 1024,
     );

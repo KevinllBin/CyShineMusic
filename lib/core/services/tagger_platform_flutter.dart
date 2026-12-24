@@ -25,7 +25,7 @@ class TaggerPlatformBackend {
     required bool includeArtwork,
   }) async {
     final isContentUri = Uri.tryParse(path)?.scheme == 'content';
-    if (!isContentUri && TaglibTagger.isAvailable) {
+    if (!isContentUri) {
       try {
         final data = await TaglibTagger.read(
           path,

@@ -12,8 +12,12 @@ import 'core/services/app_logger.dart';
 import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/services/app_font_service.dart';
+import 'core/services/batch_download_controller.dart';
+import 'core/storage/app_json_store.dart';
 import 'core/storage/settings_store.dart';
 import 'core/storage/windows_legacy_support_dir_migration.dart';
+import 'features/downloads/download_history_store.dart';
+import 'features/history/playback_history_store.dart';
 import 'features/player/player_audio_handler.dart';
 import 'features/player/player_controller.dart';
 import 'features/player/player_session_store.dart';
@@ -58,9 +62,15 @@ Future<void> _startApp() async {
   // Start the first-interaction shader work while the startup screen is still
   // visible. The liquid-glass menu otherwise compiles on the first right click.
   final prismWarmup = _prewarmPrismUi();
-  final playlistsReady = Platform.isWindows
-      ? preloadDesktopPlaylists(prefs)
-      : null;
+  final jsonStoreReady = AppJsonStore.open(
+    prefs,
+    keys: const [
+      localPlaylistsStorageKey,
+      playbackHistoryStorageKey,
+      downloadHistoryStorageKey,
+      batchDownloadStorageKey,
+    ],
+  );
   final sessionReady = Platform.isWindows
       ? PlayerSessionStore.openWindows(prefs)
       : null;
@@ -85,13 +95,17 @@ Future<void> _startApp() async {
   if (DesktopWindowService.isSupported) {
     await DesktopWindowService.getMusicDirectory();
   }
-  final playlists = await playlistsReady;
+  final jsonStore = await jsonStoreReady;
+  final playlists = Platform.isWindows
+      ? await preloadDesktopPlaylists(jsonStore)
+      : null;
   final session = await sessionReady;
   final container = ProviderContainer(
     overrides: [
       ?playlists,
       if (session != null)
         playerSessionStoreProvider.overrideWithValue(session),
+      appJsonStoreProvider.overrideWithValue(jsonStore),
       sharedPreferencesProvider.overrideWithValue(prefs),
       playerAudioHandlerProvider.overrideWithValue(audioHandler),
     ],

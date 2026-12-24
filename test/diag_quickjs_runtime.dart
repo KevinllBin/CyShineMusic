@@ -156,4 +156,44 @@ void main() {
       expect(result.fileName, '40485d4649c13ed6ead296d0550a5458.mp3');
     },
   );
+
+  test(
+    'QuickJS catches obfuscator recursion inside stack limit without SIGSEGV',
+    () async {
+      final runtime = MusicSourceRuntime(Dio());
+      addTearDown(runtime.disposeRuntime);
+      final capabilities = await runtime.load(_record, '''
+        (function antiDebug() {
+          function recurse(n) {
+            if (('' + n / n).length !== 1 || n % 20 === 0) {
+              debugger;
+            }
+            recurse(++n);
+          }
+          try {
+            recurse(0);
+          } catch (_) {}
+        })();
+        lx.on('request', () => 'https://audio.test/survived-recursion.mp3');
+        $_init
+      ''');
+      expect(capabilities[MusicSource.kw], [Quality.k128]);
+      final result = await runtime.resolve(music: _song, quality: Quality.k128);
+      expect(result.url, 'https://audio.test/survived-recursion.mp3');
+
+      await expectLater(
+        runtime.load(_record, '''
+          (function crash() { crash(); })();
+          $_init
+        '''),
+        throwsA(
+          isA<MusicSourceRuntimeException>().having(
+            (error) => error.message,
+            'message',
+            contains('stack overflow'),
+          ),
+        ),
+      );
+    },
+  );
 }
