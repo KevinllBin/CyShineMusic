@@ -22,6 +22,8 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "resource.h"
 #include "utils.h"
+#include "windows_shell_integration.h"
+#include "windows_smtc.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dwmapi.lib")
@@ -65,6 +67,8 @@ constexpr UINT kThumbButtonPrevId = 4001;
 constexpr UINT kThumbButtonPlayPauseId = 4002;
 constexpr UINT kThumbButtonNextId = 4003;
 constexpr int kHotKeyBase = 0x4000;
+constexpr UINT kWmSmtcButton = WM_APP + 102;
+constexpr UINT kWmSmtcSeek = WM_APP + 103;
 
 enum class MediaGlyph { kPrevious, kPlay, kPause, kNext };
 
@@ -478,7 +482,20 @@ DesktopLyricsData ParseDesktopLyrics(const flutter::EncodableMap& args) {
   data.size = std::clamp(LyricInt(args, "size"), 18, 60);
   data.top = static_cast<uint32_t>(LyricInt(args, "top"));
   data.bottom = static_cast<uint32_t>(LyricInt(args, "bottom"));
-  data.background = LyricField<bool>(args, "background");
+  const std::string alignment = LyricField<std::string>(args, "alignment");
+  if (alignment == "center") {
+    data.alignment = DesktopLyricsAlignment::kCenter;
+  } else if (alignment == "right") {
+    data.alignment = DesktopLyricsAlignment::kRight;
+  } else {
+    data.alignment = DesktopLyricsAlignment::kLeft;
+  }
+  if (const auto it = args.find(flutter::EncodableValue("stroke"));
+      it != args.end()) {
+    if (const auto* value = std::get_if<bool>(&it->second)) {
+      data.stroke = *value;
+    }
+  }
   data.locked = LyricField<bool>(args, "locked");
   data.playing = LyricField<bool>(args, "playing");
   data.can_play = LyricField<bool>(args, "canPlay");
@@ -593,6 +610,10 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project)
 
 FlutterWindow::~FlutterWindow() {}
 
+void FlutterWindow::SetInitialAudioPath(std::string path) {
+  pending_audio_path_ = std::move(path);
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
@@ -601,6 +622,8 @@ bool FlutterWindow::OnCreate() {
   HWND hwnd = GetHandle();
   if (hwnd) {
     SetPropW(hwnd, kMainWindowPropName, reinterpret_cast<HANDLE>(1));
+    smtc_ = std::make_unique<WindowsSmtc>();
+    smtc_->Initialize(hwnd, kWmSmtcButton, kWmSmtcSeek);
   }
   RestoreWindowBounds(hwnd);
   taskbar_created_msg_ = RegisterWindowMessageW(L"TaskbarCreated");
@@ -612,6 +635,7 @@ bool FlutterWindow::OnCreate() {
     // recreation notices, and single-instance activation even when this app
     // runs elevated.
     ChangeWindowMessageFilterEx(hwnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, kWmTrayIcon, MSGFLT_ALLOW, nullptr);
     if (taskbar_created_msg_ != 0) {
       ChangeWindowMessageFilterEx(hwnd, taskbar_created_msg_, MSGFLT_ALLOW,
@@ -640,6 +664,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterDesktopWindowChannel();
+  RegisterAudioIntentChannel();
   HWND child_hwnd = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(child_hwnd);
   SetWindowSubclass(child_hwnd, FlutterViewSubclassProc, kFlutterViewSubclassId,
@@ -1038,6 +1063,89 @@ void FlutterWindow::RegisterDesktopWindowChannel() {
         } else if (method == "getSystemFonts") {
           result->Success(
               flutter::EncodableValue(EnumerateInstalledSystemFonts()));
+        } else if (method == "setAudioFileAssociation") {
+          bool enabled = false;
+          if (const auto* value = std::get_if<bool>(call.arguments())) {
+            enabled = *value;
+          }
+          const bool ok = enabled ? RegisterAudioFileAssociations()
+                                  : UnregisterAudioFileAssociations();
+          result->Success(flutter::EncodableValue(ok));
+        } else if (method == "isAudioFileAssociationRegistered") {
+          result->Success(
+              flutter::EncodableValue(IsAudioFileAssociationRegistered()));
+        } else if (method == "updateSystemMediaControls") {
+          SmtcState state;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            state.has_track = LyricField<bool>(*args, "hasTrack");
+            state.playing = LyricField<bool>(*args, "playing");
+            state.loading = LyricField<bool>(*args, "loading");
+            state.completed = LyricField<bool>(*args, "completed");
+            state.can_previous = LyricField<bool>(*args, "canPlayPrevious");
+            state.can_next = LyricField<bool>(*args, "canPlayNext");
+            state.clear_cover = LyricField<bool>(*args, "clearCover");
+            state.title = Utf8ToWideDisplay(LyricField<std::string>(*args, "title"));
+            state.artist =
+                Utf8ToWideDisplay(LyricField<std::string>(*args, "artist"));
+            state.album = Utf8ToWideDisplay(LyricField<std::string>(*args, "album"));
+          }
+          if (smtc_) {
+            smtc_->UpdateState(state);
+          }
+          result->Success(
+              flutter::EncodableValue(smtc_ != nullptr && smtc_->is_ready()));
+        } else if (method == "setSystemMediaThumbnail") {
+          if (smtc_) {
+            if (const auto* bytes =
+                    std::get_if<std::vector<uint8_t>>(call.arguments())) {
+              smtc_->SetThumbnail(*bytes);
+            } else {
+              smtc_->SetThumbnail({});
+            }
+          }
+          result->Success();
+        } else if (method == "updateSystemMediaTimeline") {
+          int64_t pos_ms = 0;
+          int64_t dur_ms = 0;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            TryReadInt64(*args, "positionMs", &pos_ms);
+            TryReadInt64(*args, "durationMs", &dur_ms);
+          }
+          if (smtc_) {
+            smtc_->UpdateTimeline(pos_ms, dur_ms);
+          }
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
+void FlutterWindow::RegisterAudioIntentChannel() {
+  audio_intent_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "cy_shine_music/audio_intent",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  audio_intent_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        if (method == "hasPendingAudio") {
+          result->Success(
+              flutter::EncodableValue(!pending_audio_path_.empty()));
+        } else if (method == "takePendingAudio") {
+          if (pending_audio_path_.empty()) {
+            result->Success();
+          } else {
+            std::string path = std::move(pending_audio_path_);
+            pending_audio_path_.clear();
+            result->Success(flutter::EncodableValue(std::move(path)));
+          }
         } else {
           result->NotImplemented();
         }
@@ -1697,7 +1805,12 @@ void FlutterWindow::OnDestroy() {
   }
   thumb_buttons_added_ = false;
   DestroyThumbButtonIcons();
+  if (smtc_) {
+    smtc_->Shutdown();
+    smtc_.reset();
+  }
   desktop_lyrics_.reset();
+  audio_intent_channel_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -1762,6 +1875,29 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     hot_keys_.clear();
   }
 
+  if (message == kWmSmtcButton) {
+    const char* media_key = WindowsSmtc::ActionNameForButton(wparam);
+    if (media_key != nullptr && window_channel_) {
+      window_channel_->InvokeMethod(
+          "mediaKey",
+          std::make_unique<flutter::EncodableValue>(std::string(media_key)));
+    }
+    return 0;
+  }
+
+  if (message == kWmSmtcSeek) {
+    if (smtc_) {
+      if (const auto pos_ms = smtc_->TakePendingSeekMs(); pos_ms.has_value()) {
+        if (window_channel_) {
+          window_channel_->InvokeMethod(
+              "mediaSeek",
+              std::make_unique<flutter::EncodableValue>(*pos_ms));
+        }
+      }
+    }
+    return 0;
+  }
+
   if (message == WM_HOTKEY && hot_keys_.count(static_cast<int>(wparam))) {
     if (window_channel_) {
       window_channel_->InvokeMethod(
@@ -1769,6 +1905,37 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                         static_cast<int>(wparam) - kHotKeyBase));
     }
     return 0;
+  }
+
+  if (message == WM_APPCOMMAND && (!smtc_ || !smtc_->is_ready())) {
+    const int command = GET_APPCOMMAND_LPARAM(lparam);
+    const char* media_key = nullptr;
+    switch (command) {
+      case APPCOMMAND_MEDIA_PREVIOUSTRACK:
+        media_key = "previous";
+        break;
+      case APPCOMMAND_MEDIA_PLAY_PAUSE:
+        media_key = "playPause";
+        break;
+      case APPCOMMAND_MEDIA_PLAY:
+        media_key = "play";
+        break;
+      case APPCOMMAND_MEDIA_PAUSE:
+        media_key = "pause";
+        break;
+      case APPCOMMAND_MEDIA_NEXTTRACK:
+        media_key = "next";
+        break;
+      case APPCOMMAND_MEDIA_STOP:
+        media_key = "stop";
+        break;
+    }
+    if (media_key != nullptr && window_channel_) {
+      window_channel_->InvokeMethod(
+          "mediaKey",
+          std::make_unique<flutter::EncodableValue>(std::string(media_key)));
+      return TRUE;
+    }
   }
 
   if (message == kWmTrayIcon) {
@@ -1815,6 +1982,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
           "taskbarAction", std::make_unique<flutter::EncodableValue>(action));
     }
     return 0;
+  }
+
+  if (message == WM_COPYDATA) {
+    const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+    if (cds != nullptr && cds->dwData == kCopyDataOpenAudio &&
+        cds->lpData != nullptr && cds->cbData > 0 && cds->cbData <= 65536) {
+      std::string path(static_cast<const char*>(cds->lpData), cds->cbData);
+      while (!path.empty() && path.back() == '\0') {
+        path.pop_back();
+      }
+      if (!path.empty()) {
+        pending_audio_path_ = std::move(path);
+        ShowAndFocusWindow(hwnd);
+        if (audio_intent_channel_) {
+          audio_intent_channel_->InvokeMethod("audioAvailable", nullptr);
+        }
+        return TRUE;
+      }
+    }
   }
 
   if (activate_window_msg_ != 0 && message == activate_window_msg_) {

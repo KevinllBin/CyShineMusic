@@ -4,11 +4,15 @@ import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/player/desktop_lyrics.dart';
 import 'package:cy_shine_music/features/player/lyric_parser.dart';
 import 'package:cy_shine_music/features/player/player_models.dart';
+import 'package:cy_shine_music/features/settings/widgets/desktop_lyrics_settings.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/prism_test_environment.dart';
 
 const _timed = KaraokeLyricLine(
   text: '你🌙 moon',
@@ -90,27 +94,105 @@ void main() {
 
       final container = open();
       expect(container.read(desktopLyricsProvider).enabled, isFalse);
+      expect(container.read(desktopLyricsProvider).isDefaultColors, isTrue);
       final notifier = container.read(desktopLyricsProvider.notifier);
       notifier.toggle();
       notifier.toggleLock();
       notifier.update(
-        color: DesktopLyricColor.gold,
+        selectedColor: DesktopLyricColor.gold.argb,
         fontSize: 99,
-        background: true,
         subtitle: DesktopLyricSubtitle.none,
       );
       final restored = open().read(desktopLyricsProvider);
       expect(restored.enabled, isTrue);
       expect(restored.locked, isTrue);
       expect(restored.fontSize, DesktopLyricsOptions.maxSize);
-      expect(restored.color, DesktopLyricColor.gold);
+      expect(restored.selectedColor, DesktopLyricColor.gold.argb);
+      expect(restored.matchedPreset, DesktopLyricColor.gold);
+      expect(restored.effectiveTop, DesktopLyricColor.gold.top);
+      expect(restored.effectiveBottom, DesktopLyricColor.gold.bottom);
       expect(restored.subtitle, DesktopLyricSubtitle.none);
-      expect(restored.background, isTrue);
+      expect(restored.alignment, DesktopLyricAlignment.left);
+      expect(restored.stroke, isTrue);
+      expect(restored.colorLabel, DesktopLyricColor.gold.label);
+      expect(restored.isDefaultColors, isFalse);
+
+      // Adding a new color appends it and selects it.
+      notifier.saveColor(const Color(0xff12ab34));
+      final added = open().read(desktopLyricsProvider);
+      expect(added.selectedColor, 0xff12ab34);
+      expect(added.palette, contains(0xff12ab34));
+      expect(added.matchedPreset, isNull);
+      expect(added.effectiveTop, 0x12ab34);
+      expect(added.effectiveBottom, 0x12ab34);
+      expect(added.colorLabel, '#12AB34');
+
+      // Editing a default preset replaces it in place.
+      notifier.saveColor(
+        const Color(0xff224466),
+        replacing: DesktopLyricColor.aqua.argb,
+      );
+      final edited = open().read(desktopLyricsProvider);
+      expect(edited.palette.first, 0xff224466);
+      expect(edited.palette, isNot(contains(DesktopLyricColor.aqua.argb)));
+      // Unselected replacement keeps the currently selected color.
+      expect(edited.selectedColor, 0xff12ab34);
+
+      // Editing the currently selected color selects the replacement.
+      notifier.saveColor(const Color(0xff335577), replacing: 0xff12ab34);
+      expect(open().read(desktopLyricsProvider).selectedColor, 0xff335577);
+
+      // Deleting the selected color falls back to the first remaining swatch.
+      notifier.deleteColor(0xff335577);
+      final afterDelete = open().read(desktopLyricsProvider);
+      expect(afterDelete.palette, isNot(contains(0xff335577)));
+      expect(afterDelete.selectedColor, afterDelete.palette.first);
+
+      // Cycling colors, alignments, and stroke toggle.
+      final firstColor = afterDelete.palette.first;
+      notifier.cycleColor();
+      expect(container.read(desktopLyricsProvider).selectedColor,
+          afterDelete.palette[1]);
+      notifier.cycleAlignment();
+      expect(container.read(desktopLyricsProvider).alignment,
+          DesktopLyricAlignment.center);
+      notifier.cycleAlignment();
+      expect(container.read(desktopLyricsProvider).alignment,
+          DesktopLyricAlignment.right);
+      notifier.cycleAlignment();
+      expect(container.read(desktopLyricsProvider).alignment,
+          DesktopLyricAlignment.left);
+      notifier.toggleStroke();
+      expect(container.read(desktopLyricsProvider).stroke, isFalse);
+
+      // Resetting restores default palette and selection.
+      notifier.resetColors();
+      final reset = open().read(desktopLyricsProvider);
+      expect(reset.isDefaultColors, isTrue);
+      expect(reset.palette, DesktopLyricsOptions.defaultPalette);
+      expect(reset.selectedColor, DesktopLyricsOptions.defaultColorArgb);
+      expect(firstColor, isNot(reset.selectedColor));
+
+      // Migration from legacy formats.
       expect(DesktopLyricsOptions.restore('{').enabled, isFalse);
       expect(
-        DesktopLyricsOptions.restore('{"color":"missing"}').color,
-        DesktopLyricColor.white,
+        DesktopLyricsOptions.restore('{"color":"gold"}').selectedColor,
+        DesktopLyricColor.gold.argb,
       );
+      expect(
+        DesktopLyricsOptions.restore('{"color":"missing"}').selectedColor,
+        DesktopLyricsOptions.defaultColorArgb,
+      );
+      final legacyCustom = DesktopLyricsOptions.restore(
+        '{"customColor":1223476}',
+      );
+      expect(legacyCustom.selectedColor, 0xff12ab34);
+      expect(legacyCustom.palette, contains(0xff12ab34));
+      expect(
+        DesktopLyricsOptions.restore('{"alignment":"missing"}').alignment,
+        DesktopLyricAlignment.left,
+      );
+      expect(DesktopLyricsOptions.restore('{}').stroke, isTrue);
     },
   );
 
@@ -267,5 +349,91 @@ void main() {
         expect(calls.last.arguments['positionMs'], 3000);
       },
     );
+
+    test('sends custom color, alignment, and stroke flags to native runner', () {
+      const custom = DesktopLyricsOptions(
+        enabled: true,
+        selectedColor: 0xff33cc99,
+        alignment: DesktopLyricAlignment.center,
+        stroke: false,
+      );
+      sync.sync(
+        _player.copyWith(position: const Duration(seconds: 1)),
+        custom,
+        '',
+      );
+      expect(calls.single.method, 'desktopLyrics');
+      expect(calls.single.arguments['top'], 0x33cc99);
+      expect(calls.single.arguments['bottom'], 0x33cc99);
+      expect(calls.single.arguments['alignment'], 'center');
+      expect(calls.single.arguments['stroke'], isFalse);
+    });
   });
+
+  testWidgets(
+    'DesktopLyricsSettings exposes stroke toggle, alignment menu, and editable color swatches',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+      container.read(desktopLyricsProvider.notifier).update(enabled: true);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: const Scaffold(
+              body: SingleChildScrollView(child: DesktopLyricsSettings()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('歌词描边'), findsOneWidget);
+      expect(find.text('对齐方式'), findsOneWidget);
+      expect(find.byTooltip('添加颜色'), findsOneWidget);
+      expect(find.byTooltip('恢复默认颜色'), findsNothing);
+
+      await tester.tap(find.text('歌词描边'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopLyricsProvider).stroke, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('desktop-lyrics-alignment')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('右对齐').last);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(desktopLyricsProvider).alignment,
+        DesktopLyricAlignment.right,
+      );
+
+      await tester.ensureVisible(find.byTooltip('添加颜色'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('添加颜色'));
+      await tester.pumpAndSettle();
+      expect(find.text('自定义歌词颜色'), findsOneWidget);
+      final hexField = find.byType(EditableText).last;
+      await tester.enterText(hexField, '11AA88');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('应用'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopLyricsProvider).selectedColor, 0xff11aa88);
+      expect(
+        container.read(desktopLyricsProvider).palette,
+        contains(0xff11aa88),
+      );
+      await tester.ensureVisible(find.byTooltip('恢复默认颜色'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('恢复默认颜色'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('恢复默认颜色'));
+      await tester.pumpAndSettle();
+      expect(container.read(desktopLyricsProvider).isDefaultColors, isTrue);
+    },
+  );
 }

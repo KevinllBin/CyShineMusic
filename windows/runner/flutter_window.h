@@ -17,6 +17,7 @@
 
 struct ITaskbarList3;
 class DesktopLyricsWindow;
+class WindowsSmtc;
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -24,6 +25,8 @@ class FlutterWindow : public Win32Window {
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
+
+  void SetInitialAudioPath(std::string path);
 
  protected:
   // Win32Window:
@@ -41,6 +44,7 @@ class FlutterWindow : public Win32Window {
   };
 
   void RegisterDesktopWindowChannel();
+  void RegisterAudioIntentChannel();
   void ApplyWindowStyle(HWND hwnd);
   void InitializeDarkMenus();
   bool NotifyTrayIcon(HWND hwnd, bool add);
@@ -76,7 +80,11 @@ class FlutterWindow : public Win32Window {
   // Native window control channel for custom desktop title bar and tray.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      audio_intent_channel_;
+  std::string pending_audio_path_;
   std::unique_ptr<DesktopLyricsWindow> desktop_lyrics_;
+  std::unique_ptr<WindowsSmtc> smtc_;
   std::set<int> hot_keys_;
   bool frameless_ = false;
   bool backdrop_enabled_ = false;

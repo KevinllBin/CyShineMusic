@@ -228,7 +228,10 @@ class _MobileHistorySongRow extends StatelessWidget {
                           children: [
                             if (entry.qualityCode != null &&
                                 entry.qualityCode!.trim().isNotEmpty) ...[
-                              HistoryQualityBadge(code: entry.qualityCode),
+                              HistoryQualityBadge(
+                                code: entry.qualityCode,
+                                source: entry.source,
+                              ),
                               const SizedBox(width: 6),
                             ],
                             Expanded(
@@ -282,14 +285,24 @@ class _MobileHistorySongRow extends StatelessWidget {
 }
 
 class HistoryQualityBadge extends StatelessWidget {
-  const HistoryQualityBadge({super.key, required this.code, this.dense = false});
+  const HistoryQualityBadge({
+    super.key,
+    required this.code,
+    this.source,
+    this.dense = false,
+  });
 
   final String? code;
+  final MusicSource? source;
   final bool dense;
 
   @override
   Widget build(BuildContext context) {
-    final style = historyQualityStyle(Theme.of(context).colorScheme, code);
+    final style = historyQualityStyle(
+      Theme.of(context).colorScheme,
+      code,
+      source: source,
+    );
     if (style == null) return const SizedBox.shrink();
     final height = dense ? 14.0 : 15.0;
     final fontSize = dense ? 9.0 : 8.5;

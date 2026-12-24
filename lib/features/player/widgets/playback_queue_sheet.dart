@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/models/enums.dart';
 import '../../../core/services/tagger.dart';
 import '../../../core/ui/app_sheet.dart';
 import '../../../core/ui/cover_image_source.dart';
@@ -393,11 +394,7 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
       if (album.trim().isNotEmpty) album.trim(),
     ].join(' · ');
     final rawQuality = entry.qualityCode.trim();
-    final qualityLabel = switch (rawQuality.toLowerCase()) {
-      'atmos_plus' => 'Atmos+',
-      'atmos' => 'Atmos',
-      _ => rawQuality.toUpperCase(),
-    };
+    final qualityLabel = qualityBadgeLabel(rawQuality);
 
     return _PlaybackQueueRow(
       title: title,

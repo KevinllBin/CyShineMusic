@@ -9,6 +9,8 @@ import 'music_source_models.dart';
 import 'music_source_runtime.dart';
 import 'music_source_store.dart';
 import 'apple_music_resolver.dart';
+import '../storage/ikun_card_store.dart';
+import 'ikun_direct_source.dart';
 
 typedef MusicSourceUrlConsumer<T> =
     Future<T> Function(MusicSourceRecord source, MusicUrl url);
@@ -55,11 +57,17 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
       return highestAppleMusicQuality(_ref, music);
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
-    final enabled = sourceState.enabledRecords;
+    final enabled = [
+      ...sourceState.enabledRecords,
+      if (await _hasIkunCard()) ikunDirectSource,
+    ];
     if (enabled.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');
     }
-    final candidates = sourceState.enabledFor(music.source);
+    final candidates = [
+      for (final source in enabled)
+        if (source.supports(music.source)) source,
+    ];
     if (candidates.isEmpty) {
       throw MusicSourceRuntimeException('已启用的音源均不支持${music.source.label}');
     }
@@ -92,10 +100,18 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
       );
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
-    if (sourceState.enabledRecords.isEmpty) {
+    final ikunCard = await _readIkunCard();
+    final enabledRecords = [
+      ...sourceState.enabledRecords,
+      if (ikunCard != null) ikunDirectSource,
+    ];
+    if (enabledRecords.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');
     }
-    final supported = sourceState.enabledFor(music.source);
+    final supported = [
+      for (final source in enabledRecords)
+        if (source.supports(music.source)) source,
+    ];
     if (supported.isEmpty) {
       throw MusicSourceRuntimeException('已启用的音源均不支持${music.source.label}');
     }
@@ -130,21 +146,32 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
         attemptedSourceIds.add(source.id);
         var consumerStarted = false;
         try {
-          var script = scripts[source.id];
-          if (script == null) {
-            script = await _ref
-                .read(musicSourceStoreProvider)
-                .readScript(source.id);
-            scripts[source.id] = script;
+          final MusicUrl url;
+          if (source.id == kIkunDirectSourceId) {
+            url = await _ref
+                .read(ikunDirectClientProvider)
+                .resolve(
+                  music: music,
+                  quality: resolvedQuality,
+                  card: ikunCard!,
+                );
+          } else {
+            var script = scripts[source.id];
+            if (script == null) {
+              script = await _ref
+                  .read(musicSourceStoreProvider)
+                  .readScript(source.id);
+              scripts[source.id] = script;
+            }
+            url = await _ref
+                .read(musicSourceRuntimeProvider)
+                .resolveWithSource(
+                  record: source,
+                  script: script,
+                  music: music,
+                  quality: resolvedQuality,
+                );
           }
-          final url = await _ref
-              .read(musicSourceRuntimeProvider)
-              .resolveWithSource(
-                record: source,
-                script: script,
-                music: music,
-                quality: resolvedQuality,
-              );
           if (isCancelled?.call() ?? false) {
             throw const MusicSourceFallbackCancelledException();
           }
@@ -187,6 +214,14 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
     }
     throw MusicSourceFallbackException(failures);
   }
+
+  Future<String?> _readIkunCard() async {
+    final card = await _ref.read(ikunCardProvider.future);
+    final value = card?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  Future<bool> _hasIkunCard() async => (await _readIkunCard()) != null;
 }
 
 class MusicSourceFallbackResult<T> {

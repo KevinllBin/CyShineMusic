@@ -16,6 +16,7 @@ import '../../core/ui/app_toast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
 import '../player/desktop_lyrics.dart';
+import '../player/desktop_smtc_sync.dart';
 import '../player/player_controller.dart';
 import '../player/widgets/desktop_player_controls.dart';
 import '../player/widgets/player_control_color.dart';
@@ -98,12 +99,14 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
   bool? _lastBackdropDark;
   int? _lastBackdropTint;
   bool? _lastMinimizeOnExit;
+  bool? _lastAudioFileAssociation;
   ProviderSubscription<PlayerState>? _lyricsPlayer;
   late final _desktopLyrics = DesktopLyricsSync((message) {
     if (!mounted) return;
     ref.read(desktopLyricsProvider.notifier).update(enabled: false);
     showAppToast(context, message, type: AppToastType.error);
   });
+  late final _smtcSync = DesktopSmtcSync();
   String? _lastWindowTitle;
   (bool, bool, bool, bool, int, int)? _lastTaskbarSignature;
   String _playerReturnLocation = '/songs';
@@ -141,10 +144,21 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     unawaited(DesktopWindowService.isWindowVisible());
     ref.read(desktopShortcutsProvider);
     DesktopWindowService.onHotKey = _handleGlobalShortcut;
+    DesktopWindowService.onMediaKey = _handleMediaKey;
+    DesktopWindowService.onMediaSeek = _handleMediaSeek;
     DesktopWindowService.addTrayActionListener(_handleTrayAction);
     DesktopWindowService.addTaskbarActionListener(_handleTrayAction);
     if (DesktopWindowService.isSupported) {
       DesktopWindowService.onLyricsAction = _handleLyricsAction;
+      ref.listenManual(
+        playerControllerProvider,
+        (_, player) => _syncSmtc(player),
+        fireImmediately: true,
+      );
+      ref.listenManual(
+        playerArtworkProvider,
+        (_, artwork) => _syncSmtc(ref.read(playerControllerProvider), artwork),
+      );
       // The tray, taskbar, and overlay must update without a Flutter build when
       // the main window is minimized or hidden.
       ref.listenManual(
@@ -292,6 +306,13 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     if (DesktopWindowService.onHotKey == _handleGlobalShortcut) {
       DesktopWindowService.onHotKey = null;
     }
+    if (DesktopWindowService.onMediaKey == _handleMediaKey) {
+      DesktopWindowService.onMediaKey = null;
+    }
+    if (DesktopWindowService.onMediaSeek == _handleMediaSeek) {
+      DesktopWindowService.onMediaSeek = null;
+    }
+    _smtcSync.dispose();
     if (DesktopWindowService.onLyricsAction == _handleLyricsAction) {
       DesktopWindowService.onLyricsAction = null;
       _desktopLyrics.close();
@@ -749,23 +770,91 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     if (action != null) _runShortcut(action);
   }
 
+  void _handleMediaKey(String key) {
+    if (!mounted) return;
+    switch (key) {
+      case 'previous':
+        _runShortcut(DesktopAction.previous);
+      case 'playPause':
+        _runShortcut(DesktopAction.playPause);
+      case 'play':
+        if (!ref.read(playerControllerProvider).playing) {
+          _runShortcut(DesktopAction.playPause);
+        }
+      case 'pause':
+        if (ref.read(playerControllerProvider).playing) {
+          _runShortcut(DesktopAction.playPause);
+        }
+      case 'next':
+        _runShortcut(DesktopAction.next);
+      case 'stop':
+        _runShortcut(DesktopAction.stop);
+    }
+  }
+
+  void _handleMediaSeek(int positionMs) {
+    if (!mounted) return;
+    final playerState = ref.read(playerControllerProvider);
+    if (!playerState.hasTrack || playerState.duration <= Duration.zero) return;
+    final targetMs = positionMs.clamp(0, playerState.duration.inMilliseconds);
+    unawaited(
+      ref
+          .read(playerControllerProvider.notifier)
+          .seek(Duration(milliseconds: targetMs)),
+    );
+  }
+
+  void _syncSmtc([PlayerState? player, ImageProvider? artwork]) {
+    _smtcSync.sync(
+      player ?? ref.read(playerControllerProvider),
+      artwork: artwork ?? ref.read(playerArtworkProvider),
+    );
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event.synthesized ||
         (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
       return KeyEventResult.ignored;
     }
+    final mediaAction = switch (event.logicalKey) {
+      LogicalKeyboardKey.mediaTrackPrevious => DesktopAction.previous,
+      LogicalKeyboardKey.mediaPlayPause => DesktopAction.playPause,
+      LogicalKeyboardKey.mediaPlay => DesktopAction.playPause,
+      LogicalKeyboardKey.mediaPause => DesktopAction.playPause,
+      LogicalKeyboardKey.mediaTrackNext => DesktopAction.next,
+      LogicalKeyboardKey.mediaStop => DesktopAction.stop,
+      _ => null,
+    };
     final key = DesktopKey.fromEvent(event);
-    if (key == null) return KeyEventResult.ignored;
-    final slot = ref.read(desktopShortcutsProvider).owner(key);
-    if (slot == null || slot.global || _isTextInputFocused()) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyRepeatEvent && !slot.action.repeat) {
+    if (key == null) {
+      if (mediaAction == null || DesktopWindowService.isSupported) {
+        return KeyEventResult.ignored;
+      }
+      if (event is KeyDownEvent) _runShortcut(mediaAction);
       return KeyEventResult.handled;
     }
-    return _runShortcut(slot.action)
-        ? KeyEventResult.handled
-        : KeyEventResult.ignored;
+    final slot = ref.read(desktopShortcutsProvider).owner(key);
+    if (slot != null) {
+      if (slot.global || _isTextInputFocused()) {
+        return KeyEventResult.ignored;
+      }
+      if (event is KeyRepeatEvent && !slot.action.repeat) {
+        return KeyEventResult.handled;
+      }
+      return _runShortcut(slot.action)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+
+    // On Windows, leave unbound media keys unhandled so WM_KEYDOWN/WM_KEYUP
+    // bubbles to DefWindowProc -> WM_APPCOMMAND -> Windows Shell SMTC OSD.
+    if (mediaAction == null || DesktopWindowService.isSupported) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      _runShortcut(mediaAction);
+    }
+    return KeyEventResult.handled;
   }
 
   bool _runShortcut(DesktopAction action) {
@@ -881,9 +970,11 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
       case 'unlock':
         notifier.update(locked: false);
       case 'color':
-        final color = ref.read(desktopLyricsProvider).color;
-        const colors = DesktopLyricColor.values;
-        notifier.update(color: colors[(color.index + 1) % colors.length]);
+        notifier.cycleColor();
+      case 'align':
+        notifier.cycleAlignment();
+      case 'stroke':
+        notifier.toggleStroke();
       case 'smaller':
       case 'larger':
         final size = ref.read(desktopLyricsProvider).fontSize;
@@ -922,6 +1013,15 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     }
     _lastMinimizeOnExit = enabled;
     unawaited(DesktopWindowService.setMinimizeOnExit(enabled));
+  }
+
+  void _syncAudioFileAssociation(bool enabled) {
+    if (!DesktopWindowService.isSupported ||
+        _lastAudioFileAssociation == enabled) {
+      return;
+    }
+    _lastAudioFileAssociation = enabled;
+    unawaited(DesktopWindowService.setAudioFileAssociation(enabled));
   }
 
   void _syncTray() {
@@ -1110,6 +1210,9 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     final minimizeOnExit = ref.watch(
       settingsProvider.select((s) => s.desktopMinimizeOnExit),
     );
+    final audioFileAssociation = ref.watch(
+      settingsProvider.select((s) => s.desktopAudioFileAssociation),
+    );
     final playlists = ref.watch(localPlaylistsProvider);
     final viewport = MediaQuery.sizeOf(context);
     _transition.devicePixelRatio = View.of(context).devicePixelRatio;
@@ -1128,6 +1231,7 @@ class _DesktopAppShellState extends ConsumerState<DesktopAppShell>
     );
     _syncBackdrop(prismScheme, enabled: sidebarBlur);
     _syncMinimizeOnExit(minimizeOnExit);
+    _syncAudioFileAssociation(audioFileAssociation);
     final effectiveBackdropOpacity = sidebarBlur ? _backdropOpacity : null;
     final pageBg = prism.SurfaceLevel.page.colorOf(prismScheme);
     final theme = Theme.of(context);

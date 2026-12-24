@@ -130,6 +130,43 @@ enum Quality {
   }
 }
 
+/// Compact labels used by song-list, history, queue, and desktop badges.
+///
+/// The quality picker deliberately keeps its more descriptive Chinese labels
+/// in `qualityName`. These labels are short enough for dense list rows and
+/// keep the same spelling across platforms.
+String qualityBadgeLabel(String raw, {MusicSource? source}) {
+  final value = raw.trim();
+  final normalized = value.toLowerCase();
+  if (normalized.isEmpty) return '标准';
+  if (normalized == 'atmos_plus' ||
+      normalized == 'atmos+' ||
+      normalized == 'atmosplus') {
+    return 'Atmos+';
+  }
+  if (normalized.contains('atmos')) return 'Atmos';
+  if (normalized == 'master') return 'Master';
+  if (normalized == 'alac' ||
+      (source == MusicSource.am && normalized == 'flac')) {
+    return 'ALAC';
+  }
+  if (normalized.contains('hi') ||
+      normalized.contains('hr') ||
+      normalized.contains('24bit')) {
+    return 'Hi-Res';
+  }
+  if (normalized == 'flac' || normalized == 'sq') {
+    return source == MusicSource.am ? 'ALAC' : '无损';
+  }
+  if (normalized.contains('lossless')) {
+    return '无损';
+  }
+  if (normalized == '320k' || normalized == 'k320') {
+    return source == MusicSource.am ? 'AAC' : '320K';
+  }
+  return value.toUpperCase();
+}
+
 // Server sort order (best first): master > atmos_plus > atmos > hires
 //   > flac24bit > flac > 320k > 192k > 128k.
 const List<Quality> kQualityRank = [

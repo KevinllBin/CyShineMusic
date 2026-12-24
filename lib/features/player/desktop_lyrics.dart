@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,27 +35,71 @@ enum DesktopLyricColor {
   final String label;
   final int top;
   final int bottom;
+
+  int get argb => 0xff000000 | bottom;
+
+  static DesktopLyricColor? fromArgb(int argb) {
+    final rgb = argb & 0xffffff;
+    for (final preset in values) {
+      if (preset.bottom == rgb) return preset;
+    }
+    return null;
+  }
+}
+
+enum DesktopLyricAlignment {
+  left('左对齐'),
+  center('居中'),
+  right('右对齐');
+
+  const DesktopLyricAlignment(this.label);
+  final String label;
 }
 
 class DesktopLyricsOptions {
   const DesktopLyricsOptions({
     this.enabled = false,
     this.locked = false,
-    this.background = false,
     this.fontSize = 34,
-    this.color = DesktopLyricColor.white,
+    this.selectedColor = defaultColorArgb,
+    this.palette = defaultPalette,
+    this.alignment = DesktopLyricAlignment.left,
+    this.stroke = true,
     this.subtitle = DesktopLyricSubtitle.auto,
   });
 
   static const minSize = 18;
   static const maxSize = 60;
+  static const int defaultColorArgb = 0xFFFFFFFF;
+  static const List<int> defaultPalette = [
+    0xFF55CCFF,
+    0xFFFFB06B,
+    0xFFFF84A7,
+    0xFFAA9AFF,
+    0xFFFFFFFF,
+  ];
 
   final bool enabled;
   final bool locked;
-  final bool background;
   final int fontSize;
-  final DesktopLyricColor color;
+  final int selectedColor;
+  final List<int> palette;
+  final DesktopLyricAlignment alignment;
+  final bool stroke;
   final DesktopLyricSubtitle subtitle;
+
+  DesktopLyricColor? get matchedPreset =>
+      DesktopLyricColor.fromArgb(selectedColor);
+  int get effectiveTop => matchedPreset?.top ?? (selectedColor & 0xffffff);
+  int get effectiveBottom =>
+      matchedPreset?.bottom ?? (selectedColor & 0xffffff);
+  String get colorLabel =>
+      matchedPreset?.label ??
+      '#${(selectedColor & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+  bool get isDefaultColors =>
+      selectedColor == defaultColorArgb && listEquals(palette, defaultPalette);
+
+  static int _normalizeArgb(int value) => 0xff000000 | (value & 0xffffff);
 
   factory DesktopLyricsOptions.restore(String? raw) {
     if (raw == null) return const DesktopLyricsOptions();
@@ -62,15 +107,50 @@ class DesktopLyricsOptions {
       final data = jsonDecode(raw);
       if (data is Map<String, dynamic>) {
         final size = data['fontSize'];
+        final rawPalette = data['palette'];
+        List<int> palette;
+        if (rawPalette is List) {
+          final seen = <int>{};
+          palette = [
+            for (final item in rawPalette)
+              if (item is int && seen.add(_normalizeArgb(item)))
+                _normalizeArgb(item),
+          ];
+        } else {
+          palette = [...defaultPalette];
+        }
+
+        final rawSelected = data['selectedColor'];
+        final rawCustom = data['customColor'];
+        final int selectedColor;
+        if (rawSelected is int) {
+          selectedColor = _normalizeArgb(rawSelected);
+        } else if (rawCustom is int) {
+          selectedColor = _normalizeArgb(rawCustom);
+          if (rawPalette == null && !palette.contains(selectedColor)) {
+            palette.add(selectedColor);
+          }
+        } else if (data['color'] is String) {
+          final preset = DesktopLyricColor.values.firstWhere(
+            (v) => v.name == data['color'],
+            orElse: () => DesktopLyricColor.white,
+          );
+          selectedColor = preset.argb;
+        } else {
+          selectedColor = defaultColorArgb;
+        }
+
         return DesktopLyricsOptions(
           enabled: data['enabled'] == true,
           locked: data['locked'] == true,
-          background: data['background'] == true,
           fontSize: size is int ? size.clamp(minSize, maxSize) : 34,
-          color: DesktopLyricColor.values.firstWhere(
-            (v) => v.name == data['color'],
-            orElse: () => DesktopLyricColor.white,
+          selectedColor: selectedColor,
+          palette: List<int>.unmodifiable(palette),
+          alignment: DesktopLyricAlignment.values.firstWhere(
+            (v) => v.name == data['alignment'],
+            orElse: () => DesktopLyricAlignment.left,
           ),
+          stroke: data['stroke'] != false,
           subtitle: DesktopLyricSubtitle.values.firstWhere(
             (v) => v.name == data['subtitle'],
             orElse: () => DesktopLyricSubtitle.auto,
@@ -86,9 +166,11 @@ class DesktopLyricsOptions {
   String encode() => jsonEncode({
     'enabled': enabled,
     'locked': locked,
-    'background': background,
     'fontSize': fontSize,
-    'color': color.name,
+    'selectedColor': selectedColor,
+    'palette': palette,
+    'alignment': alignment.name,
+    'stroke': stroke,
     'subtitle': subtitle.name,
   });
 }
@@ -112,23 +194,94 @@ class DesktopLyricsNotifier extends Notifier<DesktopLyricsOptions> {
     if (state.enabled) update(locked: !state.locked);
   }
 
+  void selectColor(int argb) => update(selectedColor: argb);
+
+  void saveColor(Color color, {int? replacing}) {
+    final argb = DesktopLyricsOptions._normalizeArgb(color.toARGB32());
+    final palette = [...state.palette];
+    final normalizedReplacing = replacing == null
+        ? null
+        : DesktopLyricsOptions._normalizeArgb(replacing);
+    final index = normalizedReplacing == null
+        ? -1
+        : palette.indexOf(normalizedReplacing);
+    if (index >= 0) palette.removeAt(index);
+    if (!palette.contains(argb)) {
+      palette.insert(index < 0 ? palette.length : index, argb);
+    }
+    final nextSelected =
+        normalizedReplacing == null || normalizedReplacing == state.selectedColor
+        ? argb
+        : state.selectedColor;
+    update(
+      palette: List<int>.unmodifiable(palette),
+      selectedColor: nextSelected,
+    );
+  }
+
+  void deleteColor(int argb) {
+    final normalized = DesktopLyricsOptions._normalizeArgb(argb);
+    final palette = state.palette
+        .where((value) => value != normalized)
+        .toList();
+    final nextSelected = state.selectedColor == normalized
+        ? (palette.isNotEmpty
+              ? palette.first
+              : DesktopLyricsOptions.defaultColorArgb)
+        : state.selectedColor;
+    update(
+      palette: List<int>.unmodifiable(palette),
+      selectedColor: nextSelected,
+    );
+  }
+
+  void resetColors() => update(
+    palette: DesktopLyricsOptions.defaultPalette,
+    selectedColor: DesktopLyricsOptions.defaultColorArgb,
+  );
+
+  void cycleColor() {
+    final colors = state.palette.isEmpty
+        ? DesktopLyricsOptions.defaultPalette
+        : state.palette;
+    final currentIndex = colors.indexOf(state.selectedColor);
+    update(selectedColor: colors[(currentIndex + 1) % colors.length]);
+  }
+
+  void cycleAlignment() {
+    const alignments = DesktopLyricAlignment.values;
+    update(alignment: alignments[(state.alignment.index + 1) % alignments.length]);
+  }
+
+  void toggleStroke() => update(stroke: !state.stroke);
+
   void update({
     bool? enabled,
     bool? locked,
-    bool? background,
     int? fontSize,
-    DesktopLyricColor? color,
+    int? selectedColor,
+    List<int>? palette,
+    DesktopLyricAlignment? alignment,
+    bool? stroke,
     DesktopLyricSubtitle? subtitle,
   }) {
     state = DesktopLyricsOptions(
       enabled: enabled ?? state.enabled,
       locked: locked ?? state.locked,
-      background: background ?? state.background,
       fontSize: (fontSize ?? state.fontSize).clamp(
         DesktopLyricsOptions.minSize,
         DesktopLyricsOptions.maxSize,
       ),
-      color: color ?? state.color,
+      selectedColor: selectedColor == null
+          ? state.selectedColor
+          : DesktopLyricsOptions._normalizeArgb(selectedColor),
+      palette: palette == null
+          ? state.palette
+          : List<int>.unmodifiable(
+              palette.map(DesktopLyricsOptions._normalizeArgb).toSet(),
+            ),
+      alignment: alignment ?? state.alignment,
+      stroke: stroke ?? state.stroke,
       subtitle: subtitle ?? state.subtitle,
     );
     unawaited(
@@ -341,9 +494,10 @@ class DesktopLyricsSync {
         'progress': progress,
         'font': family,
         'size': options.fontSize,
-        'top': options.color.top,
-        'bottom': options.color.bottom,
-        'background': options.background,
+        'top': options.effectiveTop,
+        'bottom': options.effectiveBottom,
+        'alignment': options.alignment.name,
+        'stroke': options.stroke,
         'locked': options.locked,
         'playing': player.playing,
         'canPlay': track != null && !player.loading,

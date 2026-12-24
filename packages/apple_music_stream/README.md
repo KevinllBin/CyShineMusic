@@ -29,10 +29,6 @@ sets the ELF load alignment listed below.
 | x86 | i686-linux-android | 4096 |
 | x86_64 | x86_64-linux-android | 16384 |
 
-The MP4 parser, sample reconstruction, indexing, virtual reader and JNI adapter
-are adapted from ikunshare/kunyin at commit `a76f2f353be1508bc92ac68654a27885709c0dbe`.
-See `LICENSE.kunyin` and the [archived source at that commit](https://github.com/pingkai/kunyin/tree/a76f2f353be1508bc92ac68654a27885709c0dbe).
-
 ## Verification
 
 The JVM tests exercise HLS key rotation and HTTP byte ranges. The live test is

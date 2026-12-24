@@ -89,7 +89,8 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.cyshine" "\0"
+            // CompanyName is intentionally omitted so path_provider_windows stores
+            // app data directly under %APPDATA%\CyShineMusic instead of com.cyshine\CyShineMusic.
             VALUE "FileDescription", "CyShineMusic" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "CyShineMusic" "\0"

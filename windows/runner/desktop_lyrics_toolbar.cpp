@@ -16,15 +16,50 @@ constexpr float kCover = 32.0f;
 constexpr float kSpacing = 36.0f;
 constexpr float kCenter = 28.0f;
 constexpr float kLabel = 52.0f;
+// Toolbar icon paths and typography were authored in a 1.6x reference space
+// (hover box -25.6..25.6 -> +-16dp = +-kCover/2). Multiplying by 0.625 maps
+// that coordinate space back to 1dp so scaling remains linear at every DPI.
+constexpr float kToolbarGlyphScale = 0.625f;
 }  // namespace
 
-RECT DesktopLyricsRenderer::ButtonRect(int index) const {
+RECT DesktopLyricsRenderer::ButtonRect(int index, bool editing) const {
   const float s = header_scale_;
-  int slot = index;
-  if (index >= kSmaller) slot = kPrevious + (index - kSmaller);
-  const float cx = index == kClose
-                       ? size_.cx - kCenter * s
-                       : size_.cx / 2.0f + (slot - kPlay) * kSpacing * s;
+  float cx = 0.0f;
+  if (index == kClose) {
+    cx = size_.cx - kCenter * s;
+  } else {
+    int slot = 0;
+    switch (index) {
+      case kStyle:
+        slot = -2;
+        break;
+      case kPrevious:
+      case kSmaller:
+        slot = -1;
+        break;
+      case kPlay:
+      case kLarger:
+        slot = 0;
+        break;
+      case kNext:
+      case kColor:
+        slot = 1;
+        break;
+      case kAlign:
+        slot = 2;
+        break;
+      case kStroke:
+        slot = 3;
+        break;
+      case kLock:
+        slot = editing ? 4 : 2;
+        break;
+      default:
+        slot = 0;
+        break;
+    }
+    cx = size_.cx / 2.0f + slot * kSpacing * s;
+  }
   const float cy = kCenter * scale_;
   const float r = kCover * s / 2;
   return {std::lround(cx - r), std::lround(cy - r), std::lround(cx + r),
@@ -32,13 +67,17 @@ RECT DesktopLyricsRenderer::ButtonRect(int index) const {
 }
 
 int DesktopLyricsRenderer::ButtonAt(POINT point, bool editing) const {
-  for (int i = 0; i <= kClose; ++i) {
-    const auto rect = ButtonRect(i);
-    if (PtInRect(&rect, point)) {
-      if (editing && i >= kPrevious && i <= kNext)
-        return kSmaller + (i - kPrevious);
-      return i;
-    }
+  static constexpr int kPlaybackButtons[] = {kStyle, kPrevious, kPlay,
+                                             kNext,  kLock,     kClose};
+  static constexpr int kEditButtons[] = {kStyle,  kSmaller, kLarger, kColor,
+                                         kAlign,  kStroke,  kLock,   kClose};
+  const int* buttons = editing ? kEditButtons : kPlaybackButtons;
+  const size_t count =
+      editing ? std::size(kEditButtons) : std::size(kPlaybackButtons);
+  for (size_t i = 0; i < count; ++i) {
+    const int id = buttons[i];
+    const auto rect = ButtonRect(id, editing);
+    if (PtInRect(&rect, point)) return id;
   }
   return -1;
 }
@@ -62,11 +101,12 @@ bool DesktopLyricsRenderer::ButtonEnabled(const DesktopLyricsData& data,
 }
 
 bool DesktopLyricsRenderer::LayoutToolbar(const DesktopLyricsData& data) {
-  // Keep transport centered even with an exceptionally long title.
+  // Keep transport centered even with an exceptionally long title. When the
+  // window is narrower than 450 logical pixels, header_scale_ drops below
+  // scale_ so button slots and icons compress horizontally, while the cover
+  // and toolbar vertical alignment stay anchored to the monitor DPI.
   header_scale_ = std::min(scale_, size_.cx / 450.0f);
-  // The slot geometry follows the monitor scale, while the glyphs retain the
-  // compact 125%-DPI proportions of the reference player.
-  icon_scale_ = std::min(scale_, 1.25f);
+  icon_scale_ = header_scale_ * kToolbarGlyphScale;
   const float available = ButtonRect(kStyle).left - (kLabel + 8) * scale_;
   title_.Reset();
   artist_.Reset();
@@ -75,7 +115,7 @@ bool DesktopLyricsRenderer::LayoutToolbar(const DesktopLyricsData& data) {
     if (FAILED(write_->CreateTextFormat(
             L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            20.0f * icon_scale_, L"zh-cn", &format)))
+            20.0f * kToolbarGlyphScale * scale_, L"zh-cn", &format)))
       return false;
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -87,18 +127,19 @@ bool DesktopLyricsRenderer::LayoutToolbar(const DesktopLyricsData& data) {
                       ComPtr<IDWriteTextLayout>& output) {
       if (!text.empty())
         write_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
-                                 format.Get(), available,
-                                 kCover / 2 * icon_scale_,
+                                 format.Get(), available, kCover / 2 * scale_,
                                  &output);
     };
     layout(data.title, title_);
     layout(data.artist, artist_);
   }
-  if (!edit_font_ || edit_font_->GetFontSize() != 17 * icon_scale_) {
+  const float edit_font_size = 17.0f * icon_scale_;
+  if (!edit_font_ ||
+      std::abs(edit_font_->GetFontSize() - edit_font_size) > 0.01f) {
     if (FAILED(write_->CreateTextFormat(
             L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            17 * icon_scale_, L"zh-cn", &edit_font_)))
+            edit_font_size, L"zh-cn", &edit_font_)))
       return false;
     edit_font_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     edit_font_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -196,12 +237,12 @@ void DesktopLyricsRenderer::DrawToolbar(const DesktopLyricsData& data,
       RectF(edge, edge, size_.cx - edge, size_.cy - edge), 6.5f * s,
       6.5f * s);
   // Non-zero alpha is necessary to receive WM_MOUSEMOVE on empty pixels.
-  if (!data.locked || a > 0 || data.background) {
-    float resting = data.background ? 0.45f : data.locked ? 0 : 1.0f / 255;
+  if (!data.locked || a > 0) {
+    const float resting = data.locked ? 0.0f : 1.0f / 255.0f;
     brush_->SetColor(ColorF(0x141414, resting + (0.74f - resting) * a));
     target_->FillRoundedRectangle(panel, brush_.Get());
-    if (a > 0 || data.background) {
-      brush_->SetColor(ColorF(0xffffff, 0.095f * (data.background ? 1 : a)));
+    if (a > 0) {
+      brush_->SetColor(ColorF(0xffffff, 0.095f * a));
       target_->DrawRoundedRectangle(panel, brush_.Get(), 1.35f * s);
     }
   }
@@ -270,29 +311,46 @@ void DesktopLyricsRenderer::DrawToolbar(const DesktopLyricsData& data,
       target_->DrawTextLayout(Point2F(kLabel * s, left + side / 2),
                               artist_.Get(), brush_.Get());
     }
-    for (int i = 0; i <= kClose; ++i) {
-      if (i == kLock) continue;
-      int button = frame.editing && i >= kPrevious && i <= kNext
-                       ? kSmaller + (i - kPrevious)
-                       : i;
-      DrawButton(button, data,
-                 frame.hot == button || (i == kStyle && frame.editing), a);
+    static constexpr int kPlaybackButtons[] = {kStyle, kPrevious, kPlay, kNext,
+                                               kClose};
+    static constexpr int kEditButtons[] = {kStyle,  kSmaller, kLarger, kColor,
+                                           kAlign,  kStroke,  kClose};
+    const int* buttons = frame.editing ? kEditButtons : kPlaybackButtons;
+    const size_t count =
+        frame.editing ? std::size(kEditButtons) : std::size(kPlaybackButtons);
+    for (size_t i = 0; i < count; ++i) {
+      const int button = buttons[i];
+      DrawButton(button, data, frame.editing,
+                 frame.hot == button || (button == kStyle && frame.editing), a);
     }
   }
   const float lock = std::min(1.0f, a + frame.unlock);
-  if (lock > 0) DrawButton(kLock, data, frame.hot == kLock, lock);
+  if (lock > 0) DrawButton(kLock, data, frame.editing, frame.hot == kLock, lock);
 }
 
 void DesktopLyricsRenderer::DrawButton(int index, const DesktopLyricsData& data,
-                                       bool hot, float opacity) {
-  const auto box = ButtonRect(index);
+                                       bool editing, bool hot, float opacity) {
+  const auto box = ButtonRect(index, editing);
   const float x = (box.left + box.right) / 2.0f;
   const float y = (box.top + box.bottom) / 2.0f;
   const auto transform = Matrix3x2F::Scale(icon_scale_, icon_scale_) *
                          Matrix3x2F::Translation(x, y);
   const bool enabled = ButtonEnabled(data, index);
   target_->SetTransform(transform);
-  if (hot && enabled) {
+  if (index == kLock && data.locked) {
+    const auto badge =
+        RoundedRect(RectF(-25.6f, -25.6f, 25.6f, 25.6f), 9.6f, 9.6f);
+    // Soft drop shadow + translucent dark-grey rounded square so the white
+    // unlock icon remains clearly visible on white and dark backgrounds alike.
+    brush_->SetColor(ColorF(0x000000, opacity * 0.14f));
+    target_->FillRoundedRectangle(
+        RoundedRect(RectF(-25.6f, -24.0f, 25.6f, 27.2f), 9.6f, 9.6f),
+        brush_.Get());
+    brush_->SetColor(ColorF(0x181818, opacity * 0.36f));
+    target_->FillRoundedRectangle(badge, brush_.Get());
+    brush_->SetColor(ColorF(0xffffff, opacity * 0.14f));
+    target_->DrawRoundedRectangle(badge, brush_.Get(), 1.2f);
+  } else if (hot && enabled) {
     brush_->SetColor(ColorF(index == kClose ? 0xc0353e : 0x000000,
                             opacity * (index == kClose ? 0.7f : 0.32f)));
     target_->FillRoundedRectangle(
@@ -368,6 +426,48 @@ void DesktopLyricsRenderer::DrawButton(int index, const DesktopLyricsData& data,
     case kColor:
       brush_->SetColor(ColorF(data.bottom, alpha));
       target_->FillEllipse(D2D1::Ellipse(Point2F(), 10, 10), brush_.Get());
+      brush_->SetColor(ColorF(0xffffff, alpha * 0.35f));
+      target_->DrawEllipse(D2D1::Ellipse(Point2F(), 10, 10), brush_.Get(),
+                           1.5f);
+      break;
+    case kAlign: {
+      // Three horizontal bars indicating left / center / right alignment.
+      float mid_l = -9.5f, mid_r = 2.5f;
+      float bot_l = -9.5f, bot_r = 6.0f;
+      if (data.alignment == DesktopLyricsAlignment::kCenter) {
+        mid_l = -6.0f;
+        mid_r = 6.0f;
+        bot_l = -7.75f;
+        bot_r = 7.75f;
+      } else if (data.alignment == DesktopLyricsAlignment::kRight) {
+        mid_l = -2.5f;
+        mid_r = 9.5f;
+        bot_l = -6.0f;
+        bot_r = 9.5f;
+      }
+      target_->DrawLine(Point2F(-9.5f, -7.0f), Point2F(9.5f, -7.0f),
+                        brush_.Get(), 2.0f, lock_stroke_.Get());
+      target_->DrawLine(Point2F(mid_l, 0.0f), Point2F(mid_r, 0.0f),
+                        brush_.Get(), 2.0f, lock_stroke_.Get());
+      target_->DrawLine(Point2F(bot_l, 7.0f), Point2F(bot_r, 7.0f),
+                        brush_.Get(), 2.0f, lock_stroke_.Get());
+      break;
+    }
+    case kStroke:
+      if (data.stroke) {
+        brush_->SetColor(ColorF(0xffffff, opacity * 0.18f));
+        target_->FillRoundedRectangle(
+            RoundedRect(RectF(-22.0f, -22.0f, 22.0f, 22.0f), 6.0f, 6.0f),
+            brush_.Get());
+      }
+      brush_->SetColor(
+          ColorF(0xebeef1, alpha * (data.stroke ? 1.0f : 0.48f)));
+      target_->SetTransform(Matrix3x2F::Identity());
+      target_->DrawText(
+          L"\u63cf", 1, edit_font_.Get(),
+          RectF(static_cast<float>(box.left), static_cast<float>(box.top),
+                static_cast<float>(box.right), static_cast<float>(box.bottom)),
+          brush_.Get());
       break;
   }
   target_->SetTransform(Matrix3x2F::Identity());

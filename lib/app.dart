@@ -28,7 +28,6 @@ import 'core/music_sources/music_source_controller.dart';
 import 'features/music_sources/music_source_update_prompt.dart';
 import 'features/player/player_controller.dart';
 import 'features/playlists/playlist_store.dart';
-import 'features/player/music_home_widget_service.dart';
 import 'features/songs/local_song_scan_cache.dart';
 import 'features/startup/startup_gate.dart';
 import 'features/update/app_update_prompt.dart';
@@ -39,7 +38,9 @@ import 'theme/dynamic_color_scheme.dart';
 import 'theme/dynamic_color_status.dart';
 
 class CyShineMusicApp extends ConsumerStatefulWidget {
-  const CyShineMusicApp({super.key});
+  const CyShineMusicApp({super.key, this.launchedWithExternalAudio = false});
+
+  final bool launchedWithExternalAudio;
 
   @override
   ConsumerState<CyShineMusicApp> createState() => _CyShineMusicAppState();
@@ -57,17 +58,16 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
   bool _externalAudioRequested = false;
   bool _openedExternalAudio = false;
   bool _sourceUpdatePromptsReady = false;
-  MusicHomeWidgetService? _homeWidgetService;
+
+  bool get _supportsExternalAudioIntent =>
+      Platform.isAndroid || Platform.isWindows;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _corePaletteFuture = DynamicColorPlugin.getCorePalette();
-    if (Platform.isAndroid) {
-      final homeWidgetService = ref.read(musicHomeWidgetProvider);
-      homeWidgetService.onOpenPlayer = _openWidgetPlayer;
-      _homeWidgetService = homeWidgetService;
+    if (_supportsExternalAudioIntent) {
       _audioIntentChannel.setMethodCallHandler((call) async {
         if (call.method != 'audioAvailable') return;
         _externalAudioRequested = true;
@@ -85,15 +85,15 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
       );
       ref.read(webDavSyncControllerProvider);
       ref.read(playerControllerProvider.notifier);
-      if (Platform.isAndroid) ref.read(musicHomeWidgetSyncProvider);
       unawaited(_initializeLocalLibrary());
     });
   }
 
   @override
   void dispose() {
-    _homeWidgetService?.onOpenPlayer = null;
-    if (Platform.isAndroid) _audioIntentChannel.setMethodCallHandler(null);
+    if (_supportsExternalAudioIntent) {
+      _audioIntentChannel.setMethodCallHandler(null);
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -147,7 +147,6 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
     try {
       _externalAudioReady = true;
       await _openPendingExternalAudio();
-      await _openWidgetPlayer();
       if (!mounted || _openedExternalAudio) return;
       final canCheckForUpdate = await _checkPermission();
       if (!canCheckForUpdate) return;
@@ -162,17 +161,8 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
     }
   }
 
-  Future<void> _openWidgetPlayer() async {
-    if (!mounted || !_externalAudioReady) return;
-    if (!(_homeWidgetService?.takeOpenPlayerRequest() ?? false)) return;
-    final location = appRouter.routeInformationProvider.value.uri;
-    if (location.path != '/player') {
-      unawaited(appRouter.push<void>('/player', extra: location.toString()));
-    }
-  }
-
   Future<void> _openPendingExternalAudio() async {
-    if (!Platform.isAndroid ||
+    if (!_supportsExternalAudioIntent ||
         !mounted ||
         !_externalAudioReady ||
         _handlingExternalAudio) {
@@ -437,7 +427,9 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                               navigatorKey: rootNavigatorKey,
                               ready: _sourceUpdatePromptsReady,
                               child: StartupGate(
-                                skipStartupScreen: settings.skipStartupScreen,
+                                skipStartupScreen:
+                                    settings.skipStartupScreen ||
+                                    widget.launchedWithExternalAudio,
                                 prewarmRouteTree:
                                     Platform.isWindows ||
                                     Platform.isLinux ||

@@ -1,4 +1,4 @@
-// Adapted from ikunshare/kunyin (MIT); see packages/apple_music_stream/LICENSE.kunyin.
+
 package com.cyshine.apple_music_stream
 
 import kotlinx.coroutines.CoroutineScope

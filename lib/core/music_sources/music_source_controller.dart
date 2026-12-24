@@ -9,6 +9,8 @@ import '../api/api_client.dart';
 import '../models/download_capabilities.dart';
 import '../models/enums.dart';
 import '../storage/apple_music_card_store.dart';
+import 'ikun_direct_source.dart';
+import '../storage/ikun_card_store.dart';
 import '../services/app_logger.dart';
 import 'music_source_metadata_parser.dart';
 import 'music_source_models.dart';
@@ -518,23 +520,22 @@ class MusicSourceController extends AsyncNotifier<MusicSourceState> {
 
   /// Reorders enabled sources using post-removal target index semantics
   /// matching [ReorderableListView.onReorderItem].
-  Future<void> reorderEnabled(int oldIndex, int newIndex) =>
-      _change(() async {
-        final current = state.valueOrNull ?? await future;
-        final ids = List<String>.of(current.enabledIds);
-        if (oldIndex < 0 ||
-            oldIndex >= ids.length ||
-            newIndex < 0 ||
-            newIndex >= ids.length ||
-            oldIndex == newIndex) {
-          return;
-        }
-        final moved = ids.removeAt(oldIndex);
-        ids.insert(newIndex, moved);
-        final next = current.copyWith(enabledIds: List.unmodifiable(ids));
-        state = AsyncData(next);
-        await _store.save(next);
-      });
+  Future<void> reorderEnabled(int oldIndex, int newIndex) => _change(() async {
+    final current = state.valueOrNull ?? await future;
+    final ids = List<String>.of(current.enabledIds);
+    if (oldIndex < 0 ||
+        oldIndex >= ids.length ||
+        newIndex < 0 ||
+        newIndex >= ids.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final moved = ids.removeAt(oldIndex);
+    ids.insert(newIndex, moved);
+    final next = current.copyWith(enabledIds: List.unmodifiable(ids));
+    state = AsyncData(next);
+    await _store.save(next);
+  });
 
   Future<void> promoteToPrimary(String id) async {
     final current = state.valueOrNull ?? await future;
@@ -593,20 +594,34 @@ final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
         (state) => state.asData?.value?.isNotEmpty == true,
       ),
     );
-    if (!hasCard) {
-      return local.whenData((state) => state.downloadCapabilities);
-    }
+    final hasIkunCard = ref.watch(
+      ikunCardProvider.select(
+        (state) => state.asData?.value?.isNotEmpty == true,
+      ),
+    );
     final capabilities =
         local.valueOrNull?.downloadCapabilities ?? DownloadCapabilities.empty;
+    if (!hasCard && !hasIkunCard) {
+      return local.whenData((state) => state.downloadCapabilities);
+    }
     return AsyncData(
       DownloadCapabilities(
         sources: {
           ...capabilities.sources,
-          MusicSource.am: kAppleMusicQualities,
+          if (hasCard) MusicSource.am: kAppleMusicQualities,
+          if (hasIkunCard)
+            for (final entry in ikunDirectSource.capabilities.entries)
+              entry.key: [
+                ...{
+                  ...(capabilities.sources[entry.key] ?? const <Quality>[]),
+                  ...entry.value,
+                },
+              ],
         },
         availableSources: {
           ...capabilities.availableSources,
-          MusicSource.am,
+          if (hasCard) MusicSource.am,
+          if (hasIkunCard) ...ikunDirectSource.capabilities.keys,
         }.toList(),
       ),
     );

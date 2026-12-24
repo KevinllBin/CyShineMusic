@@ -358,7 +358,9 @@ bool DesktopLyricsRenderer::RasterizeLine(Line& line,
   ComPtr<ID2D1Factory> factory;
   target_->GetFactory(&factory);
   const float stroke_width =
-      std::clamp(2.0f * scale_ * (primary ? 1.0f : kSubScale), 1.3f, 4.5f);
+      data.stroke
+          ? std::clamp(2.0f * scale_ * (primary ? 1.0f : kSubScale), 1.3f, 4.5f)
+          : 0.0f;
 
   GlyphCollector collector;
   line.layout->Draw(nullptr, &collector, 0.0f, 0.0f);
@@ -408,14 +410,16 @@ bool DesktopLyricsRenderer::RasterizeLine(Line& line,
     } else {
       canvas->SetTransform(D2D1::Matrix3x2F::Scale(line.fit, line.fit) *
                            D2D1::Matrix3x2F::Translation(kGutter, kGutter));
-      const float r = stroke_width * 0.5f / std::max(0.01f, line.fit);
-      for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-          if (x == 0 && y == 0) continue;
-          outline_ink->SetColor(
-              D2D1::ColorF(0x000000, (x && y) ? 0.24f : 0.42f));
-          canvas->DrawTextLayout(D2D1::Point2F(r * x, r * y), line.layout.Get(),
-                                 outline_ink.Get());
+      if (stroke_width > 0.0f) {
+        const float r = stroke_width * 0.5f / std::max(0.01f, line.fit);
+        for (int y = -1; y <= 1; ++y) {
+          for (int x = -1; x <= 1; ++x) {
+            if (x == 0 && y == 0) continue;
+            outline_ink->SetColor(
+                D2D1::ColorF(0x000000, (x && y) ? 0.24f : 0.42f));
+            canvas->DrawTextLayout(D2D1::Point2F(r * x, r * y),
+                                   line.layout.Get(), outline_ink.Get());
+          }
         }
       }
       canvas->DrawTextLayout(D2D1::Point2F(), line.layout.Get(), fill);
@@ -428,7 +432,7 @@ bool DesktopLyricsRenderer::RasterizeLine(Line& line,
   if (primary) {
     return draw_layer(true, line.sung);
   }
-  return draw_layer(false, line.normal);
+  return draw_layer(!data.preview, line.normal);
 }
 
 bool DesktopLyricsRenderer::BuildGlyphAtlas(Line& line,
@@ -491,7 +495,8 @@ bool DesktopLyricsRenderer::BuildGlyphAtlas(Line& line,
 
   ComPtr<ID2D1Factory> factory;
   target_->GetFactory(&factory);
-  const float stroke_width = std::clamp(2.0f * scale_, 1.4f, 4.5f);
+  const float stroke_width =
+      data.stroke ? std::clamp(2.0f * scale_, 1.4f, 4.5f) : 0.0f;
 
   auto render_atlas = [&](bool colored, ComPtr<ID2D1Bitmap>& out_bmp) -> bool {
     ComPtr<ID2D1BitmapRenderTarget> canvas;
@@ -556,6 +561,7 @@ bool DesktopLyricsRenderer::Layout(const DesktopLyricsData& data, float scale,
                                    int width, bool animate) {
   if (!Init()) return false;
   scale_ = scale;
+  alignment_ = data.alignment;
   padding_ = std::round(kInset * scale);
 
   // Window height and row baselines depend ONLY on user font size, line-count
@@ -788,6 +794,20 @@ float DesktopLyricsRenderer::RiseAt(const Line& line, float flat_center,
   return raw * engage;
 }
 
+float DesktopLyricsRenderer::LineOriginX(const Line& line,
+                                         float available) const {
+  if (line.width >= available) return padding_;
+  switch (alignment_) {
+    case DesktopLyricsAlignment::kCenter:
+      return padding_ + (available - line.width) * 0.5f;
+    case DesktopLyricsAlignment::kRight:
+      return padding_ + (available - line.width);
+    case DesktopLyricsAlignment::kLeft:
+      return padding_;
+  }
+  return padding_;
+}
+
 void DesktopLyricsRenderer::DrawLine(const Line& line, float baseline,
                                      float scale_factor, float opacity,
                                      double clock_ms, double progress,
@@ -800,10 +820,19 @@ void DesktopLyricsRenderer::DrawLine(const Line& line, float baseline,
   if (!line.layout || effective_opacity <= 0.002f) return;
 
   const float available = std::max(1.0f, size_.cx - 2.0f * padding_);
+  const float base_x = LineOriginX(line, available);
+  float pivot_x = padding_;
+  if (line.width < available) {
+    if (alignment_ == DesktopLyricsAlignment::kCenter) {
+      pivot_x = padding_ + available * 0.5f;
+    } else if (alignment_ == DesktopLyricsAlignment::kRight) {
+      pivot_x = padding_ + available;
+    }
+  }
   const bool scaled = std::abs(scale_factor - 1.0f) > 0.002f;
   if (scaled) {
     target_->SetTransform(D2D1::Matrix3x2F::Scale(
-        scale_factor, scale_factor, D2D1::Point2F(padding_, baseline)));
+        scale_factor, scale_factor, D2D1::Point2F(pivot_x, baseline)));
   }
 
   // Non-karaoke line (secondary row, plain LRC line, or track title fallback).
@@ -828,7 +857,7 @@ void DesktopLyricsRenderer::DrawLine(const Line& line, float baseline,
       const float visible = std::min(line.width, available);
       const float w = visible + 2.0f * kGutter;
       const float h = line.height + 2.0f * kGutter;
-      const float x = padding_ - kGutter;
+      const float x = base_x - kGutter;
       const float y = baseline - line.baseline - kGutter;
       target_->DrawBitmap(
           image, D2D1::RectF(x, y, x + w, y + h),
@@ -859,7 +888,7 @@ void DesktopLyricsRenderer::DrawLine(const Line& line, float baseline,
     for (const auto& g : line.glyphs) {
       const float sw = g.atlas_rect.right - g.atlas_rect.left;
       const float sh = g.atlas_rect.bottom - g.atlas_rect.top;
-      const float gx = padding_ + g.draw_x - scroll;
+      const float gx = base_x + g.draw_x - scroll;
       if (gx + sw <= std::max(view_left, min_screen_x) ||
           gx >= std::min(view_right, max_screen_x)) {
         continue;
@@ -883,7 +912,7 @@ void DesktopLyricsRenderer::DrawLine(const Line& line, float baseline,
     return;
   }
 
-  const float g0 = padding_ + sweep.cursor_left - scroll;
+  const float g0 = base_x + sweep.cursor_left - scroll;
   const float g1 = g0 + std::max(1.0f, feather_);
 
   if (g1 <= view_left) {

@@ -10,6 +10,12 @@
 #include <string>
 #include <vector>
 
+enum class DesktopLyricsAlignment {
+  kLeft,
+  kCenter,
+  kRight,
+};
+
 struct DesktopLyricsData {
   std::wstring title;
   std::wstring artist;
@@ -28,13 +34,14 @@ struct DesktopLyricsData {
   int size = 34;
   uint32_t top = 0;
   uint32_t bottom = 0;
+  DesktopLyricsAlignment alignment = DesktopLyricsAlignment::kLeft;
+  bool stroke = true;
   bool clear_cover = false;
   bool two_lines = true;
   bool preview = false;
   bool advance = false;
   bool switched = false;
   bool has_lyrics = false;
-  bool background = false;
   bool locked = false;
   bool playing = false;
   bool can_play = false;
@@ -93,9 +100,11 @@ class DesktopLyricsRenderer {
     kSmaller,
     kLarger,
     kColor,
+    kAlign,
+    kStroke,
     kButtons,
   };
-  RECT ButtonRect(int index) const;
+  RECT ButtonRect(int index, bool editing = false) const;
   static bool ButtonEnabled(const DesktopLyricsData& data, int index);
 
  private:
@@ -165,14 +174,15 @@ class DesktopLyricsRenderer {
                      bool snap) const;
   float RiseAt(const Line& line, float flat_center, float flat_cursor,
                float engage) const;
+  float LineOriginX(const Line& line, float available) const;
   void DrawLine(const Line& line, float baseline, float scale_factor,
                 float opacity, double clock_ms, double progress, float engage,
                 float dt_ms, bool snap_scroll);
   bool LayoutToolbar(const DesktopLyricsData& data);
   void DrawToolbar(const DesktopLyricsData& data,
                    const DesktopLyricsFrame& frame);
-  void DrawButton(int index, const DesktopLyricsData& data, bool hot,
-                  float opacity);
+  void DrawButton(int index, const DesktopLyricsData& data, bool editing,
+                  bool hot, float opacity);
 
   HDC dc_ = nullptr;
   HBITMAP bitmap_ = nullptr;
@@ -187,6 +197,7 @@ class DesktopLyricsRenderer {
   float clip_bottom_ = 0;
   float primary_y_ = 0;
   float secondary_y_ = 0;
+  DesktopLyricsAlignment alignment_ = DesktopLyricsAlignment::kLeft;
   Line main_;
   Line sub_;
   Line last_main_;
