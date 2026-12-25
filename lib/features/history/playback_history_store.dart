@@ -4,12 +4,13 @@ import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/models/online_collection_kind.dart';
 import '../../core/storage/app_json_store.dart';
+import '../../core/storage/app_storage_keys.dart';
 import '../../core/ui/cover_image_source.dart';
 import 'playback_history_entry.dart';
 
 export 'playback_history_entry.dart';
 
-const String playbackHistoryStorageKey = 'playback_history_v1';
+const String playbackHistoryStorageKey = appPlaybackHistoryStorageKey;
 const _maxPlaybackHistoryEntries = 500;
 
 String onlineCollectionRoute(
@@ -27,11 +28,12 @@ String onlineCollectionRoute(
 }
 
 class PlaybackHistoryNotifier extends Notifier<List<PlaybackHistoryEntry>> {
-  late AppJsonStore _store;
+  late AppRecordStore _store;
+  List<PlaybackHistoryEntry> _persisted = const [];
 
   @override
   List<PlaybackHistoryEntry> build() {
-    _store = ref.read(appJsonStoreProvider);
+    _store = ref.read(appStorageProvider);
     final rows = _store.readJsonList(playbackHistoryStorageKey);
     final entries = <PlaybackHistoryEntry>[];
     for (final row in rows) {
@@ -42,7 +44,8 @@ class PlaybackHistoryNotifier extends Notifier<List<PlaybackHistoryEntry>> {
       }
     }
     entries.sort((a, b) => b.playedAt.compareTo(a.playedAt));
-    return List<PlaybackHistoryEntry>.unmodifiable(entries);
+    _persisted = List<PlaybackHistoryEntry>.unmodifiable(entries);
+    return _persisted;
   }
 
   Future<void> recordSong({
@@ -138,8 +141,27 @@ class PlaybackHistoryNotifier extends Notifier<List<PlaybackHistoryEntry>> {
   }
 
   Future<void> _persist() {
-    final rows = [for (final entry in state) entry.toJson()];
-    return _store.writeJsonList(playbackHistoryStorageKey, rows);
+    final target = List<PlaybackHistoryEntry>.unmodifiable(state);
+    final diff = diffAppRecords(
+      previous: _persisted,
+      current: target,
+      idOf: (entry) => entry.id,
+      toJson: (entry) => entry.toJson(),
+    );
+    if (diff.isEmpty) return Future<void>.value();
+    return _persistDiff(diff, target);
+  }
+
+  Future<void> _persistDiff(
+    AppRecordDiff diff,
+    List<PlaybackHistoryEntry> target,
+  ) async {
+    await _store.applyJsonDiff(
+      playbackHistoryStorageKey,
+      upserts: diff.upserts,
+      deletes: diff.deletes,
+    );
+    _persisted = target;
   }
 }
 

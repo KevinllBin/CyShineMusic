@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/api/dio_factory.dart';
 import 'package:cy_shine_music/core/app_info.dart';
+import 'package:cy_shine_music/core/models/apple_music_service.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/music_info.dart';
 import 'package:cy_shine_music/core/services/desktop_window_service.dart';
@@ -881,10 +882,13 @@ void main() {
         findsOneWidget,
       );
 
-      // Network: built-in Android picker, Apple Music, and network adapter are hidden.
+      // Network: built-in Android picker and network adapter are hidden,
+      // while Apple Music (Ceru) and storefront selector stay visible on Windows.
       await pumpSection(SettingsSection.network);
       expect(find.text('音源管理'), findsOneWidget);
-      expect(find.text('Apple Music'), findsNothing);
+      expect(find.text('Apple Music 服务'), findsOneWidget);
+      expect(find.text('聆澜卡密'), findsOneWidget);
+      expect(find.text('Apple Music 曲库地区'), findsOneWidget);
       expect(find.text('WebDAV 同步'), findsOneWidget);
       expect(find.text('发现页平台顺序'), findsOneWidget);
       expect(find.text('音源内置文件选择器'), findsNothing);
@@ -1004,6 +1008,72 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     },
   );
+
+  test('appleMusicStorefront persists and round-trips through backup', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = _settingsContainer(prefs);
+    addTearDown(container.dispose);
+
+    expect(
+      container.read(settingsProvider).appleMusicStorefront,
+      AppleMusicStorefront.hk,
+    );
+    await container
+        .read(settingsProvider.notifier)
+        .setAppleMusicStorefront(AppleMusicStorefront.jp);
+    expect(prefs.getString('apple_music_storefront'), 'jp');
+    expect(
+      container.read(settingsProvider).appleMusicStorefront,
+      AppleMusicStorefront.jp,
+    );
+
+    final backup = container.read(settingsProvider.notifier).exportForBackup();
+    final restored = container
+        .read(settingsProvider.notifier)
+        .parseBackup(backup);
+    expect(restored.appleMusicStorefront, AppleMusicStorefront.jp);
+
+    // Older backups without appleMusicStorefront retain the current value.
+    (backup['settings'] as Map).remove('appleMusicStorefront');
+    final legacyRestored = container
+        .read(settingsProvider.notifier)
+        .parseBackup(backup);
+    expect(legacyRestored.appleMusicStorefront, AppleMusicStorefront.jp);
+  });
+
+  test('appleMusicService persists and round-trips through backup', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = _settingsContainer(prefs);
+    addTearDown(container.dispose);
+
+    expect(
+      container.read(settingsProvider).appleMusicService,
+      AppleMusicService.ceru,
+    );
+    await container
+        .read(settingsProvider.notifier)
+        .setAppleMusicService(AppleMusicService.ikun);
+    expect(prefs.getString('apple_music_service'), 'ikun');
+    expect(
+      container.read(settingsProvider).appleMusicService,
+      AppleMusicService.ikun,
+    );
+
+    final backup = container.read(settingsProvider.notifier).exportForBackup();
+    final restored = container
+        .read(settingsProvider.notifier)
+        .parseBackup(backup);
+    expect(restored.appleMusicService, AppleMusicService.ikun);
+
+    // Older backups without appleMusicService retain the current value.
+    (backup['settings'] as Map).remove('appleMusicService');
+    final legacyRestored = container
+        .read(settingsProvider.notifier)
+        .parseBackup(backup);
+    expect(legacyRestored.appleMusicService, AppleMusicService.ikun);
+  });
 }
 
 ProviderContainer _settingsContainer(SharedPreferences prefs) {

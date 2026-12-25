@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/dio_factory.dart';
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../../theme/color_style.dart';
 import '../../theme/liquid_glass_mode.dart';
@@ -91,6 +92,8 @@ class AppSettings {
     this.checkForUpdatesOnStartup = true,
     required this.navigationMode,
     required this.networkAdapterMode,
+    this.appleMusicStorefront = AppleMusicStorefront.hk,
+    this.appleMusicService = AppleMusicService.ceru,
     required this.enabledSearchSources,
     this.defaultSearchSource = MusicSource.all,
     this.replaceQueueOnSearchPlay = true,
@@ -145,6 +148,8 @@ class AppSettings {
   final AppNavigationMode navigationMode;
   bool get useNativeNavigation => navigationMode == AppNavigationMode.native;
   final NetworkAdapterMode networkAdapterMode;
+  final AppleMusicStorefront appleMusicStorefront;
+  final AppleMusicService appleMusicService;
   final Set<MusicSource> enabledSearchSources;
   final MusicSource defaultSearchSource;
 
@@ -215,6 +220,8 @@ class AppSettings {
     AppNavigationMode? navigationMode,
     bool? useNativeNavigation,
     NetworkAdapterMode? networkAdapterMode,
+    AppleMusicStorefront? appleMusicStorefront,
+    AppleMusicService? appleMusicService,
     Set<MusicSource>? enabledSearchSources,
     MusicSource? defaultSearchSource,
     bool? replaceQueueOnSearchPlay,
@@ -274,6 +281,8 @@ class AppSettings {
                   : AppNavigationMode.floatingCapsule)
             : this.navigationMode),
     networkAdapterMode: networkAdapterMode ?? this.networkAdapterMode,
+    appleMusicStorefront: appleMusicStorefront ?? this.appleMusicStorefront,
+    appleMusicService: appleMusicService ?? this.appleMusicService,
     enabledSearchSources: enabledSearchSources ?? this.enabledSearchSources,
     defaultSearchSource: defaultSearchSource ?? this.defaultSearchSource,
     replaceQueueOnSearchPlay:

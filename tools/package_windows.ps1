@@ -123,7 +123,8 @@ $requiredRelativePaths = @(
     'data\app.so',
     'bass.dll',
     'bassalac.dll',
-    'bassflac.dll'
+    'bassflac.dll',
+    'temari.dll'
 )
 foreach ($relPath in $requiredRelativePaths) {
     $fullPath = Join-Path $releaseDir $relPath

@@ -6,11 +6,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../models/apple_music_service.dart';
 import '../models/download_capabilities.dart';
 import '../models/enums.dart';
 import '../storage/apple_music_card_store.dart';
 import 'ikun_direct_source.dart';
 import '../storage/ikun_card_store.dart';
+import '../storage/settings_store.dart';
 import '../services/app_logger.dart';
 import 'music_source_metadata_parser.dart';
 import 'music_source_models.dart';
@@ -600,6 +602,9 @@ final musicSourceControllerProvider =
 final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
   (ref) {
     final local = ref.watch(musicSourceControllerProvider);
+    final amService = ref.watch(
+      settingsProvider.select((s) => s.appleMusicService),
+    );
     final hasCard = ref.watch(
       ceruAppleMusicCardProvider.select(
         (state) => state.asData?.value?.isNotEmpty == true,
@@ -610,18 +615,24 @@ final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
         (state) => state.asData?.value?.isNotEmpty == true,
       ),
     );
+    final hasAmCard =
+        amService == AppleMusicService.ikun ? hasIkunCard : hasCard;
     final capabilities =
         local.valueOrNull?.downloadCapabilities ?? DownloadCapabilities.empty;
-    if (!hasCard && !hasIkunCard) {
+    if (!hasAmCard && !hasIkunCard) {
       return local.whenData((state) => state.downloadCapabilities);
     }
+    final nonAmIkunCapabilities = {
+      for (final entry in ikunDirectSource.capabilities.entries)
+        if (entry.key != MusicSource.am) entry.key: entry.value,
+    };
     return AsyncData(
       DownloadCapabilities(
         sources: {
           ...capabilities.sources,
-          if (hasCard) MusicSource.am: kAppleMusicQualities,
+          if (hasAmCard) MusicSource.am: kAppleMusicQualities,
           if (hasIkunCard)
-            for (final entry in ikunDirectSource.capabilities.entries)
+            for (final entry in nonAmIkunCapabilities.entries)
               entry.key: [
                 ...{
                   ...(capabilities.sources[entry.key] ?? const <Quality>[]),
@@ -631,8 +642,8 @@ final downloadCapabilitiesProvider = Provider<AsyncValue<DownloadCapabilities>>(
         },
         availableSources: {
           ...capabilities.availableSources,
-          if (hasCard) MusicSource.am,
-          if (hasIkunCard) ...ikunDirectSource.capabilities.keys,
+          if (hasAmCard) MusicSource.am,
+          if (hasIkunCard) ...nonAmIkunCapabilities.keys,
         }.toList(),
       ),
     );

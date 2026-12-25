@@ -298,7 +298,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows standalone search follows capsule selection and hides Apple Music',
+    'Windows standalone search follows capsule selection and includes Apple Music',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await _usePhoneViewport(tester, size: const Size(1280, 800));
@@ -312,10 +312,10 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      // Apple Music is hidden from effective search sources on Windows.
+      // Apple Music is enabled in effective search sources on Windows.
       expect(
         container.read(effectiveSearchSourcesProvider),
-        isNot(contains(MusicSource.am)),
+        contains(MusicSource.am),
       );
 
       await tester.pumpWidget(
@@ -327,7 +327,7 @@ void main() {
       await _pumpUi(tester);
 
       // Inline Prism platform switcher BEFORE searching: it should expose
-      // search options (including 全部, excluding Apple Music) and update the
+      // search options (including 全部 and Apple Music) and update the
       // search controller directly.
       expect(
         find.byKey(const ValueKey('desktop-search-source-all')),
@@ -339,7 +339,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('desktop-search-source-am')),
-        findsNothing,
+        findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('desktop-search-source-tx')));

@@ -9,14 +9,94 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'settings_store.dart';
 
-final appJsonStoreProvider = Provider<AppJsonStore>(
+/// Storage contract used by the list stores.
+///
+/// [AppJsonStore] remains the compatibility implementation for tests and as a
+/// last-resort fallback when SQLite cannot be opened. Production startup
+/// injects the Drift-backed implementation from [app_database.dart].
+abstract interface class AppRecordStore {
+  List<Map<String, dynamic>> readJsonList(String key);
+
+  Future<void> writeJsonList(String key, List<Map<String, dynamic>> items);
+
+  Future<void> applyJsonDiff(
+    String key, {
+    required List<AppRecordMutation> upserts,
+    required Iterable<String> deletes,
+  });
+}
+
+class AppRecordMutation {
+  const AppRecordMutation({
+    required this.id,
+    required this.position,
+    required this.value,
+  });
+
+  final String id;
+  final int position;
+  final Map<String, dynamic> value;
+}
+
+class AppRecordDiff {
+  const AppRecordDiff({required this.upserts, required this.deletes});
+
+  final List<AppRecordMutation> upserts;
+  final List<String> deletes;
+
+  bool get isEmpty => upserts.isEmpty && deletes.isEmpty;
+}
+
+AppRecordDiff diffAppRecords<T>({
+  required List<T> previous,
+  required List<T> current,
+  required String Function(T value) idOf,
+  required Map<String, dynamic> Function(T value) toJson,
+}) {
+  final previousIds = <String, T>{};
+  final previousPositions = <String, int>{};
+  for (var index = 0; index < previous.length; index++) {
+    final value = previous[index];
+    previousIds[idOf(value)] = value;
+    previousPositions[idOf(value)] = index;
+  }
+
+  final currentIds = <String>{};
+  final upserts = <AppRecordMutation>[];
+  for (var index = 0; index < current.length; index++) {
+    final value = current[index];
+    final id = idOf(value);
+    currentIds.add(id);
+    final old = previousIds[id];
+    if (old == null ||
+        !identical(old, value) ||
+        previousPositions[id] != index) {
+      upserts.add(
+        AppRecordMutation(id: id, position: index, value: toJson(value)),
+      );
+    }
+  }
+
+  return AppRecordDiff(
+    upserts: List<AppRecordMutation>.unmodifiable(upserts),
+    deletes: List<String>.unmodifiable([
+      for (final old in previous)
+        if (!currentIds.contains(idOf(old))) idOf(old),
+    ]),
+  );
+}
+
+final appStorageProvider = Provider<AppRecordStore>(
   (ref) => AppJsonStore(ref.read(sharedPreferencesProvider)),
 );
+
+/// Kept as an alias so existing test overrides and integrations remain valid.
+final appJsonStoreProvider = appStorageProvider;
 
 /// File-backed JSON list store under [getApplicationSupportDirectory] with a
 /// transparent [SharedPreferences] fallback when opened without a directory
 /// (such as in widget/unit tests).
-class AppJsonStore {
+class AppJsonStore implements AppRecordStore {
   AppJsonStore(
     this._prefs, {
     Directory? directory,
@@ -111,6 +191,7 @@ class AppJsonStore {
     preloaded[key] = const <Map<String, dynamic>>[];
   }
 
+  @override
   List<Map<String, dynamic>> readJsonList(String key) {
     final directory = _directory;
     if (directory == null) {
@@ -127,6 +208,7 @@ class AppJsonStore {
     return const <Map<String, dynamic>>[];
   }
 
+  @override
   Future<void> writeJsonList(String key, List<Map<String, dynamic>> items) {
     final snapshot = List<Map<String, dynamic>>.unmodifiable([
       for (final item in items) Map<String, dynamic>.from(item),
@@ -160,6 +242,34 @@ class AppJsonStore {
     final next = previous.then((_) => run(), onError: (_) => run());
     _writeChains[key] = next;
     return next;
+  }
+
+  @override
+  Future<void> applyJsonDiff(
+    String key, {
+    required List<AppRecordMutation> upserts,
+    required Iterable<String> deletes,
+  }) {
+    final byId = <String, ({int position, Map<String, dynamic> value})>{};
+    final current = readJsonList(key);
+    for (var index = 0; index < current.length; index++) {
+      byId[_appRecordId(current[index], index)] = (
+        position: index,
+        value: Map<String, dynamic>.from(current[index]),
+      );
+    }
+    for (final id in deletes) {
+      byId.remove(id);
+    }
+    for (final mutation in upserts) {
+      byId[mutation.id] = (
+        position: mutation.position,
+        value: Map<String, dynamic>.from(mutation.value),
+      );
+    }
+    final ordered = byId.values.toList()
+      ..sort((a, b) => a.position.compareTo(b.position));
+    return writeJsonList(key, [for (final row in ordered) row.value]);
   }
 
   void _scheduleLegacyKeyRemoval(String key) {
@@ -256,4 +366,10 @@ Map<String, dynamic>? _coerceMap(Object? value) {
     }
   }
   return null;
+}
+
+String _appRecordId(Map<String, dynamic> value, int index) {
+  final id = value['id'];
+  if (id is String && id.trim().isNotEmpty) return id;
+  return '__row_$index';
 }

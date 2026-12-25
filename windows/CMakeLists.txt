@@ -79,6 +79,7 @@ install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/runner/bass/bass.dll"
   "${CMAKE_CURRENT_SOURCE_DIR}/runner/bass/bassalac.dll"
   "${CMAKE_CURRENT_SOURCE_DIR}/runner/bass/bassflac.dll"
+  "${CMAKE_CURRENT_SOURCE_DIR}/runner/temari/temari.dll"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

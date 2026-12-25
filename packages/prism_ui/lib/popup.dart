@@ -241,6 +241,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
   /// Whether the platter shows rather than the cards, which on glass stand
   /// bare meanwhile so that one pane, the platter's, bends what lies behind.
   final _platter = ValueNotifier<bool>(true);
+  bool _platterHandoffScheduled = false;
 
   final _pin = _PopupPin();
 
@@ -269,7 +270,25 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
       }
       return;
     }
-    _platter.value = !animation.isCompleted && !_unfolded.value;
+    if (animation.isCompleted && !_unfolded.value) {
+      // Keep the final platter frame visible until the menu cards receive the
+      // non-bare state. Without this handoff, the morph can paint the cards
+      // one frame while they are still bare, leaving only text and icons.
+      if (_platter.value && !_platterHandoffScheduled) {
+        _platterHandoffScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _platterHandoffScheduled = false;
+          if (!isActive) return;
+          final currentAnimation = animation;
+          if (currentAnimation.status == AnimationStatus.completed &&
+              !_unfolded.value) {
+            _platter.value = false;
+          }
+        });
+      }
+      return;
+    }
+    _platter.value = !_unfolded.value;
   }
 
   @override
@@ -617,7 +636,7 @@ class _RenderPopupMorph extends RenderProxyBox {
   /// Where the opening stands, or null once it has settled.
   _MorphFrame? _frame() {
     if (_animation.value >= 1) {
-      return null;
+      return _platter.value ? (time: _openSeconds, platter: true) : null;
     }
     return (time: _animation.value * _openSeconds, platter: _platter.value);
   }

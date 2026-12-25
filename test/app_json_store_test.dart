@@ -157,6 +157,43 @@ void main() {
       },
     );
 
+    test('fallback diff preserves insertion order and removes records', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = AppJsonStore(prefs);
+      await store.writeJsonList('diff', const [
+        {'id': 'a'},
+        {'id': 'b'},
+      ]);
+
+      await store.applyJsonDiff(
+        'diff',
+        upserts: const [
+          AppRecordMutation(id: 'new', position: 0, value: {'id': 'new'}),
+          AppRecordMutation(id: 'a', position: 1, value: {'id': 'a'}),
+          AppRecordMutation(id: 'b', position: 2, value: {'id': 'b'}),
+        ],
+        deletes: const [],
+      );
+
+      expect(store.readJsonList('diff'), [
+        {'id': 'new'},
+        {'id': 'a'},
+        {'id': 'b'},
+      ]);
+      await store.applyJsonDiff(
+        'diff',
+        upserts: const [
+          AppRecordMutation(id: 'new', position: 0, value: {'id': 'new'}),
+          AppRecordMutation(id: 'b', position: 1, value: {'id': 'b'}),
+        ],
+        deletes: const ['a'],
+      );
+      expect(store.readJsonList('diff'), [
+        {'id': 'new'},
+        {'id': 'b'},
+      ]);
+    });
+
     test(
       'corrupt json file does not crash open and falls back to legacy prefs or empty list',
       () async {

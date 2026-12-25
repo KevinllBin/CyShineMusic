@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/dio_factory.dart';
 import '../../core/api/music_api.dart';
+import '../../core/models/apple_music_service.dart';
 import '../../core/models/catalog_result.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
@@ -195,6 +196,54 @@ class SearchController extends Notifier<SearchState> {
             state.source == MusicSource.all &&
             state.keyword.trim().isNotEmpty) {
           unawaited(search(keyword: state.keyword, source: MusicSource.all));
+        }
+      },
+    );
+    ref.listen<AppleMusicService>(
+      settingsProvider.select((settings) => settings.appleMusicService),
+      (previous, next) {
+        if (previous == next) return;
+        final affectsCurrent =
+            state.source == MusicSource.am || state.source == MusicSource.all;
+        if (affectsCurrent) _activeRequest = Object();
+        _settingsRevision++;
+        _categoryPages.clear();
+        _accumulatedResponses.clear();
+        _inFlight.clear();
+        _responseCache.removeWhere(
+          (query, _) =>
+              query.source == MusicSource.am || query.source == MusicSource.all,
+        );
+        if (state.isSearchActive &&
+            affectsCurrent &&
+            state.keyword.trim().isNotEmpty) {
+          unawaited(search(keyword: state.keyword, source: state.source));
+        }
+      },
+    );
+    ref.listen<AppleMusicStorefront>(
+      settingsProvider.select((settings) => settings.appleMusicStorefront),
+      (previous, next) {
+        if (previous == next) return;
+        if (ref.read(settingsProvider).appleMusicService !=
+            AppleMusicService.ceru) {
+          return;
+        }
+        final affectsCurrent =
+            state.source == MusicSource.am || state.source == MusicSource.all;
+        if (affectsCurrent) _activeRequest = Object();
+        _settingsRevision++;
+        _categoryPages.clear();
+        _accumulatedResponses.clear();
+        _inFlight.clear();
+        _responseCache.removeWhere(
+          (query, _) =>
+              query.source == MusicSource.am || query.source == MusicSource.all,
+        );
+        if (state.isSearchActive &&
+            affectsCurrent &&
+            state.keyword.trim().isNotEmpty) {
+          unawaited(search(keyword: state.keyword, source: state.source));
         }
       },
     );

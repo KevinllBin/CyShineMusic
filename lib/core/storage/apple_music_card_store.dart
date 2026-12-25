@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/apple_music_service.dart';
+import '../music_sources/ikun_direct_source.dart';
 import '../sdk/catalog/apple_music_catalog.dart';
 import '../sdk/catalog/ceru_apple_music_client.dart';
+import '../sdk/catalog/ikun_apple_music_client.dart';
+import 'settings_store.dart';
 
 const appleMusicCardRequiredMessage = '请在设置 → 音源与网络 → Apple Music 中导入聆澜卡密';
 
@@ -21,11 +24,21 @@ final _appleMusicDioProvider = Provider<Dio>((ref) {
   return dio;
 });
 
-final appleMusicCatalogProvider = Provider<AppleMusicCatalog>(
-  (ref) => AppleMusicCatalog(ref.watch(_appleMusicDioProvider)),
-);
+final appleMusicCatalogProvider = Provider<AppleMusicCatalog>((ref) {
+  final storefront = ref.watch(
+    settingsProvider.select((s) => s.appleMusicStorefront),
+  );
+  return AppleMusicCatalog(
+    ref.watch(_appleMusicDioProvider),
+    storefront: storefront.code,
+  );
+});
 final ceruAppleMusicClientProvider = Provider<CeruAppleMusicClient>(
   (ref) => CeruAppleMusicClient(ref.watch(_appleMusicDioProvider)),
+);
+
+final ikunAppleMusicClientProvider = Provider<IkunAppleMusicClient>(
+  (ref) => IkunAppleMusicClient(ref.watch(ikunDirectClientProvider).postAppJson),
 );
 
 final ceruAppleMusicCardProvider =

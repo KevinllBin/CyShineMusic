@@ -86,6 +86,7 @@ class _IkunDirectSettingsDialogState
     final hasCard = ref.watch(
       ikunCardProvider.select((state) => state.valueOrNull != null),
     );
+    final colorScheme = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !_saving,
       child: prism.AlertDialog(
@@ -93,7 +94,11 @@ class _IkunDirectSettingsDialogState
         hasFields: true,
         actions: [
           if (hasCard)
-            TextButton(
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.errorContainer,
+                foregroundColor: colorScheme.onErrorContainer,
+              ),
               onPressed: _saving ? null : _clear,
               child: const Text('清除'),
             ),

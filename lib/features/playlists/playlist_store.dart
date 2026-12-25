@@ -7,11 +7,12 @@ import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/models/playlist_info.dart';
 import '../../core/storage/app_json_store.dart';
+import '../../core/storage/app_storage_keys.dart';
 import '../downloads/download_history_store.dart';
 import 'lx_playlist_import.dart';
 import 'playlist_models.dart';
 
-const String localPlaylistsStorageKey = 'local_playlists_v1';
+const String localPlaylistsStorageKey = appLocalPlaylistsStorageKey;
 
 class PlaylistStoreException implements Exception {
   const PlaylistStoreException(this.message);
@@ -23,17 +24,21 @@ class PlaylistStoreException implements Exception {
 }
 
 class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
-  late AppJsonStore _store;
+  late AppRecordStore _store;
+  List<LocalPlaylist> _persisted = const [];
   List<LocalPlaylist>? _preloaded;
   int _idSequence = 0;
 
   @override
   List<LocalPlaylist> build() {
-    _store = ref.read(appJsonStoreProvider);
+    _store = ref.read(appStorageProvider);
     final preloaded = _preloaded;
     _preloaded = null;
-    return preloaded ??
+    final result =
+        preloaded ??
         _decodeStoredPlaylists(_store.readJsonList(localPlaylistsStorageKey));
+    _persisted = List<LocalPlaylist>.unmodifiable(result);
+    return _persisted;
   }
 
   LocalPlaylist? byId(String id) {
@@ -522,8 +527,27 @@ class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
   }
 
   Future<void> _persist() {
-    final rows = [for (final playlist in state) playlist.toJson()];
-    return _store.writeJsonList(localPlaylistsStorageKey, rows);
+    final target = List<LocalPlaylist>.unmodifiable(state);
+    final diff = diffAppRecords(
+      previous: _persisted,
+      current: target,
+      idOf: (playlist) => playlist.id,
+      toJson: (playlist) => playlist.toJson(),
+    );
+    if (diff.isEmpty) return Future<void>.value();
+    return _persistDiff(diff, target);
+  }
+
+  Future<void> _persistDiff(
+    AppRecordDiff diff,
+    List<LocalPlaylist> target,
+  ) async {
+    await _store.applyJsonDiff(
+      localPlaylistsStorageKey,
+      upserts: diff.upserts,
+      deletes: diff.deletes,
+    );
+    _persisted = target;
   }
 }
 
@@ -536,7 +560,7 @@ final playlistStoreProvider = localPlaylistsProvider;
 
 /// Decode the desktop sidebar's library while the audio service starts. Only
 /// the first provider build consumes this snapshot; later builds read current data.
-Future<Override> preloadDesktopPlaylists(AppJsonStore store) async {
+Future<Override> preloadDesktopPlaylists(AppRecordStore store) async {
   final raw = store.readJsonList(localPlaylistsStorageKey);
   List<LocalPlaylist>? playlists = raw.isEmpty
       ? const []

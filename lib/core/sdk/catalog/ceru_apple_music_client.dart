@@ -104,6 +104,34 @@ class CeruAppleMusicClient {
     );
   }
 
+  Future<Map<String, dynamic>> getKeyTemplate(
+    String card, {
+    required String keyEndpoint,
+    required String adamId,
+    required String uri,
+  }) async {
+    if (!uri.startsWith('skd://')) {
+      throw const AppleMusicException('Apple Music 分片缺少密钥标识');
+    }
+    final endpoint = Uri.tryParse(keyEndpoint);
+    final keyUri = endpoint == null ? null : _origin.resolveUri(endpoint);
+    if (keyUri == null ||
+        keyUri.scheme != _origin.scheme ||
+        keyUri.host != _origin.host ||
+        keyUri.port != _origin.port ||
+        keyUri.userInfo.isNotEmpty) {
+      throw const AppleMusicException('聆澜返回了无效的 Apple Music 模板接口');
+    }
+    final targetMusicId = uri == 'skd://itunes.apple.com/P000000000/s1/e1'
+        ? '0'
+        : adamId;
+    return _request(
+      card,
+      keyUri,
+      body: {'source': 'am', 'musicId': targetMusicId, 'uri': uri},
+    );
+  }
+
   Future<LyricInfo> getLyric(String card, MusicInfo music) async {
     final data = await _request(
       card,

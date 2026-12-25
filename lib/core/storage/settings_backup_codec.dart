@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/dio_factory.dart';
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../services/storage_location.dart';
 import '../../theme/color_style.dart';
@@ -118,6 +119,8 @@ class SettingsBackupCodec {
       'checkForUpdatesOnStartup': current.checkForUpdatesOnStartup,
       'navigationMode': current.navigationMode.code,
       'networkAdapterMode': current.networkAdapterMode.code,
+      'appleMusicStorefront': current.appleMusicStorefront.code,
+      'appleMusicService': current.appleMusicService.code,
       'enabledSearchSources': [
         for (final source in current.enabledSearchSources) source.code,
       ],
@@ -284,6 +287,11 @@ class SettingsBackupCodec {
       networkAdapterMode: _backupNetworkAdapterMode(
         json,
         current.networkAdapterMode,
+      ),
+      appleMusicService: _backupAppleMusicService(json, current.appleMusicService),
+      appleMusicStorefront: _backupAppleMusicStorefront(
+        json,
+        current.appleMusicStorefront,
       ),
       enabledSearchSources: enabledSearchSources,
       defaultSearchSource: defaultSearchSource,
@@ -563,6 +571,32 @@ class SettingsBackupCodec {
     return NetworkAdapterMode.fromCode(value);
   }
 
+  static AppleMusicStorefront _backupAppleMusicStorefront(
+    Map<String, dynamic> json,
+    AppleMusicStorefront current,
+  ) {
+    if (!json.containsKey('appleMusicStorefront')) return current;
+    final value = json['appleMusicStorefront'];
+    if (value is! String ||
+        !AppleMusicStorefront.values.any((sf) => sf.code == value)) {
+      throw const FormatException('配置字段 appleMusicStorefront 无效');
+    }
+    return AppleMusicStorefront.fromCode(value);
+  }
+
+  static AppleMusicService _backupAppleMusicService(
+    Map<String, dynamic> json,
+    AppleMusicService current,
+  ) {
+    if (!json.containsKey('appleMusicService')) return current;
+    final value = json['appleMusicService'];
+    if (value is! String ||
+        !AppleMusicService.values.any((service) => service.code == value)) {
+      throw const FormatException('配置字段 appleMusicService 无效');
+    }
+    return AppleMusicService.fromCode(value);
+  }
+
   static OnlinePlaybackQuality _backupOnlineQuality(
     Map<String, dynamic> json,
     String key,
@@ -574,7 +608,8 @@ class SettingsBackupCodec {
         !OnlinePlaybackQuality.values.any((quality) => quality.code == value)) {
       throw FormatException('配置字段 $key 无效');
     }
-    return OnlinePlaybackQuality.fromCode(value);
+    return normalizeOnlinePlaybackQuality(
+      OnlinePlaybackQuality.fromCode(value),
+    );
   }
-
 }
