@@ -14,16 +14,23 @@ import '../internal/builders.dart';
 import '../internal/format.dart';
 
 class AppleMusicCatalog {
-  AppleMusicCatalog(this._dio);
+  AppleMusicCatalog(this._dio, {String storefront = 'cn'})
+    : storefront = _normalizeStorefront(storefront);
 
   final Dio _dio;
+  final String storefront;
   static const _webOrigin = 'https://music.apple.com';
   static const _catalogHost = 'amp-api.music.apple.com';
-  static const _storefront = 'cn';
-  static const _catalogRoot = '/v1/catalog/$_storefront';
+  String get _catalogRoot => '/v1/catalog/$storefront';
   static const _webUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+  static final _storefrontPattern = RegExp(r'^[a-z]{2}$');
+
+  static String _normalizeStorefront(String value) {
+    final normalized = value.trim().toLowerCase();
+    return _storefrontPattern.hasMatch(normalized) ? normalized : 'cn';
+  }
   static final _catalogId = RegExp(r'^\d+$');
   static final _playlistId = RegExp(r'^pl\.[A-Za-z0-9._-]+$');
   static final _webScript = RegExp(
@@ -177,7 +184,7 @@ class AppleMusicCatalog {
     return _map(_map(result['results'])[type]);
   }
 
-  static Uri _catalogUri(String path, [Map<String, String>? query]) =>
+  Uri _catalogUri(String path, [Map<String, String>? query]) =>
       Uri.https(_catalogHost, '$_catalogRoot/$path', query);
 
   Future<Map<String, dynamic>> _catalogGet(
@@ -228,7 +235,7 @@ class AppleMusicCatalog {
   }
 
   Future<String> _fetchToken() async {
-    final page = await _webText('$_webOrigin/$_storefront/browse');
+    final page = await _webText('$_webOrigin/$storefront/browse');
     final script = _webScript.firstMatch(page)?.group(1);
     if (script == null) {
       throw const AppleMusicException('无法定位 Apple Music 网页资源');

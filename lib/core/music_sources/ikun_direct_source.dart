@@ -12,8 +12,12 @@ import '../app_info.dart';
 import '../models/enums.dart';
 import '../models/music_info.dart';
 import '../models/music_url.dart';
+import 'apple_cbcs_decoder.dart';
+import 'apple_cbcs_stream_server.dart';
+import 'cenc_stream_server.dart';
 import 'music_source_models.dart';
 import 'qmc2_stream_server.dart';
+import 'temari_ffi_decryptor.dart';
 
 const _ikunBaseUrl = 'https://c.wwwweb.top';
 const _ikunKeyVersion = 2;
@@ -51,6 +55,15 @@ const _ikunKgQualities = <Quality>[
   Quality.k320,
   Quality.k128,
 ];
+const _ikunQsQualities = <Quality>[
+  Quality.atmos,
+  Quality.hires,
+  Quality.flac24bit,
+  Quality.flac,
+  Quality.k320,
+  Quality.k128,
+];
+const _ikunAmQualities = kAppleMusicQualities;
 
 final ikunDirectSource = MusicSourceRecord(
   id: kIkunDirectSourceId,
@@ -67,6 +80,8 @@ final ikunDirectSource = MusicSourceRecord(
     MusicSource.tx: _ikunTxQualities,
     MusicSource.kg: _ikunKgQualities,
     MusicSource.kw: _ikunTxQualities,
+    MusicSource.qs: _ikunQsQualities,
+    MusicSource.am: _ikunAmQualities,
   },
 );
 
@@ -85,11 +100,19 @@ final _ikunDioProvider = Provider<Dio>((ref) {
 });
 
 final ikunDirectClientProvider = Provider<IkunDirectClient>((ref) {
-  final server = Qmc2StreamServer();
-  ref.onDispose(() => unawaited(server.dispose()));
+  final qmcServer = Qmc2StreamServer();
+  final cencServer = CencStreamServer();
+  final appleCbcsServer = AppleCbcsStreamServer();
+  ref.onDispose(() {
+    unawaited(qmcServer.dispose());
+    unawaited(cencServer.dispose());
+    unawaited(appleCbcsServer.dispose());
+  });
   return IkunDirectClient(
     dio: ref.watch(_ikunDioProvider),
-    streamServer: server,
+    streamServer: qmcServer,
+    cencServer: cencServer,
+    appleCbcsServer: appleCbcsServer,
     appVersion: ref.watch(appVersionProvider),
   );
 });
@@ -98,12 +121,18 @@ class IkunDirectClient {
   IkunDirectClient({
     required Dio dio,
     required Qmc2StreamServer streamServer,
+    CencStreamServer? cencServer,
+    AppleCbcsStreamServer? appleCbcsServer,
     required this.appVersion,
   }) : _dio = dio,
-       _streamServer = streamServer;
+       _streamServer = streamServer,
+       _cencServer = cencServer ?? CencStreamServer(),
+       _appleCbcsServer = appleCbcsServer ?? AppleCbcsStreamServer();
 
   final Dio _dio;
   final Qmc2StreamServer _streamServer;
+  final CencStreamServer _cencServer;
+  final AppleCbcsStreamServer _appleCbcsServer;
   final String appVersion;
   _IkunSession? _session;
   Future<_IkunSession>? _openingSession;
@@ -141,6 +170,56 @@ class IkunDirectClient {
       Quality.tryFromCode(body['quality']?.toString() ?? '') ?? quality,
     );
     final ekey = body['ekey']?.toString().trim() ?? '';
+    if (platform == 'qs' && ekey.isNotEmpty) {
+      final registered = await _cencServer.register(
+        upstreamUrl: rawUrl,
+        cekHex: ekey,
+        headers: const {'Referer': 'https://www.douyin.com/'},
+      );
+      final token = Uri.parse(registered.url).pathSegments.first.split('.').first;
+      var released = false;
+      return MusicUrl(
+        url: registered.url,
+        type: responseQuality,
+        fileName: 'stream.${registered.extension}',
+        release: () async {
+          if (released) return;
+          released = true;
+          await _cencServer.release(token);
+        },
+      );
+    }
+    if (platform == 'am') {
+      final adamIdText = body['adamId']?.toString().trim() ?? '';
+      final adamId = adamIdText.isEmpty ? musicId : adamIdText;
+      final codec = body['codec']?.toString().trim();
+      final rawKeyEndpoint = body['keyEndpoint']?.toString().trim() ?? '';
+      final keyEndpoint = rawKeyEndpoint.startsWith('/')
+          ? rawKeyEndpoint
+          : '/app/key';
+      final localUrl = await _appleCbcsServer.register(
+        playlistUrl: rawUrl,
+        codec: codec,
+        fetchTemplate: (uri) => _fetchAppleMusicTemplate(
+          keyEndpoint: keyEndpoint,
+          adamId: adamId,
+          uri: uri,
+          card: card,
+        ),
+      );
+      final token = Uri.parse(localUrl).pathSegments.first.split('.').first;
+      var released = false;
+      return MusicUrl(
+        url: localUrl,
+        type: responseQuality,
+        fileName: 'stream.m4a',
+        release: () async {
+          if (released) return;
+          released = true;
+          await _appleCbcsServer.release(token);
+        },
+      );
+    }
     if (ekey.isNotEmpty && (platform == 'qq' || platform == 'kuwo')) {
       final extension = _streamExtension(
         body['format']?.toString() ?? '',
@@ -171,6 +250,11 @@ class IkunDirectClient {
       fileName: _fileNameFromUrl(rawUrl),
     );
   }
+
+  Future<Map<String, dynamic>> postAppJson({
+    required String path,
+    required Map<String, dynamic> body,
+  }) => _request(path: path, body: body);
 
   Future<Map<String, dynamic>> _request({
     required String path,
@@ -340,11 +424,43 @@ class IkunDirectClient {
     );
   }
 
+  Future<AppleTemplateDecryptor> _fetchAppleMusicTemplate({
+    required String keyEndpoint,
+    required String adamId,
+    required String uri,
+    required String card,
+  }) async {
+    final targetMusicId = uri == 'skd://itunes.apple.com/P000000000/s1/e1'
+        ? '0'
+        : adamId;
+    final body = await _request(
+      path: keyEndpoint,
+      body: {
+        'source': 'am',
+        'musicId': targetMusicId,
+        'uri': uri,
+        'authst': card,
+      },
+    );
+    if ((body['code'] as num?)?.toInt() != 200) {
+      throw IkunDirectException(
+        body['message']?.toString() ?? body['msg']?.toString() ?? '获取密钥失败',
+      );
+    }
+    final data = body['data'];
+    if (data is! Map) {
+      throw const IkunDirectException('密钥响应缺少 data');
+    }
+    return parseAppleTemplateDecryptor(Map<String, dynamic>.from(data));
+  }
+
   static String? _platformFor(MusicSource source) => switch (source) {
     MusicSource.wy => 'wyy',
     MusicSource.tx => 'qq',
     MusicSource.kg => 'kugou',
     MusicSource.kw => 'kuwo',
+    MusicSource.qs => 'qs',
+    MusicSource.am => 'am',
     _ => null,
   };
 
@@ -360,6 +476,13 @@ class IkunDirectClient {
   }
 
   static String _wireQuality(MusicSource source, Quality quality) {
+    if (source == MusicSource.am) {
+      return switch (quality) {
+        Quality.master || Quality.hires || Quality.flac24bit => 'hires',
+        Quality.flac || Quality.ape || Quality.wav => 'flac',
+        _ => '320k',
+      };
+    }
     if (quality == Quality.flac24bit) return 'hires';
     if (source != MusicSource.wy) return quality.code;
     return switch (quality) {

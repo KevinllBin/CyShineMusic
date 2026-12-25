@@ -14,6 +14,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_info.dart';
 import '../../core/api/dio_factory.dart';
+import '../../core/models/apple_music_service.dart';
 import '../../core/models/enums.dart';
 import '../../core/music_sources/music_source_controller.dart';
 import '../../core/services/permission_service.dart';
@@ -145,7 +146,55 @@ class SettingsPage extends ConsumerWidget {
                                 destination: '/settings/sources',
                               ),
                               const IkunDirectSettingsAction(),
-                              if (!isWindows) const AppleMusicSettingsAction(),
+                              SettingsMenuAction(
+                                key: const ValueKey('apple-music-service-menu'),
+                                menuId: 'apple-music-service-menu',
+                                icon: Icons.library_music_outlined,
+                                title: 'Apple Music 服务',
+                                options: [
+                                  for (final service
+                                      in AppleMusicService.values)
+                                    SettingsMenuOption(
+                                      id: service.code,
+                                      label: service.label,
+                                      selected:
+                                          service == settings.appleMusicService,
+                                      onSelected: () => ref
+                                          .read(settingsProvider.notifier)
+                                          .setAppleMusicService(service),
+                                    ),
+                                ],
+                              ),
+                              if (settings.appleMusicService ==
+                                  AppleMusicService.ceru)
+                                const AppleMusicSettingsAction(),
+                              if (settings.appleMusicService ==
+                                  AppleMusicService.ceru)
+                                SettingsMenuAction(
+                                  key: const ValueKey(
+                                    'apple-music-storefront-menu',
+                                  ),
+                                  menuId: 'apple-music-storefront-menu',
+                                  icon: Icons.public_rounded,
+                                  title: 'Apple Music 曲库地区',
+                                  options: [
+                                    for (final storefront
+                                        in AppleMusicStorefront.values)
+                                      SettingsMenuOption(
+                                        id: storefront.code,
+                                        label:
+                                            '${storefront.label} (${storefront.code.toUpperCase()})',
+                                        selected:
+                                            storefront ==
+                                            settings.appleMusicStorefront,
+                                        onSelected: () => ref
+                                            .read(settingsProvider.notifier)
+                                            .setAppleMusicStorefront(
+                                              storefront,
+                                            ),
+                                      ),
+                                  ],
+                                ),
                               if (!isWindows)
                                 SettingsSwitchAction(
                                   key: const ValueKey(
@@ -211,8 +260,7 @@ class SettingsPage extends ConsumerWidget {
                                 multiSelect: true,
                                 options: [
                                   for (final source in kManageableSearchSources)
-                                    if (!isWindows || source != MusicSource.am)
-                                      SettingsMenuOption(
+                                    SettingsMenuOption(
                                         id: source.code,
                                         label: source.label,
                                         selected: settings.enabledSearchSources
@@ -240,8 +288,7 @@ class SettingsPage extends ConsumerWidget {
                                 title: '默认搜索平台',
                                 options: [
                                   for (final source in kSearchSources)
-                                    if (!isWindows || source != MusicSource.am)
-                                      SettingsMenuOption(
+                                    SettingsMenuOption(
                                         id: source.code,
                                         label: source == MusicSource.all
                                             ? '全平台'
@@ -288,7 +335,7 @@ class SettingsPage extends ConsumerWidget {
                                 title: '在线播放音质',
                                 options: [
                                   for (final quality
-                                      in OnlinePlaybackQuality.values)
+                                      in kOnlinePlaybackQualityOptions)
                                     SettingsMenuOption(
                                       id: quality.code,
                                       label: quality.label,
@@ -412,7 +459,7 @@ class SettingsPage extends ConsumerWidget {
                                 title: '批量下载音质',
                                 options: [
                                   for (final quality
-                                      in OnlinePlaybackQuality.values)
+                                      in kOnlinePlaybackQualityOptions)
                                     SettingsMenuOption(
                                       id: quality.code,
                                       label: quality.label,

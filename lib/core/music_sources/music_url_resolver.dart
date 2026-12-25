@@ -1,16 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../models/music_info.dart';
 import '../models/music_url.dart';
 import '../services/app_logger.dart';
+import '../storage/ikun_card_store.dart';
+import '../storage/settings_store.dart';
+import 'apple_music_resolver.dart';
+import 'ikun_direct_source.dart';
 import 'music_source_controller.dart';
 import 'music_source_models.dart';
 import 'music_source_runtime.dart';
 import 'music_source_store.dart';
-import 'apple_music_resolver.dart';
-import '../storage/ikun_card_store.dart';
-import 'ikun_direct_source.dart';
 
 typedef MusicSourceUrlConsumer<T> =
     Future<T> Function(MusicSourceRecord source, MusicUrl url);
@@ -54,12 +56,24 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
   @override
   Future<Quality> highestQualityFor(MusicInfo music) async {
     if (music.source == MusicSource.am) {
-      return highestAppleMusicQuality(_ref, music);
+      final amService = _ref.read(settingsProvider).appleMusicService;
+      if (amService == AppleMusicService.ceru) {
+        return highestAppleMusicQuality(_ref, music);
+      }
+      final ikunCard = await _readIkunCard();
+      if (ikunCard == null) {
+        throw const AppleMusicException(ikunCardRequiredMessage);
+      }
+      return music.sortedQualities
+              .map((q) => q.type)
+              .where(kAppleMusicQualities.contains)
+              .firstOrNull ??
+          Quality.flac;
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
     final enabled = [
-      ...sourceState.enabledRecords,
       if (await _hasIkunCard()) ikunDirectSource,
+      ...sourceState.enabledRecords,
     ];
     if (enabled.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');
@@ -89,21 +103,98 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
     bool Function(Object error)? shouldFallbackOnConsumerError,
   }) async {
     if (music.source == MusicSource.am) {
-      return useAppleMusic(
-        _ref,
-        music: music,
-        quality: quality,
-        use: use,
-        excludedSourceIds: excludedSourceIds,
-        isCancelled: isCancelled,
-        shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
-      );
+      final amService = _ref.read(settingsProvider).appleMusicService;
+      if (amService == AppleMusicService.ceru) {
+        return useAppleMusic(
+          _ref,
+          music: music,
+          quality: quality,
+          use: use,
+          excludedSourceIds: excludedSourceIds,
+          isCancelled: isCancelled,
+          shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
+        );
+      }
+      final ikunCard = await _readIkunCard();
+      if (ikunCard == null) {
+        throw const AppleMusicException(ikunCardRequiredMessage);
+      }
+      final normalized = switch (quality) {
+        Quality.master || Quality.hires || Quality.flac24bit => Quality.hires,
+        Quality.flac || Quality.ape || Quality.wav => Quality.flac,
+        _ => Quality.k320,
+      };
+      final failures = <MusicSourceAttemptFailure>[];
+      final attemptedSourceIds = <String>[];
+      for (final candidate in kAppleMusicQualities.skip(
+        kAppleMusicQualities.indexOf(normalized),
+      )) {
+        if (isCancelled?.call() ?? false) {
+          throw const MusicSourceFallbackCancelledException();
+        }
+        if (candidate == normalized &&
+            excludedSourceIds.contains(kIkunDirectSourceId)) {
+          continue;
+        }
+        attemptedSourceIds.add(kIkunDirectSourceId);
+        MusicUrl? resolved;
+        var consumerStarted = false;
+        try {
+          resolved = await _ref
+              .read(ikunDirectClientProvider)
+              .resolve(music: music, quality: candidate, card: ikunCard);
+          if (isCancelled?.call() ?? false) {
+            await resolved.release?.call();
+            throw const MusicSourceFallbackCancelledException();
+          }
+          consumerStarted = true;
+          final value = await use(ikunDirectSource, resolved);
+          if (isCancelled?.call() ?? false) {
+            await resolved.release?.call();
+            throw const MusicSourceFallbackCancelledException();
+          }
+          return MusicSourceFallbackResult(
+            source: ikunDirectSource,
+            value: value,
+            attemptedSourceIds: List.unmodifiable(attemptedSourceIds),
+          );
+        } on MusicSourceFallbackCancelledException {
+          rethrow;
+        } catch (error, stackTrace) {
+          if (!consumerStarted) {
+            await resolved?.release?.call();
+          } else {
+            await resolved?.release?.call();
+            if (shouldFallbackOnConsumerError != null &&
+                !shouldFallbackOnConsumerError(error)) {
+              rethrow;
+            }
+          }
+          failures.add(
+            MusicSourceAttemptFailure(
+              source: ikunDirectSource,
+              quality: candidate,
+              error: error,
+            ),
+          );
+          await AppLogger.write(
+            'music-source',
+            'fallback failed source=${ikunDirectSource.name} '
+                'quality=${candidate.code} song=${music.name}: $error\n'
+                '$stackTrace',
+          );
+          if (isCancelled?.call() ?? false) {
+            throw const MusicSourceFallbackCancelledException();
+          }
+        }
+      }
+      throw MusicSourceFallbackException(failures);
     }
     final sourceState = await _ref.read(musicSourceControllerProvider.future);
     final ikunCard = await _readIkunCard();
     final enabledRecords = [
-      ...sourceState.enabledRecords,
       if (ikunCard != null) ikunDirectSource,
+      ...sourceState.enabledRecords,
     ];
     if (enabledRecords.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');

@@ -23,6 +23,26 @@ enum MusicSource {
   }
 }
 
+enum AppleMusicStorefront {
+  hk('hk', '中国香港'),
+  cn('cn', '中国大陆'),
+  tw('tw', '中国台湾'),
+  us('us', '美国'),
+  jp('jp', '日本');
+
+  const AppleMusicStorefront(this.code, this.label);
+  final String code;
+  final String label;
+
+  static AppleMusicStorefront fromCode(String? code) {
+    final normalized = code?.trim().toLowerCase();
+    for (final value in values) {
+      if (value.code == normalized) return value;
+    }
+    return hk;
+  }
+}
+
 const List<MusicSource> kSearchSources = [
   MusicSource.all,
   ...kManageableSearchSources,
@@ -185,11 +205,22 @@ const List<Quality> kQualityRank = [
 
 const kAppleMusicQualities = [Quality.hires, Quality.flac, Quality.k320];
 
+/// Cross-platform playback preference.
+///
+/// The first option keeps source and song capability negotiation automatic.
+/// The remaining options are common quality tiers shared by the built-in
+/// platforms and custom sources. Format-specific lossless variants such as
+/// WAV and APE remain represented by [Quality], but are intentionally not
+/// global preferences because they are not consistently available everywhere.
 enum OnlinePlaybackQuality {
-  highest('highest', '最高可用', '自动选择歌曲提供的最高音质', null),
+  highest('highest', '最高可用', '自动选择音源和歌曲提供的最高档位', null),
+  master('master', '母带', '优先母带，不可用时向下兼容', Quality.master),
+  atmosPlus('atmos_plus', 'Atmos+', '优先 Atmos+，不可用时向下兼容', Quality.atmosPlus),
+  atmos('atmos', 'Atmos', '优先 Atmos，不可用时向下兼容', Quality.atmos),
   hires('hires', 'Hi-Res', '优先 Hi-Res，不可用时向下兼容', Quality.hires),
-  lossless('flac', '无损 FLAC', '优先无损，不可用时向下兼容', Quality.flac),
+  lossless('flac', '无损', '优先无损音质，不可用时向下兼容', Quality.flac),
   high('320k', '高品质 320K', '优先 320K，不可用时向下兼容', Quality.k320),
+  medium('192k', '较高品质 192K', '优先 192K，不可用时向下兼容', Quality.k192),
   standard('128k', '标准 128K', '节省流量，优先使用 128K', Quality.k128);
 
   const OnlinePlaybackQuality(
@@ -211,3 +242,25 @@ enum OnlinePlaybackQuality {
     return highest;
   }
 }
+
+/// Global preferences shown in Playback and Downloads settings.
+///
+/// Hi-Res remains a supported per-song quality when a platform advertises it,
+/// but it is excluded from the cross-platform default menu because QQ often
+/// omits a usable Hi-Res size and then falls back to lossless FLAC.
+const List<OnlinePlaybackQuality> kOnlinePlaybackQualityOptions = [
+  OnlinePlaybackQuality.highest,
+  OnlinePlaybackQuality.master,
+  OnlinePlaybackQuality.atmosPlus,
+  OnlinePlaybackQuality.atmos,
+  OnlinePlaybackQuality.lossless,
+  OnlinePlaybackQuality.high,
+  OnlinePlaybackQuality.medium,
+  OnlinePlaybackQuality.standard,
+];
+
+OnlinePlaybackQuality normalizeOnlinePlaybackQuality(
+  OnlinePlaybackQuality quality,
+) => quality == OnlinePlaybackQuality.hires
+    ? OnlinePlaybackQuality.lossless
+    : quality;

@@ -8,23 +8,24 @@ import '../models/batch_download_task.dart';
 import '../models/enums.dart';
 import '../models/music_info.dart';
 import '../storage/app_json_store.dart';
+import '../storage/app_storage_keys.dart';
 import 'app_logger.dart';
 import 'download_service.dart';
 
 export '../models/batch_download_task.dart';
 
-const batchDownloadStorageKey = 'batch_download_tasks_v1';
+const batchDownloadStorageKey = appBatchDownloadStorageKey;
 
 class BatchDownloadController extends Notifier<List<BatchDownloadTask>> {
   final Map<(String, int), CancelToken> _active = {};
-  late AppJsonStore _store;
+  late AppRecordStore _store;
   var _sequence = 0;
   var _disposed = false;
 
   @override
   List<BatchDownloadTask> build() {
     _disposed = false;
-    _store = ref.read(appJsonStoreProvider);
+    _store = ref.read(appStorageProvider);
     ref.onDispose(() {
       _disposed = true;
       for (final token in _active.values) {
@@ -147,11 +148,11 @@ class BatchDownloadController extends Notifier<List<BatchDownloadTask>> {
   void _persist() {
     final rows = [for (final task in state) task.toJson()];
     unawaited(
-      _store
-          .writeJsonList(batchDownloadStorageKey, rows)
-          .catchError((Object error) {
-            return AppLogger.write('batch-download', 'save FAIL: $error');
-          }),
+      _store.writeJsonList(batchDownloadStorageKey, rows).catchError((
+        Object error,
+      ) {
+        return AppLogger.write('batch-download', 'save FAIL: $error');
+      }),
     );
   }
 

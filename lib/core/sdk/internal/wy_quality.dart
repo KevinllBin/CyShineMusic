@@ -35,6 +35,9 @@ List<QualityOption> parseWySearchQualityOptions(Map song) {
   if (maxbr == 999000 || maxbr == 320000) {
     add(Quality.k320, (song['h'] as Map?)?['size']);
   }
+  if (maxbr == 999000 || maxbr == 320000 || maxbr == 192000) {
+    add(Quality.k192, (song['m'] as Map?)?['size']);
+  }
   if (maxbr == 999000 ||
       maxbr == 320000 ||
       maxbr == 192000 ||

@@ -12,11 +12,19 @@ import '../models/music_url.dart';
 import '../sdk/catalog/ceru_apple_music_client.dart';
 import '../services/app_logger.dart';
 import '../storage/apple_music_card_store.dart';
+import 'apple_cbcs_stream_server.dart';
 import 'music_source_models.dart';
 import 'music_url_resolver.dart';
+import 'temari_ffi_decryptor.dart';
 
 const _logScope = 'music-source-apple';
 const _ceruRetryTimeout = Duration(seconds: 10);
+
+final ceruAppleCbcsServerProvider = Provider<AppleCbcsStreamServer>((ref) {
+  final server = AppleCbcsStreamServer();
+  ref.onDispose(() => unawaited(server.dispose()));
+  return server;
+});
 
 final _ceruSource = MusicSourceRecord(
   id: 'builtin-ceru-apple-music',
@@ -133,18 +141,52 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
           unawaited(release!());
         }
       });
-      final url = await Future.any([
-        AppleMusicStream.prepare(
-          id: id,
-          url: media.url,
-          adamId: media.adamId,
-          keyEndpoint: media.keyEndpoint,
-          card: card,
+      String url;
+      try {
+        url = await Future.any([
+          AppleMusicStream.prepare(
+            id: id,
+            url: media.url,
+            adamId: media.adamId,
+            keyEndpoint: media.keyEndpoint,
+            card: card,
+            codec: media.codec,
+            onTimings: (timings) => preparationTimings = timings,
+          ),
+          cancelled.future,
+        ]).timeout(const Duration(seconds: 95));
+      } on MissingPluginException {
+        cancellation.cancel();
+        if (isCancelled?.call() ?? false) {
+          throw const MusicSourceFallbackCancelledException();
+        }
+        final server = ref.read(ceruAppleCbcsServerProvider);
+        url = await server.register(
+          playlistUrl: media.url,
           codec: media.codec,
-          onTimings: (timings) => preparationTimings = timings,
-        ),
-        cancelled.future,
-      ]).timeout(const Duration(seconds: 95));
+          isCancelled: isCancelled,
+          fetchTemplate: (uri) async {
+            final templateData = await ceru.getKeyTemplate(
+              card,
+              keyEndpoint: media.keyEndpoint,
+              adamId: media.adamId,
+              uri: uri,
+            );
+            return parseAppleTemplateDecryptor(templateData);
+          },
+        );
+        final token = Uri.parse(url).pathSegments.first.split('.').first;
+        var dartClosed = false;
+        release = () async {
+          if (dartClosed) return;
+          dartClosed = true;
+          await server.release(token);
+        };
+        if (isCancelled?.call() ?? false) {
+          await release();
+          throw const MusicSourceFallbackCancelledException();
+        }
+      }
       cancellation.cancel();
       if (isCancelled?.call() ?? false) {
         throw const MusicSourceFallbackCancelledException();
@@ -156,7 +198,12 @@ Future<MusicSourceFallbackResult<T>> useAppleMusic<T>(
           '${_timingFields(preparationTimings)}',
         ),
       );
-      final resolved = MusicUrl(url: url, type: candidate, release: release);
+      final resolved = MusicUrl(
+        url: url,
+        type: candidate,
+        fileName: 'stream.m4a',
+        release: release,
+      );
       stage = 'consumer';
       elapsed.reset();
       final value = await use(_ceruSource, resolved);

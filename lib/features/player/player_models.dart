@@ -68,10 +68,24 @@ class PlayerTrack {
   }) {
     final catalogueOptions = music.sortedQualities;
     final catalogueQualities = catalogueOptions.map((item) => item.type);
-    final qualities =
+    final declaredQualities =
         music.source == MusicSource.am && catalogueOptions.isNotEmpty
         ? catalogueQualities
         : availableQualities ?? catalogueQualities;
+    // A source capability declaration can include Hi-Res even when the song
+    // catalogue reports no usable high-resolution size. Keep source-declared
+    // qualities for sources with no catalogue metadata, while hiding that
+    // misleading option when the catalogue has already provided a quality
+    // list without Hi-Res.
+    final qualities = catalogueOptions.isNotEmpty
+        ? declaredQualities.where(
+            (quality) =>
+                (quality != Quality.hires && quality != Quality.flac24bit) ||
+                catalogueQualities.any(
+                  (item) => item == Quality.hires || item == Quality.flac24bit,
+                ),
+          )
+        : declaredQualities;
     final qualityOptions = _mergeQualityOptions(
       qualities,
       catalogueOptions,

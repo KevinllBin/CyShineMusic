@@ -12,12 +12,11 @@ import 'core/services/app_logger.dart';
 import 'core/services/desktop_window_service.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/services/app_font_service.dart';
-import 'core/services/batch_download_controller.dart';
+import 'core/storage/app_database.dart';
 import 'core/storage/app_json_store.dart';
+import 'core/storage/app_storage_keys.dart';
 import 'core/storage/settings_store.dart';
 import 'core/storage/windows_legacy_support_dir_migration.dart';
-import 'features/downloads/download_history_store.dart';
-import 'features/history/playback_history_store.dart';
 import 'features/player/player_audio_handler.dart';
 import 'features/player/player_controller.dart';
 import 'features/player/player_session_store.dart';
@@ -62,15 +61,10 @@ Future<void> _startApp() async {
   // Start the first-interaction shader work while the startup screen is still
   // visible. The liquid-glass menu otherwise compiles on the first right click.
   final prismWarmup = _prewarmPrismUi();
-  final jsonStoreReady = AppJsonStore.open(
-    prefs,
-    keys: const [
-      localPlaylistsStorageKey,
-      playbackHistoryStorageKey,
-      downloadHistoryStorageKey,
-      batchDownloadStorageKey,
-    ],
-  );
+  // SQLite is the canonical store. Legacy JSON/SharedPreferences data is
+  // imported once by AppDatabase.open. The old files remain available for a
+  // startup fallback while this migration settles.
+  final storageReady = _openAppStorage(prefs);
   final sessionReady = Platform.isWindows
       ? PlayerSessionStore.openWindows(prefs)
       : null;
@@ -95,9 +89,9 @@ Future<void> _startApp() async {
   if (DesktopWindowService.isSupported) {
     await DesktopWindowService.getMusicDirectory();
   }
-  final jsonStore = await jsonStoreReady;
+  final storage = await storageReady;
   final playlists = Platform.isWindows
-      ? await preloadDesktopPlaylists(jsonStore)
+      ? await preloadDesktopPlaylists(storage)
       : null;
   final session = await sessionReady;
   final container = ProviderContainer(
@@ -105,7 +99,7 @@ Future<void> _startApp() async {
       ?playlists,
       if (session != null)
         playerSessionStoreProvider.overrideWithValue(session),
-      appJsonStoreProvider.overrideWithValue(jsonStore),
+      appStorageProvider.overrideWithValue(storage),
       sharedPreferencesProvider.overrideWithValue(prefs),
       playerAudioHandlerProvider.overrideWithValue(audioHandler),
     ],
@@ -140,6 +134,31 @@ Future<void> _startApp() async {
       ),
     ),
   );
+}
+
+Future<AppRecordStore> _openAppStorage(SharedPreferences prefs) async {
+  Object? lastError;
+  StackTrace? lastStack;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await AppDatabase.open(prefs);
+    } catch (error, stack) {
+      lastError = error;
+      lastStack = stack;
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }
+  }
+
+  // A damaged or unavailable SQLite file must not prevent the player from
+  // starting. Keep the previous file-backed implementation as a fallback.
+  await AppLogger.recordUnhandledError(
+    'app-database-open',
+    lastError ?? StateError('SQLite failed to open'),
+    lastStack ?? StackTrace.empty,
+  );
+  return AppJsonStore.open(prefs, keys: appStorageKeys);
 }
 
 Future<void> _prewarmPrismUi() async {

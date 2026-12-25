@@ -20,8 +20,9 @@ List<QualityOption> availablePlaybackQualityOptions(PlayerTrack track) {
             QualityOption(type: quality),
         ]
       : track.availableQualityOptions;
-  // Source-declared qualities remain selectable even when catalogue sizes are
-  // absent. Size is optional metadata, not proof of source support.
+  // Source-declared qualities remain selectable when catalogue metadata is
+  // absent. Hi-Res is filtered earlier when its catalogue entry is absent,
+  // because source capability declarations can be optimistic.
   return allOptions;
 }
 

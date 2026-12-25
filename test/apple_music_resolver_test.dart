@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -12,13 +13,22 @@ import 'package:cy_shine_music/core/models/apple_music_service.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/models/online_collection_kind.dart';
 import 'package:cy_shine_music/core/models/search_category.dart';
+import 'package:cy_shine_music/core/music_sources/apple_cbcs_decoder.dart';
+import 'package:cy_shine_music/core/music_sources/apple_cbcs_stream_server.dart';
+import 'package:cy_shine_music/core/music_sources/apple_music_resolver.dart';
+import 'package:cy_shine_music/core/music_sources/ikun_direct_source.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_controller.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_models.dart';
 import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
+import 'package:cy_shine_music/core/music_sources/qmc2_stream_server.dart';
+import 'package:cy_shine_music/core/models/music_info.dart';
+import 'package:cy_shine_music/core/models/music_url.dart';
 import 'package:cy_shine_music/core/sdk/catalog/apple_music_catalog.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ceru_apple_music_client.dart';
+import 'package:cy_shine_music/core/sdk/catalog/ikun_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
 import 'package:cy_shine_music/core/storage/apple_music_card_store.dart';
+import 'package:cy_shine_music/core/storage/ikun_card_store.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/search/search_controller.dart';
 
@@ -60,7 +70,7 @@ void main() {
   }
 
   test(
-    'upgrades use only current or legacy Ceru cards regardless of the old selection',
+    'restores apple_music_service preference and keeps Ceru card migration',
     () async {
       SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});
       FlutterSecureStorage.setMockInitialValues({
@@ -74,6 +84,10 @@ void main() {
       );
       addTearDown(ref.dispose);
 
+      expect(
+        ref.read(settingsProvider).appleMusicService,
+        AppleMusicService.ikun,
+      );
       expect(
         await ref.read(ceruAppleMusicCardProvider.future),
         'fixture-old-ceru',
@@ -91,6 +105,10 @@ void main() {
       await ref.read(ceruAppleMusicCardProvider.notifier).clear();
       ref.invalidate(ceruAppleMusicCardProvider);
       expect(await ref.read(ceruAppleMusicCardProvider.future), isNull);
+
+      await ref
+          .read(settingsProvider.notifier)
+          .setAppleMusicService(AppleMusicService.ceru);
       await expectLater(
         ref.read(musicUrlResolverProvider).highestQualityFor(_song),
         throwsA(
@@ -454,6 +472,454 @@ void main() {
       prepared.complete('http://127.0.0.1:12345/late.m4a');
     },
   );
+
+  test(
+    'Ceru falls back to pure-Dart CBCS server when native channel is absent',
+    () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_channel, null);
+
+      final fakeServer = _FakeCbcsServer();
+      final keyCalls = <Map<String, dynamic>>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              if (request.uri.path == '/api/music/url') {
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: <String, dynamic>{
+                      'code': 200,
+                      'adamId': '123',
+                      'codec': 'alac',
+                      'url': 'https://audio.example.com/media.m3u8',
+                      'keyEndpoint': '/api/music/key',
+                    },
+                  ),
+                );
+                return;
+              }
+              if (request.uri.path == '/api/music/key') {
+                final payload = Map<String, dynamic>.from(request.data as Map);
+                keyCalls.add(payload);
+                final isSentinel = payload['musicId'] == '0';
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: <String, dynamic>{
+                      'code': 200,
+                      'data': isSentinel
+                          ? {
+                              'arch': 'aes128cbc',
+                              'key': base64.encode(List<int>.filled(16, 1)),
+                              'iv': base64.encode(List<int>.filled(16, 2)),
+                            }
+                          : {
+                              'ctx': base64.encode(List<int>.filled(0x8000, 0)),
+                              'state': base64.encode(
+                                List<int>.filled(0x2000, 0),
+                              ),
+                              'rcx': '0x0',
+                              'rax': '0x0',
+                              'rdx': '0x0',
+                              'r9': '0x0',
+                              'rbp': '0x0',
+                            },
+                    },
+                  ),
+                );
+                return;
+              }
+              handler.reject(DioException(requestOptions: request));
+            },
+          ),
+        );
+      addTearDown(dio.close);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final ref = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          ceruAppleMusicCardProvider.overrideWith(_Card.new),
+          musicSourceControllerProvider.overrideWith(_NoJsSources.new),
+          ceruAppleMusicClientProvider.overrideWithValue(
+            CeruAppleMusicClient(dio),
+          ),
+          ceruAppleCbcsServerProvider.overrideWithValue(fakeServer),
+        ],
+      );
+      addTearDown(ref.dispose);
+      await ref.read(ceruAppleMusicCardProvider.future);
+
+      final result = await ref
+          .read(musicUrlResolverProvider)
+          .useFirstAvailable(
+            music: _song,
+            quality: Quality.flac,
+            use: (source, url) async {
+              expect(url.url, 'http://127.0.0.1:44444/tok123.m4a');
+              expect(url.fileName, 'stream.m4a');
+              await url.release!();
+              return source.id;
+            },
+          );
+      expect(result.value, 'builtin-ceru-apple-music');
+      expect(fakeServer.registeredUrl, 'https://audio.example.com/media.m3u8');
+      expect(fakeServer.registeredCodec, 'alac');
+      expect(fakeServer.releasedTokens, ['tok123']);
+      expect(keyCalls, [
+        {
+          'source': 'am',
+          'musicId': '0',
+          'uri': 'skd://itunes.apple.com/P000000000/s1/e1',
+        },
+        {
+          'source': 'am',
+          'musicId': '123',
+          'uri': 'skd://itunes.apple.com/P123/c1',
+        },
+      ]);
+    },
+  );
+
+  _registerStrictServiceIsolationTests();
+}
+
+void _registerStrictServiceIsolationTests() {
+  test(
+    'ceru mode strictly isolates search, lyrics, playback, and capabilities from ikun',
+    () async {
+      SharedPreferences.setMockInitialValues({'apple_music_service': 'ceru'});
+      final prefs = await SharedPreferences.getInstance();
+      var ikunPostCalls = 0;
+      var ikunResolveCalls = 0;
+      final fakeIkunDirect = _FakeIkunDirectClient(
+        onResolve: () {
+          ikunResolveCalls++;
+          throw StateError('ikun resolve must not be called in ceru mode');
+        },
+        onPost: () {
+          ikunPostCalls++;
+          throw StateError('ikun post must not be called in ceru mode');
+        },
+      );
+      final ceruFailDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              handler.reject(
+                DioException(
+                  requestOptions: request,
+                  type: DioExceptionType.connectionError,
+                ),
+              );
+            },
+          ),
+        );
+      addTearDown(ceruFailDio.close);
+
+      final ref = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          ceruAppleMusicCardProvider.overrideWith(_Card.new),
+          ikunCardProvider.overrideWith(_IkunCard.new),
+          musicSourceControllerProvider.overrideWith(_NoJsSources.new),
+          appleMusicCatalogProvider.overrideWithValue(
+            AppleMusicCatalog(_publicCatalogueDio()),
+          ),
+          ceruAppleMusicClientProvider.overrideWithValue(
+            CeruAppleMusicClient(ceruFailDio),
+          ),
+          ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
+          ikunAppleMusicClientProvider.overrideWithValue(
+            IkunAppleMusicClient(fakeIkunDirect.postAppJson),
+          ),
+        ],
+      );
+      addTearDown(ref.dispose);
+      await ref.read(musicSourceControllerProvider.future);
+      await ref.read(ceruAppleMusicCardProvider.future);
+      await ref.read(ikunCardProvider.future);
+
+      // Ceru failure must NOT fall back to ikun.
+      await expectLater(
+        ref
+            .read(musicUrlResolverProvider)
+            .useFirstAvailable(
+              music: _song,
+              quality: Quality.flac,
+              use: (_, _) async => fail('must not succeed'),
+            ),
+        throwsA(isA<MusicSourceFallbackException>()),
+      );
+      expect(ikunResolveCalls, 0);
+      expect(ikunPostCalls, 0);
+
+      // Removing Ceru card disables AM even while ikun card remains set (and wy stays available).
+      await ref.read(ceruAppleMusicCardProvider.notifier).clear();
+      expect(await ref.read(ceruAppleMusicCardProvider.future), isNull);
+      expect(await ref.read(ikunCardProvider.future), 'fixture-ikun');
+      final capabilities = ref.read(downloadCapabilitiesProvider).requireValue;
+      expect(capabilities.isAvailable(MusicSource.am), isFalse);
+      expect(capabilities.isAvailable(MusicSource.wy), isTrue);
+
+      await expectLater(
+        ref.read(musicUrlResolverProvider).highestQualityFor(_song),
+        throwsA(
+          isA<AppleMusicException>().having(
+            (e) => e.message,
+            'message',
+            appleMusicCardRequiredMessage,
+          ),
+        ),
+      );
+      expect((await ref.read(musicApiProvider).getLyric(musicInfo: _song)).lyric, isEmpty);
+      expect(ikunPostCalls, 0);
+    },
+  );
+
+  test(
+    'ikun mode strictly isolates search, details, lyrics, playback, and capabilities from ceru',
+    () async {
+      SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});
+      final prefs = await SharedPreferences.getInstance();
+      final ikunPaths = <String>[];
+      var ikunResolveCalls = 0;
+      var ceruHits = 0;
+      final ceruDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              ceruHits++;
+              handler.reject(
+                DioException(
+                  requestOptions: request,
+                  type: DioExceptionType.connectionError,
+                ),
+              );
+            },
+          ),
+        );
+      addTearDown(ceruDio.close);
+
+      final fakeIkunDirect = _FakeIkunDirectClient(
+        onResolve: () {
+          ikunResolveCalls++;
+          throw const IkunDirectException('ikun failed');
+        },
+        onPost: () {},
+        handler: ({required path, required body}) async {
+          ikunPaths.add(path);
+          if (path == '/app/search' && body['type'] == 'song') {
+            return {
+              'code': 200,
+              'hasNext': false,
+              'total': 1,
+              'data': [
+                {'id': '123', 'name': 'ikun 结果', 'artist': '歌手'},
+              ],
+            };
+          }
+          if (path == '/app/search' && body['type'] == 'album') {
+            return {
+              'code': 200,
+              'hasNext': false,
+              'total': 1,
+              'data': [
+                {'id': '456', 'name': 'ikun 专辑', 'artistName': '歌手'},
+              ],
+            };
+          }
+          if (path == '/app/album') {
+            return {
+              'code': 200,
+              'hasNext': false,
+              'total': 1,
+              'info': {'id': '456', 'name': 'ikun 专辑'},
+              'data': [
+                {'id': '123', 'name': 'ikun 曲目', 'artist': '歌手'},
+              ],
+            };
+          }
+          if (path == '/app/lyric') {
+            return {
+              'code': 200,
+              'data': {'lyric': '[00:01.000]ikun lyric'},
+            };
+          }
+          throw StateError('Unexpected ikun path $path');
+        },
+      );
+
+      final ref = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          ceruAppleMusicCardProvider.overrideWith(_Card.new),
+          ikunCardProvider.overrideWith(_IkunCard.new),
+          musicSourceControllerProvider.overrideWith(_NoJsSources.new),
+          appleMusicCatalogProvider.overrideWithValue(AppleMusicCatalog(ceruDio)),
+          ceruAppleMusicClientProvider.overrideWithValue(CeruAppleMusicClient(ceruDio)),
+          ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
+          ikunAppleMusicClientProvider.overrideWithValue(
+            IkunAppleMusicClient(fakeIkunDirect.postAppJson),
+          ),
+        ],
+      );
+      addTearDown(ref.dispose);
+      await ref.read(musicSourceControllerProvider.future);
+      await ref.read(ceruAppleMusicCardProvider.future);
+      await ref.read(ikunCardProvider.future);
+
+      final api = ref.read(musicApiProvider);
+      final songResp = await api.searchMusic(
+        keyword: 'test',
+        source: MusicSource.am,
+      );
+      expect(songResp.list.single.name, 'ikun 结果');
+
+      final albumResp = await api.searchContent(
+        keyword: 'test',
+        source: MusicSource.am,
+        category: SearchCategory.albums,
+      );
+      expect(albumResp.catalog[SearchCategory.albums]!.single.summary.name, 'ikun 专辑');
+
+      final albumDetail = await api.getCollection(
+        source: MusicSource.am,
+        id: '456',
+        kind: OnlineCollectionKind.album,
+      );
+      expect(albumDetail.tracks.single.name, 'ikun 曲目');
+
+      final playlistSearch = await api.searchContent(
+        keyword: 'test',
+        source: MusicSource.am,
+        category: SearchCategory.playlists,
+      );
+      expect(playlistSearch.catalog, isEmpty);
+      expect(playlistSearch.notices, isNotEmpty);
+
+      await expectLater(
+        api.parsePlaylist(input: 'pl.example', source: MusicSource.am),
+        throwsA(isA<AppleMusicException>()),
+      );
+
+      final lyric = await api.getLyric(musicInfo: _song);
+      expect(lyric.lyric, '[00:01.000]ikun lyric');
+
+      // ikun playback failure must NOT fall back to Ceru.
+      await expectLater(
+        ref
+            .read(musicUrlResolverProvider)
+            .useFirstAvailable(
+              music: _song,
+              quality: Quality.flac,
+              use: (_, _) async => fail('must not succeed'),
+            ),
+        throwsA(isA<MusicSourceFallbackException>()),
+      );
+      expect(ikunResolveCalls, greaterThan(0));
+      expect(ceruHits, 0);
+      expect(ikunPaths, containsAll(['/app/search', '/app/album', '/app/lyric']));
+
+      // Removing ikun card disables AM even while Ceru card remains set.
+      await ref.read(ikunCardProvider.notifier).clear();
+      expect(await ref.read(ceruAppleMusicCardProvider.future), 'fixture-ceru');
+      expect(
+        ref.read(downloadCapabilitiesProvider).requireValue.isAvailable(MusicSource.am),
+        isFalse,
+      );
+      await expectLater(
+        ref.read(musicUrlResolverProvider).highestQualityFor(_song),
+        throwsA(
+          isA<AppleMusicException>().having(
+            (e) => e.message,
+            'message',
+            ikunCardRequiredMessage,
+          ),
+        ),
+      );
+      expect((await ref.read(musicApiProvider).getLyric(musicInfo: _song)).lyric, isEmpty);
+      expect(ceruHits, 0);
+    },
+  );
+}
+
+class _IkunCard extends IkunCardStore {
+  @override
+  Future<String?> build() async => 'fixture-ikun';
+  @override
+  Future<void> clear() async {
+    state = const AsyncData(null);
+  }
+}
+
+class _FakeIkunDirectClient extends IkunDirectClient {
+  _FakeIkunDirectClient({
+    required this.onResolve,
+    required this.onPost,
+    this.handler,
+  }) : super(
+         dio: Dio(),
+         streamServer: Qmc2StreamServer(),
+         appVersion: '1.0.0',
+       );
+
+  final void Function() onResolve;
+  final void Function() onPost;
+  final IkunEncryptedPost? handler;
+
+  @override
+  Future<MusicUrl> resolve({
+    required MusicInfo music,
+    required Quality quality,
+    required String card,
+  }) async {
+    onResolve();
+    throw const IkunDirectException('unreachable');
+  }
+
+  @override
+  Future<Map<String, dynamic>> postAppJson({
+    required String path,
+    required Map<String, dynamic> body,
+  }) async {
+    onPost();
+    if (handler != null) return handler!(path: path, body: body);
+    throw const IkunDirectException('unreachable');
+  }
+}
+
+class _FakeCbcsServer extends AppleCbcsStreamServer {
+  String? registeredUrl;
+  String? registeredCodec;
+  final List<String> releasedTokens = [];
+
+  @override
+  Future<String> register({
+    required String playlistUrl,
+    String? codec,
+    required Future<AppleTemplateDecryptor> Function(String keyUri)
+    fetchTemplate,
+    bool Function()? isCancelled,
+  }) async {
+    registeredUrl = playlistUrl;
+    registeredCodec = codec;
+    final t1 = await fetchTemplate('skd://itunes.apple.com/P000000000/s1/e1');
+    final t2 = await fetchTemplate('skd://itunes.apple.com/P123/c1');
+    t1.dispose();
+    t2.dispose();
+    return 'http://127.0.0.1:44444/tok123.m4a';
+  }
+
+  @override
+  Future<void> release(String token) async {
+    releasedTokens.add(token);
+  }
 }
 
 class _Card extends AppleMusicCardStore {

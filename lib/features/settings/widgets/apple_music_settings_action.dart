@@ -16,10 +16,10 @@ class AppleMusicSettingsAction extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final card = ref.watch(ceruAppleMusicCardProvider);
     return SettingsAction(
-      icon: Icons.library_music_outlined,
-      title: 'Apple Music',
+      icon: Icons.key_rounded,
+      title: '聆澜卡密',
       value: card.when(
-        data: (value) => value == null ? '未导入聆澜卡密' : '聆澜',
+        data: (value) => value == null ? '未导入' : '已导入',
         loading: () => '正在读取',
         error: (_, _) => '读取失败',
       ),
@@ -75,18 +75,36 @@ class _AppleMusicSettingsDialogState
     Navigator.of(context).pop();
   }
 
+  Future<void> _clear() async {
+    if (_saving) return;
+    await ref.read(ceruAppleMusicCardProvider.notifier).clear();
+    if (!mounted) return;
+    showAppToast(context, '已清除聆澜卡密', type: AppToastType.success);
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasCard = ref.watch(
       ceruAppleMusicCardProvider.select((card) => card.valueOrNull != null),
     );
+    final colorScheme = Theme.of(context).colorScheme;
 
     return PopScope(
       canPop: !_saving,
       child: prism.AlertDialog(
-        title: 'Apple Music',
+        title: 'Apple Music · 聆澜',
         hasFields: true,
         actions: [
+          if (hasCard)
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.errorContainer,
+                foregroundColor: colorScheme.onErrorContainer,
+              ),
+              onPressed: _saving ? null : _clear,
+              child: const Text('清除'),
+            ),
           AppConfirmationButtons(
             onCancel: _saving ? null : () => Navigator.of(context).pop(),
             onConfirm: _saving || _input.text.trim().isEmpty ? null : _save,

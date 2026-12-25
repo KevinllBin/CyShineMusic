@@ -12,6 +12,7 @@ import '../services/desktop_window_service.dart';
 import '../services/storage_location.dart';
 import '../services/saf_storage.dart';
 import '../api/dio_factory.dart';
+import '../models/apple_music_service.dart';
 import '../models/enums.dart';
 import '../../theme/color_style.dart';
 import '../../theme/liquid_glass_mode.dart';
@@ -105,6 +106,8 @@ const String _kCheckForUpdatesOnStartupKey = 'check_for_updates_on_startup';
 const String _kUseNativeNavigationKey = 'use_native_navigation';
 const String _kNavigationModeKey = 'navigation_mode';
 const String _kNetworkAdapterModeKey = 'network_adapter_mode';
+const String _kAppleMusicStorefrontKey = 'apple_music_storefront';
+const String _kAppleMusicServiceKey = 'apple_music_service';
 const String _kEnabledSearchSourcesKey = 'enabled_search_source_codes';
 const String _kQishuiSearchAddedKey = 'qishui_search_added_v1';
 const String _kAppleMusicSearchAddedKey = 'apple_music_search_added_v1';
@@ -264,6 +267,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
           _prefs.getBool(_kCheckForUpdatesOnStartupKey) ?? true,
       navigationMode: _decodeNavigationMode(_prefs),
       networkAdapterMode: NetworkAdapterPreference.current,
+      appleMusicStorefront: AppleMusicStorefront.fromCode(
+        _prefs.getString(_kAppleMusicStorefrontKey),
+      ),
+      appleMusicService: AppleMusicService.fromCode(
+        _prefs.getString(_kAppleMusicServiceKey),
+      ),
       enabledSearchSources: enabledSearchSources,
       defaultSearchSource:
           _canStoreDefaultSearchSource(
@@ -278,11 +287,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _prefs.getStringList(_kDiscoverySourceOrderKey),
       ),
       platformButtonOnLeft: _prefs.getBool(_kPlatformButtonOnLeftKey) ?? false,
-      onlinePlaybackQuality: OnlinePlaybackQuality.fromCode(
-        _prefs.getString(_kOnlinePlaybackQualityKey),
+      onlinePlaybackQuality: normalizeOnlinePlaybackQuality(
+        OnlinePlaybackQuality.fromCode(
+          _prefs.getString(_kOnlinePlaybackQualityKey),
+        ),
       ),
-      batchDownloadQuality: OnlinePlaybackQuality.fromCode(
-        _prefs.getString(_kBatchDownloadQualityKey),
+      batchDownloadQuality: normalizeOnlinePlaybackQuality(
+        OnlinePlaybackQuality.fromCode(
+          _prefs.getString(_kBatchDownloadQualityKey),
+        ),
       ),
       showMiniLyrics: _prefs.getBool(_kShowMiniLyricsKey) ?? true,
       grooveShiftEnabled: _prefs.getBool(_kGrooveShiftEnabledKey) ?? false,
@@ -650,6 +663,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.setString(_kNavigationModeKey, next.navigationMode.code),
       _prefs.setBool(_kUseNativeNavigationKey, next.useNativeNavigation),
       _prefs.setString(_kNetworkAdapterModeKey, next.networkAdapterMode.code),
+      _prefs.setString(
+        _kAppleMusicStorefrontKey,
+        next.appleMusicStorefront.code,
+      ),
+      _prefs.setString(
+        _kAppleMusicServiceKey,
+        next.appleMusicService.code,
+      ),
       _prefs.setStringList(_kEnabledSearchSourcesKey, [
         for (final source in next.enabledSearchSources) source.code,
       ]),
@@ -925,6 +946,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(defaultSearchSource: source);
   }
 
+  Future<void> setAppleMusicStorefront(AppleMusicStorefront storefront) async {
+    await _prefs.setString(_kAppleMusicStorefrontKey, storefront.code);
+    state = state.copyWith(appleMusicStorefront: storefront);
+  }
+
+  Future<void> setAppleMusicService(AppleMusicService service) async {
+    await _prefs.setString(_kAppleMusicServiceKey, service.code);
+    state = state.copyWith(appleMusicService: service);
+  }
+
   static bool _canStoreDefaultSearchSource(
     MusicSource source,
     Set<MusicSource> enabledSources,
@@ -950,13 +981,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   Future<void> setOnlinePlaybackQuality(OnlinePlaybackQuality quality) async {
-    await _prefs.setString(_kOnlinePlaybackQualityKey, quality.code);
-    state = state.copyWith(onlinePlaybackQuality: quality);
+    final normalized = normalizeOnlinePlaybackQuality(quality);
+    await _prefs.setString(_kOnlinePlaybackQualityKey, normalized.code);
+    state = state.copyWith(onlinePlaybackQuality: normalized);
   }
 
   Future<void> setBatchDownloadQuality(OnlinePlaybackQuality quality) async {
-    await _prefs.setString(_kBatchDownloadQualityKey, quality.code);
-    state = state.copyWith(batchDownloadQuality: quality);
+    final normalized = normalizeOnlinePlaybackQuality(quality);
+    await _prefs.setString(_kBatchDownloadQualityKey, normalized.code);
+    state = state.copyWith(batchDownloadQuality: normalized);
   }
 
   Future<void> setShowMiniLyrics(bool value) async {
@@ -1068,16 +1101,6 @@ List<MusicSource> normalizeDiscoverySourceOrder(Iterable<MusicSource> sources) {
   return List<MusicSource>.unmodifiable(order);
 }
 
-final effectiveSearchSourcesProvider = Provider<Set<MusicSource>>((ref) {
-  final enabled = ref.watch(
-    settingsProvider.select((s) => s.enabledSearchSources),
-  );
-  if (!_usesWindowsDefaultDirectories) return enabled;
-  final filtered = Set<MusicSource>.unmodifiable(
-    enabled.where((source) => source != MusicSource.am),
-  );
-  if (filtered.isNotEmpty) return filtered;
-  return Set<MusicSource>.unmodifiable(
-    kDefaultEnabledSearchSources.where((source) => source != MusicSource.am),
-  );
-});
+final effectiveSearchSourcesProvider = Provider<Set<MusicSource>>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.enabledSearchSources)),
+);

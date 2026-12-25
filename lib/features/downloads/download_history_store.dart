@@ -3,20 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
 import '../../core/storage/app_json_store.dart';
+import '../../core/storage/app_storage_keys.dart';
 import '../../core/ui/cover_image_source.dart';
 import 'download_history_entry.dart';
 
 export 'download_history_entry.dart';
 
-const String downloadHistoryStorageKey = 'download_history_v1';
+const String downloadHistoryStorageKey = appDownloadHistoryStorageKey;
 const int _kMaxHistoryEntries = 160;
 
 class DownloadHistoryNotifier extends Notifier<List<DownloadHistoryEntry>> {
-  late AppJsonStore _store;
+  late AppRecordStore _store;
+  List<DownloadHistoryEntry> _persisted = const [];
 
   @override
   List<DownloadHistoryEntry> build() {
-    _store = ref.read(appJsonStoreProvider);
+    _store = ref.read(appStorageProvider);
     final rows = _store.readJsonList(downloadHistoryStorageKey);
     final entries = <DownloadHistoryEntry>[];
     for (final row in rows) {
@@ -27,7 +29,8 @@ class DownloadHistoryNotifier extends Notifier<List<DownloadHistoryEntry>> {
       }
     }
     entries.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return entries;
+    _persisted = List<DownloadHistoryEntry>.unmodifiable(entries);
+    return _persisted;
   }
 
   Future<void> addCompleted({
@@ -107,9 +110,27 @@ class DownloadHistoryNotifier extends Notifier<List<DownloadHistoryEntry>> {
   }
 
   Future<void> _persist() {
-    return _store.writeJsonList(downloadHistoryStorageKey, [
-      for (final entry in state) entry.toJson(),
-    ]);
+    final target = List<DownloadHistoryEntry>.unmodifiable(state);
+    final diff = diffAppRecords(
+      previous: _persisted,
+      current: target,
+      idOf: (entry) => entry.id,
+      toJson: (entry) => entry.toJson(),
+    );
+    if (diff.isEmpty) return Future<void>.value();
+    return _persistDiff(diff, target);
+  }
+
+  Future<void> _persistDiff(
+    AppRecordDiff diff,
+    List<DownloadHistoryEntry> target,
+  ) async {
+    await _store.applyJsonDiff(
+      downloadHistoryStorageKey,
+      upserts: diff.upserts,
+      deletes: diff.deletes,
+    );
+    _persisted = target;
   }
 }
 
