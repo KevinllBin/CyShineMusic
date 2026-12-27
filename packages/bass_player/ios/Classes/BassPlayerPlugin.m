@@ -110,7 +110,9 @@ static FlutterError *failure(NSString *operation, int code) {
     nw_path_monitor_set_update_handler(_monitor, ^(nw_path_t path) {
         BassPlayerPlugin *player = weakSelf;
         if (!player || !player->_monitor) return;
-        NSNumber *available = @(nw_path_get_status(path) != nw_path_status_unsatisfied);
+        // Boxing an Objective-C comparison directly sends an int to Flutter.
+        NSNumber *available = [NSNumber numberWithBool:
+            nw_path_get_status(path) != nw_path_status_unsatisfied];
         player->_network = available;
         [player emit:@{@"event": @"network", @"available": available}];
     });
@@ -137,7 +139,7 @@ static FlutterError *failure(NSString *operation, int code) {
     int64_t duration = _current ? _current.durationMs : -1;
     int64_t position = _completed && duration > 0 ? duration : _current.positionMs;
     NSMutableDictionary *map = [@{
-        @"playing": @(_playing), @"processingState": state,
+        @"playing": [NSNumber numberWithBool:_playing], @"processingState": state,
         @"positionMs": @(position), @"bufferedPositionMs": @(_current.bufferedMs),
         @"durationMs": @(duration), @"snapshotSeq": @(++_sequence),
         @"sourceId": [NSString stringWithFormat:@"%@-%lu",
