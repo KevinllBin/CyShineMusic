@@ -218,6 +218,8 @@ class AppleTrackFragment {
     required this.virtualStart,
     required this.bytes,
     required this.keyUri,
+    this.sourceStart,
+    this.moofOffset = 0,
   });
 
   final int remoteStart;
@@ -225,6 +227,8 @@ class AppleTrackFragment {
   final int virtualStart;
   final int bytes;
   final String keyUri;
+  final int? sourceStart;
+  final int moofOffset;
 }
 
 class AppleTrackHeader {
@@ -1156,6 +1160,8 @@ AppleTrackHeader buildAppleTrackHeader(
         virtualStart: base + slotStarts[i],
         bytes: slotBytes[i],
         keyUri: segments[i].keyUri,
+        sourceStart: segments[i].start,
+        moofOffset: indexes[i].remoteStart - segments[i].start,
       ),
   ];
 

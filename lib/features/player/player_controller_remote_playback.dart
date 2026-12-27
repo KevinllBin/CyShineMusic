@@ -228,10 +228,20 @@ extension PlayerControllerRemotePlayback on PlayerController {
           _consecutiveSourceFailureSkips >= _maxConsecutiveSourceFailureSkips;
       final networkFailure = _audioHandler.isOffline || isNetworkFailure(e);
       final outputFailure = isAudioOutputFailure(e);
+      final corruptAudio =
+          e is InvalidAudioFrames ||
+          (e is MusicSourceFallbackException &&
+              e.failures.any(
+                (failure) => failure.error is InvalidAudioFrames,
+              ));
       if (networkFailure) {
         _logPlayback('network failure, staying on this track');
       } else if (outputFailure) {
         _logPlayback('audio output failure, staying on this track');
+      } else if (corruptAudio) {
+        _logPlayback(
+          'invalid audio after quality fallback, staying on this track',
+        );
       } else if (autoPlay &&
           pauseGeneration == _sleepTimerPauseGeneration &&
           !skipLimitReached &&
@@ -247,7 +257,10 @@ extension PlayerControllerRemotePlayback on PlayerController {
           return false;
         }
       }
-      if (skipLimitReached && !networkFailure && !outputFailure) {
+      if (skipLimitReached &&
+          !networkFailure &&
+          !outputFailure &&
+          !corruptAudio) {
         _logPlayback(
           'source failure skip limit reached '
           'count=$_consecutiveSourceFailureSkips; pausing',
@@ -309,6 +322,8 @@ extension PlayerControllerRemotePlayback on PlayerController {
               ? '网络不可用，请检查网络后重试'
               : outputFailure
               ? '音频输出设备不可用，已暂停播放'
+              : corruptAudio
+              ? '音源返回的音频损坏，已停止播放以避免杂音。请切换服务或稍后重试。'
               : skipLimitReached
               ? '连续切换 $_maxConsecutiveSourceFailureSkips 首歌曲仍无法播放，已暂停'
               : describeDioError(e),

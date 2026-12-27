@@ -20,6 +20,7 @@ import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
 import 'package:cy_shine_music/core/services/app_logger.dart';
 import 'package:cy_shine_music/core/services/log_category.dart';
+import 'package:cy_shine_music/core/services/m4a_frame_guard.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
@@ -821,6 +822,20 @@ void main() {
       expect(state.error, contains('音频输出设备不可用'));
     },
   );
+
+  test('corrupt audio pauses on the selected song after fallback', () async {
+    final harness = await _Harness.create(loadFailures: 0);
+    addTearDown(harness.dispose);
+    harness.resolver.resolveError = const InvalidAudioFrames('alac', 5, 0);
+    final queue = _remoteQueue(3);
+    await harness.controller.playFromHistoryQueue(queue.first, queue);
+    final state = harness.container.read(playerControllerProvider);
+    expect(state.queueIndex, 0);
+    expect(state.playing, isFalse);
+    expect(state.error, contains('音频损坏'));
+    expect(harness.audio.hasPendingSourceRetry, isTrue);
+    expect(harness.audio.playCount, 0);
+  });
 
   test(
     'losing the network stays on the song instead of skipping the queue',

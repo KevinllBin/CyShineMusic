@@ -24,12 +24,25 @@ Uint8List _cbcEncrypt(Uint8List key, Uint8List iv, Uint8List plain) {
   return out;
 }
 
+Uint8List _u64Bytes(int value) {
+  final out = Uint8List(8);
+  for (var i = 0; i < 8; i++) {
+    out[i] = (value >> (56 - i * 8)) & 0xff;
+  }
+  return out;
+}
+
 Uint8List _buildFragment({
   required List<Uint8List> encryptedSamples,
   required int duration,
   required int baseOffset,
+  Uint8List? prefix,
 }) {
-  final tfhd = fullMp4Box('tfhd', [u32Bytes(1)]);
+  final tfhd = fullMp4Box(
+    'tfhd',
+    [u32Bytes(1), _u64Bytes(baseOffset)],
+    flags: 0x01,
+  );
   final sampleEntries = <Uint8List>[];
   for (final s in encryptedSamples) {
     sampleEntries.add(u32Bytes(duration));
@@ -47,10 +60,10 @@ Uint8List _buildFragment({
   }
 
   final probe = buildMoof(0);
-  final dataOffset = probe.length + 8;
+  final dataOffset = (prefix?.length ?? 0) + probe.length + 8;
   final moof = buildMoof(dataOffset);
   final mdat = makeMp4Box('mdat', [mdatPayload]);
-  return concatBytes([moof, mdat]);
+  return concatBytes([?prefix, moof, mdat]);
 }
 
 Uint8List _buildInit({
@@ -254,6 +267,7 @@ track.mp4
       encryptedSamples: [_cbcEncrypt(key, iv, plain1)],
       duration: 4096,
       baseOffset: init.length + frag0.length,
+      prefix: makeMp4Box('emsg', [u32Bytes(1)]),
     );
     final frag2 = _buildFragment(
       encryptedSamples: [_cbcEncrypt(key, iv, plain2)],

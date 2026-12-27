@@ -18,6 +18,7 @@ import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
 import 'package:cy_shine_music/core/music_sources/qmc2_stream_server.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ceru_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
+import 'package:cy_shine_music/core/services/m4a_frame_guard.dart';
 import 'package:cy_shine_music/core/storage/apple_music_card_store.dart';
 import 'package:cy_shine_music/core/storage/ikun_card_store.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
@@ -107,6 +108,43 @@ void main() {
     expect(result.value, '$kIkunDirectSourceId:http://127.0.0.1:9999/test.m4a');
     expect(fakeClient.attempts, [Quality.flac]);
   });
+
+  test(
+    'AM rejects a broken ALAC continuation and keeps the next valid quality',
+    () async {
+      SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});
+      final prefs = await SharedPreferences.getInstance();
+      final client = _FakeIkunClient(
+        succeedAt: {Quality.flac, Quality.k320},
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          ikunCardProvider.overrideWith(_HasIkunCard.new),
+          ikunDirectClientProvider.overrideWithValue(client),
+        ],
+      );
+      addTearDown(container.dispose);
+      final result = await container.read(musicUrlResolverProvider).useFirstAvailable(
+        music: _amSong,
+        quality: Quality.flac,
+        use: (_, url) async {
+          final lossless = url.type == Quality.flac;
+          final second = lossless ? 0xe0 : 0x21;
+          validateM4aFrames(
+            Uint8List.fromList([0x20, 0, 0, 0, second, 0, 0]),
+            const [4, 3],
+            codec: lossless ? 'alac' : 'mp4a',
+            fragment: 5,
+          );
+          return url.type;
+        },
+      );
+      expect(result.source.id, kIkunDirectSourceId);
+      expect(result.value, Quality.k320);
+      expect(client.attempts, [Quality.flac, Quality.k320]);
+    },
+  );
 
   test('AM does not fall back from ikun to Ceru when ikun is selected', () async {
     SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});

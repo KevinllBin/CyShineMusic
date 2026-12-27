@@ -19,6 +19,7 @@ import '../../core/music_sources/music_url_resolver.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/local_audio_source.dart';
+import '../../core/services/m4a_frame_guard.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/tagger.dart';
 import '../../core/storage/settings_store.dart';
