@@ -11,7 +11,6 @@ import '../../../core/app_info.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../../../core/ui/widgets/batch_selection_button.dart';
-import '../../../core/ui/widgets/header_control_style.dart';
 import '../../../theme/app_motion.dart';
 import '../../debug/widgets/debug_log_header_actions.dart';
 import '../../settings/settings_section.dart';
@@ -84,34 +83,30 @@ class ShellHeader extends ConsumerWidget {
       return SizedBox(
         height: top + 72,
         child: SettingsHeaderSurface(
-          child: prism.TonalButtonTheme(
-            glass: prism.LiquidGlassScope.of(context),
-            child: prism.AppBar(
-              title: Text(headerTitle),
-              titleTextStyle: parentLocation == null
-                  ? prism.AppTextStyle.pageTitle.of(context)
-                  : prism.AppTextStyle.headline.of(context),
-              titleSpacing: parentLocation == null ? null : 0,
-              leading: parentLocation == null
-                  ? null
-                  : Center(
-                      child: AppNavigationButton.back(
-                        onPressed: () {
-                          if (context.canPop()) {
-                            context.pop();
-                          } else {
-                            context.go(parentLocation);
-                          }
-                        },
-                      ),
+          child: prism.AppBar(
+            title: Text(headerTitle),
+            titleTextStyle: parentLocation == null
+                ? prism.AppTextStyle.pageTitle.of(context)
+                : prism.AppTextStyle.headline.of(context),
+            titleSpacing: parentLocation == null ? null : 0,
+            leading: parentLocation == null
+                ? null
+                : Center(
+                    child: AppNavigationButton.back(
+                      onPressed: () {
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go(parentLocation);
+                        }
+                      },
                     ),
-              actions: location == '/debug'
-                  ? prism.genActions(
-                      const [DebugLogHeaderActions()],
-                      edge: prism.AppBarActionEdge.container,
-                    )
-                  : const [],
-            ),
+                  ),
+            actions: location == '/debug'
+                ? prism.genActions(const [
+                    DebugLogHeaderActions(),
+                  ], edge: prism.AppBarActionEdge.container)
+                : const [],
           ),
         ),
       );
@@ -432,7 +427,7 @@ class SongsHeader extends StatelessWidget {
         // The inline search is painted above this row. Reserve its closed
         // button width so long titles cannot push leading actions under it.
         if (hasInlineSearch)
-          SizedBox(width: prism.TonalButtonSize.bar.button)
+          SizedBox(width: 44.0)
         else
           _SongsHeaderIconButton(
             tooltip: state.searchLabel,
@@ -477,8 +472,7 @@ class SongsHeader extends StatelessWidget {
               title: state.libraryTitle,
               hint: '搜索',
               collapsedContent: const SizedBox.shrink(),
-              closedEndInset:
-                  _songsHeaderActionGap + prism.TonalButtonSize.bar.button,
+              closedEndInset: _songsHeaderActionGap + 44.0,
               controller: controller,
               focusNode: focusNode,
               expanded: state.searchMode,
@@ -511,21 +505,13 @@ class _SongsHeaderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = prism.TonalButtonSize.bar.icon;
-    return prism.TonalButtonTheme(
-      size: prism.TonalButtonSize.bar,
-      glass: prism.LiquidGlassScope.of(context),
-      child: prism.ElasticPress(
-        enabled: onPressed != null,
-        child: prism.IconButton(
-          tooltip: tooltip,
-          onPressed: onPressed,
-          style: headerControlButtonStyle(context),
-          icon: glyphIcon != null
-              ? glyph.GlyphIcon(glyphIcon!, size: size)
-              : Icon(icon, size: size),
-        ),
-      ),
+    const size = 20.0;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: glyphIcon != null
+          ? glyph.GlyphIcon(glyphIcon!, size: size)
+          : Icon(icon, size: size),
     );
   }
 }
@@ -545,21 +531,13 @@ class _LibraryOverflowMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final glass = prism.LiquidGlassScope.of(context);
     return prism.PopupAnchor(
       key: const ValueKey('songs-overflow-menu'),
-      targetBuilder: (open) => prism.TonalButtonTheme(
-        size: prism.TonalButtonSize.bar,
-        glass: glass,
-        child: prism.IconButton(
-          tooltip: '更多歌曲操作',
-          style: const prism.ButtonStyle(
-            shape: CircleBorder(),
-            tapTargetSize: prism.TapTargetSize.padded,
-          ).merge(headerControlButtonStyle(context)),
-          onPressed: open,
-          icon: const glyph.GlyphIcon(glyph.Glyphs.more),
-        ),
+      targetBuilder: (open) => IconButton(
+        tooltip: '更多歌曲操作',
+        style: IconButton.styleFrom(shape: const CircleBorder()),
+        onPressed: open,
+        icon: const glyph.GlyphIcon(glyph.Glyphs.more),
       ),
       popupBuilder: (_) => prism.PopupMenu(
         items: [

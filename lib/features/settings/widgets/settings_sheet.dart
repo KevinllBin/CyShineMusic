@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/app_sheet.dart';
 
@@ -24,17 +23,4 @@ Future<T?> showSettingsSheet<T>({
   heightFraction: heightFraction,
   maxHeight: maxHeight,
   detents: detents,
-);
-
-Future<T?> showSettingsDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  bool useRootNavigator = true,
-  bool barrierDismissible = true,
-}) => prism.showFloatingDialog<T>(
-  context: useRootNavigator
-      ? Navigator.of(context, rootNavigator: true).context
-      : context,
-  dismissible: barrierDismissible,
-  child: Builder(builder: builder),
 );

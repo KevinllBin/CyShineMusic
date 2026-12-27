@@ -5,14 +5,13 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/app_info.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../theme/app_theme.dart';
 import '../settings/widgets/settings_action.dart';
 import '../settings/widgets/settings_menu.dart';
-import '../settings/widgets/settings_sheet.dart';
 import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
@@ -252,23 +251,12 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> {
 
   Future<void> _reset() async {
     final confirmed = await _withHiddenToolbar(
-      () => showSettingsDialog<bool>(
+      () => showAppConfirmation(
         context: context,
-        useRootNavigator: true,
-        builder: (dialogContext) => prism.AlertDialog(
-          title: '恢复默认均衡器？',
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('恢复'),
-            ),
-          ],
-          child: const Text('这会关闭均衡器，并恢复原声配置。'),
-        ),
+        icon: Icons.tune_rounded,
+        title: '恢复默认均衡器？',
+        message: '这会关闭均衡器，并恢复原声配置。',
+        confirmLabel: '恢复',
       ),
     );
     if (confirmed != true || !mounted) return;

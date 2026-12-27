@@ -9,6 +9,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../../core/models/catalog_result.dart';
 import '../../../core/models/online_collection_kind.dart';
 import '../../../core/models/search_category.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
@@ -209,7 +210,7 @@ class _DesktopSearchCollectionCardState
   void _openPreview(Color surfaceColor) {
     if (_kind != OnlineCollectionKind.playlist) return;
     final origin = _captureOrigin(surfaceColor);
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (_) =>
           PlaylistPreviewDialog(summary: widget.item.summary, origin: origin),

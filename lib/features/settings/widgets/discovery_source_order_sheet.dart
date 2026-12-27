@@ -136,7 +136,7 @@ class _DiscoverySourceOrderSheetState
         ],
       ),
       actions: [
-        prism.FilledButton(
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('完成'),
         ),

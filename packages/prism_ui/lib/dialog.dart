@@ -342,20 +342,29 @@ class _RenderAlertGlass extends RenderProxyBox {
   }
 }
 
-/// Keeps an alert clear of the keyboard and the window's edge, centered.
-class _AlertFrame extends StatelessWidget {
-  const _AlertFrame({required this.color, required this.child});
+/// The same glass, press feedback and keyboard avoidance as [AlertDialog],
+/// with the contents and their width supplied by the caller.
+class FloatingDialog extends StatelessWidget {
+  const FloatingDialog({
+    super.key,
+    this.insetPadding = const EdgeInsets.symmetric(
+      horizontal: 40,
+      vertical: 24,
+    ),
+    required this.child,
+  });
 
-  final Color color;
+  final EdgeInsets insetPadding;
   final Widget child;
 
-  static const _inset = EdgeInsets.symmetric(horizontal: 40, vertical: 24);
   static const _minWidth = 280.0;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedPadding(
-      padding: MediaQuery.viewInsetsOf(context) + _inset,
+    final glass = LiquidGlassScope.of(context);
+    final colorScheme = context.colorScheme;
+    final dialog = AnimatedPadding(
+      padding: MediaQuery.viewInsetsOf(context) + insetPadding,
       duration: Duration.zero,
       child: MediaQuery.removeViewInsets(
         removeLeft: true,
@@ -367,13 +376,29 @@ class _AlertFrame extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: _minWidth),
             child: Surface(
-              color: color,
+              color: glass
+                  ? Colors.transparent
+                  : SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
               shape: AppShape.all(AppCorner.alert),
               child: child,
             ),
           ),
         ),
       ),
+    );
+    return ElasticPress(
+      pullPastEdges: true,
+      maxGrowth: _pressGrowth,
+      maxPull: _pressPull,
+      panelOf: _surfaceRectIn,
+      child: glass
+          ? _AlertGlass(
+              style: LiquidGlassStyle.alert(colorScheme),
+              rim: LiquidGlassRim.alert(colorScheme),
+              shadows: menuShadows(colorScheme),
+              child: dialog,
+            )
+          : dialog,
     );
   }
 }
@@ -413,10 +438,7 @@ class AlertDialog extends StatelessWidget {
     final glass = LiquidGlassScope.of(context);
     final colorScheme = context.colorScheme;
     final fill = glass ? glassFillOf(colorScheme) : null;
-    final dialog = _AlertFrame(
-      color: glass
-          ? Colors.transparent
-          : SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+    return FloatingDialog(
       child: IntrinsicWidth(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -503,20 +525,6 @@ class AlertDialog extends StatelessWidget {
           ],
         ),
       ),
-    );
-    return ElasticPress(
-      pullPastEdges: true,
-      maxGrowth: _pressGrowth,
-      maxPull: _pressPull,
-      panelOf: _surfaceRectIn,
-      child: glass
-          ? _AlertGlass(
-              style: LiquidGlassStyle.alert(colorScheme),
-              rim: LiquidGlassRim.alert(colorScheme),
-              shadows: menuShadows(colorScheme),
-              child: dialog,
-            )
-          : dialog,
     );
   }
 

@@ -18,8 +18,8 @@ import '../../core/music_sources/music_source_models.dart';
 import '../../core/services/permission_service.dart';
 import '../../core/services/storage_browser_service.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
-import '../settings/widgets/settings_sheet.dart';
 import '../settings/widgets/storage_folder_picker_sheet.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/shell_toolbar_visibility.dart';
@@ -405,24 +405,15 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
   }
 
   Future<void> _delete(MusicSourceRecord record) async {
-    final confirmed = await showSettingsDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除音源'),
-        content: Text('确定删除「${record.name}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_outline_rounded,
+      title: '删除音源',
+      message: '确定删除「${record.name}」吗？',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed || !mounted) return;
     await ref.read(musicSourceControllerProvider.notifier).remove(record.id);
   }
 

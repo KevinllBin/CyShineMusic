@@ -68,15 +68,10 @@ class ThemeColorSettings extends ConsumerWidget {
           info: const prism.Info(label: '主题色彩', glyph: AppGlyphs.palette),
           actions: [
             if (!isDefault)
-              prism.TonalButtonTheme(
-                size: prism.TonalButtonSize.section,
-                child: prism.ElasticPress(
-                  child: prism.IconButton(
+              IconButton(
                     tooltip: '恢复默认颜色',
                     onPressed: notifier.resetThemeColors,
                     icon: const GlyphIcon(AppGlyphs.reset),
-                  ),
-                ),
               ),
           ],
         ),

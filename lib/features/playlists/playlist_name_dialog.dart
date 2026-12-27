@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import '../../core/ui/app_dialog.dart';
 
 Future<String?> showPlaylistNameDialog(
   BuildContext context, {
   required String title,
   required String actionLabel,
   String initialValue = '',
-}) async {
-  final result = await showDialog<String>(
+}) {
+  return showAppDialog<String>(
     context: context,
     builder: (_) => _PlaylistNameDialog(
       title: title,
@@ -14,7 +17,6 @@ Future<String?> showPlaylistNameDialog(
       initialValue: initialValue,
     ),
   );
-  return result == null || result.trim().isEmpty ? null : result.trim();
 }
 
 class _PlaylistNameDialog extends StatefulWidget {
@@ -33,6 +35,7 @@ class _PlaylistNameDialog extends StatefulWidget {
 }
 
 class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
+  static const _maxLength = 40;
   late final TextEditingController _controller;
 
   @override
@@ -52,32 +55,61 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
   }
 
   void _submit([String? value]) {
-    Navigator.of(context).pop((value ?? _controller.text).trim());
+    final name = (value ?? _controller.text).trim();
+    if (name.isNotEmpty) Navigator.of(context).pop(name);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      icon: const Icon(Icons.queue_music_rounded),
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 40,
-        textInputAction: TextInputAction.done,
-        decoration: const InputDecoration(
-          labelText: '歌单名称',
-          hintText: '例如：夜晚循环',
-        ),
-        onSubmitted: _submit,
-      ),
+    final colors = Theme.of(context).colorScheme;
+    return AppDialog(
+      icon: widget.initialValue.isEmpty
+          ? Icons.playlist_add_rounded
+          : Icons.edit_outlined,
+      title: widget.title,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(onPressed: _submit, child: Text(widget.actionLabel)),
+        ValueListenableBuilder(
+          valueListenable: _controller,
+          builder: (context, value, _) => FilledButton(
+            onPressed: value.text.trim().isEmpty ? null : _submit,
+            child: Text(widget.actionLabel),
+          ),
+        ),
       ],
+      child: Semantics(
+        label: '歌单名称',
+        child: prism.TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: _maxLength,
+          textInputAction: TextInputAction.done,
+          decoration: prism.InputDecoration(
+            hintText: '输入歌单名称',
+            counterText: '',
+            suffix: ValueListenableBuilder(
+              valueListenable: _controller,
+              builder: (context, value, _) {
+                final length = value.text.characters.length;
+                return Text(
+                  '$length/$_maxLength',
+                  style: prism.AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(
+                        color: length >= _maxLength
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                      ),
+                );
+              },
+            ),
+          ),
+          onSubmitted: _submit,
+        ),
+      ),
     );
   }
 }

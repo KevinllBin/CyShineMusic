@@ -121,7 +121,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(prism.FloatingDialog),
         matching: find.widgetWithText(FilledButton, '取消收藏'),
       ),
     );
@@ -339,8 +339,6 @@ void main() {
       // search, and press-surface primitives.
       expect(find.byType(prism.SliverPrismList), findsOneWidget);
       expect(find.byType(prism.SearchField), findsOneWidget);
-      expect(find.byType(prism.FilledButton), findsNothing);
-      expect(find.byType(prism.IconButton), findsNothing);
       expect(find.byType(FilledButton), findsAtLeastNWidgets(2));
       expect(find.byType(IconButton), findsAtLeastNWidgets(1));
       expect(find.byType(prism.PressSurface), findsAtLeastNWidgets(1));
@@ -366,7 +364,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(prism.Checkbox), findsOneWidget);
-      expect(find.byType(prism.FilledButton), findsNothing);
       expect(find.text('已选 0 首'), findsOneWidget);
       expect(find.text('批量下载'), findsOneWidget);
       final selectAllButton = tester.widget<FilledButton>(
@@ -426,8 +423,6 @@ void main() {
         find.ancestor(of: loadAllFinder, matching: find.byType(TextButton)),
         findsOneWidget,
       );
-      expect(find.byType(prism.FilledButton), findsNothing);
-      expect(find.byType(prism.IconButton), findsNothing);
 
       final statusRect = tester.getRect(statusFinder);
       final loadAllRect = tester.getRect(loadAllFinder);

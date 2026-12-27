@@ -10,6 +10,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/animated_empty_state.dart';
 import '../../core/ui/configurable_m3e_progress.dart';
@@ -155,25 +156,15 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
   }
 
   Future<void> _confirmClear() async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmation(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.cleaning_services_outlined),
-        title: const Text('清空下载记录？'),
-        content: const Text('会清理已结束的队列项和应用内历史，不会删除已经保存的音乐文件。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      icon: Icons.cleaning_services_outlined,
+      title: '清空下载记录？',
+      message: '会清理已结束的队列项和应用内历史，不会删除已经保存的音乐文件。',
+      confirmLabel: '清空',
+      destructive: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     ref.read(downloadProgressProvider.notifier).clearFinished();
     await ref.read(downloadHistoryProvider.notifier).clear();
     if (!mounted) return;
@@ -187,18 +178,12 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
         path != null &&
         path.isNotEmpty &&
         isLocalAudioSourceAvailable(path);
-    final choice = await showDialog<_RemoveChoice>(
+    final scheme = Theme.of(context).colorScheme;
+    final choice = await showAppDialog<_RemoveChoice>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded),
-        title: const Text('删除下载记录？'),
-        content: Text(
-          canDeleteFile
-              ? (Platform.isWindows
-                    ? '可以只删除应用内记录，也可以同时将已保存的音乐文件移至回收站。'
-                    : '可以只删除应用内记录，也可以同时删除已保存的音乐文件。')
-              : '只会删除应用内记录，不会影响本地文件。',
-        ),
+      builder: (ctx) => AppDialog(
+        icon: Icons.delete_outline_rounded,
+        title: '删除下载记录？',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -210,6 +195,10 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
               child: const Text('只删记录'),
             ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
             onPressed: () => Navigator.of(ctx).pop(
               canDeleteFile
                   ? _RemoveChoice.recordAndFile
@@ -218,6 +207,13 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
             child: Text(canDeleteFile ? '记录和文件都删' : '删除记录'),
           ),
         ],
+        child: Text(
+          canDeleteFile
+              ? (Platform.isWindows
+                    ? '可以只删除应用内记录，也可以同时将已保存的音乐文件移至回收站。'
+                    : '可以只删除应用内记录，也可以同时删除已保存的音乐文件。')
+              : '只会删除应用内记录，不会影响本地文件。',
+        ),
       ),
     );
     if (choice == null) return;

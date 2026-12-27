@@ -10,6 +10,7 @@ import 'package:prism_ui/icons/icons.dart' as glyph;
 import 'package:file_picker/file_picker.dart';
 
 import '../../core/models/enums.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
@@ -301,25 +302,15 @@ class _PlaylistManagementPageState
     WidgetRef ref,
     LocalPlaylist playlist,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded),
-        title: const Text('删除这个歌单？'),
-        content: Text('“${playlist.name}”会被删除，本地音乐文件和下载记录不会受到影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_outline_rounded,
+      title: '删除这个歌单？',
+      message: '“${playlist.name}”会被删除，本地音乐文件和下载记录不会受到影响。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     await ref.read(localPlaylistsProvider.notifier).delete(playlist.id);
     if (context.mounted) {
       showAppToast(context, '歌单已删除', type: AppToastType.success);
@@ -425,7 +416,7 @@ class _PlaylistManagementTile extends StatelessWidget {
                 ),
               ),
               prism.PopupAnchor(
-                targetBuilder: (open) => prism.IconButton(
+                targetBuilder: (open) => IconButton(
                   tooltip: '歌单选项',
                   onPressed: open,
                   icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),

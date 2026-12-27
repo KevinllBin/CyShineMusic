@@ -8,6 +8,7 @@ import '../../core/music_sources/music_source_controller.dart';
 import '../../core/music_sources/music_source_models.dart';
 import '../../core/music_sources/music_source_runtime.dart';
 import '../../core/music_sources/music_source_updates.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 
 class MusicSourceUpdatePrompt extends ConsumerStatefulWidget {
@@ -95,7 +96,7 @@ class _MusicSourceUpdatePromptState
       }
       _showing = true;
       try {
-        final updated = await showDialog<bool>(
+        final updated = await showAppDialog<bool>(
           context: context,
           barrierDismissible: false,
           builder: (_) =>
@@ -185,111 +186,60 @@ class _MusicSourceUpdateDialogState
     final theme = Theme.of(context);
     return PopScope(
       canPop: !_updating,
-      child: AlertDialog(
-        icon: const Icon(Icons.system_update_alt_rounded),
-        title: const Text('音源有更新'),
-        content: SizedBox(
-          width: 420,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.record.name, style: theme.textTheme.titleMedium),
-                  if (widget.record.version.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '当前版本：${widget.record.version}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  SelectableText(
-                    widget.notice.log.isEmpty ? '作者未提供更新说明' : widget.notice.log,
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 16),
-                    Text(
-                      _error!,
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+      child: AppDialog(
+        icon: Icons.system_update_alt_rounded,
+        title: '音源有更新',
         actions: [
-          SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _updating
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text('稍后'),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: _updating ? null : _copyUrl,
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          icon: const Icon(Icons.copy_rounded, size: 18),
-                          label: const Text('复制 URL', maxLines: 1),
-                        ),
+          TextButton(
+            onPressed: _updating ? null : () => Navigator.of(context).pop(),
+            child: const Text('稍后'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _updating ? null : _copyUrl,
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: const Text('复制 URL'),
+          ),
+          FilledButton(
+            onPressed: _updating ? null : _update,
+            child: _updating
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: FilledButton(
-                          onPressed: _updating ? null : _update,
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          child: _updating
-                              ? const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    SizedBox.square(
-                                      dimension: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text('更新中…'),
-                                  ],
-                                )
-                              : const Text('立即更新'),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                      SizedBox(width: 8),
+                      Text('更新中…'),
+                    ],
+                  )
+                : const Text('立即更新'),
           ),
         ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.record.name, style: theme.textTheme.titleMedium),
+            if (widget.record.version.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '当前版本：${widget.record.version}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SelectableText(
+              widget.notice.log.isEmpty ? '作者未提供更新说明' : widget.notice.log,
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+          ],
+        ),
       ),
     );
   }

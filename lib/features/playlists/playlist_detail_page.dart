@@ -15,6 +15,7 @@ import '../../core/models/online_collection_kind.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/batch_download_controller.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
@@ -1255,25 +1256,15 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
 
   Future<void> _confirmUnfavorite(LocalPlaylist playlist) async {
     if (_removingFavorite) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.heart_broken_rounded),
-        title: const Text('取消收藏这个歌单？'),
-        content: Text('“${playlist.name}”会从我的歌单移除，本地音乐文件和下载记录不会受到影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('取消收藏'),
-          ),
-        ],
-      ),
+      icon: Icons.heart_broken_rounded,
+      title: '取消收藏这个歌单？',
+      message: '“${playlist.name}”会从我的歌单移除，本地音乐文件和下载记录不会受到影响。',
+      confirmLabel: '取消收藏',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _removingFavorite = true);
     try {
       await ref.read(localPlaylistsProvider.notifier).delete(playlist.id);
@@ -1335,25 +1326,15 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       showAppToast(context, '请先选择要移出的歌曲', type: AppToastType.warning);
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.playlist_remove_rounded),
-        title: const Text('移出已选歌曲？'),
-        content: Text('将从这个歌单移出 ${selected.length} 首歌曲，不会删除本地文件。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('移出'),
-          ),
-        ],
-      ),
+      icon: Icons.playlist_remove_rounded,
+      title: '移出已选歌曲？',
+      message: '将从这个歌单移出 ${selected.length} 首歌曲，不会删除本地文件。',
+      confirmLabel: '移出',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final removed = await ref
         .read(localPlaylistsProvider.notifier)
         .removeTracks(playlist.id, [

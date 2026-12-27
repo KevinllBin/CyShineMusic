@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/models/playlist_summary.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../theme/app_motion.dart';
@@ -55,7 +56,7 @@ class _DesktopPlaylistCardState extends ConsumerState<DesktopPlaylistCard> {
 
   void _openPreviewDialog(Color surfaceColor) {
     final origin = _captureOrigin(surfaceColor);
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (_) =>
           PlaylistPreviewDialog(summary: widget.summary, origin: origin),

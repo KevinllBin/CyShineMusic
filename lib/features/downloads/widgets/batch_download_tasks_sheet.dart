@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/batch_download_controller.dart';
 import '../../../core/ui/configurable_m3e_progress.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/app_sheet.dart';
 import '../download_progress.dart';
 
@@ -168,19 +169,19 @@ class _BatchTaskCard extends ConsumerWidget {
             runSpacing: 4,
             alignment: WrapAlignment.end,
             children: [
-              prism.TextButton.icon(
+              TextButton.icon(
                 onPressed: () => _remove(context, controller),
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
                 label: const Text('删除任务'),
               ),
               if (!task.isRunning && task.failedCount > 0)
-                prism.TextButton.icon(
+                TextButton.icon(
                   onPressed: () => controller.retryFailed(task.id),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('重试失败'),
                 ),
               if (task.hasPending)
-                prism.FilledButton.icon(
+                FilledButton.icon(
                   onPressed: () => task.isRunning
                       ? controller.pause(task.id)
                       : controller.resume(task.id),
@@ -203,23 +204,14 @@ class _BatchTaskCard extends ConsumerWidget {
     BuildContext context,
     BatchDownloadController controller,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除下载任务？'),
-        content: const Text('未完成的下载会取消，已下载的音乐和下载记录会保留。'),
-        actions: [
-          prism.TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          prism.FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除任务'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_outline_rounded,
+      title: '删除下载任务？',
+      message: '未完成的下载会取消，已下载的音乐和下载记录会保留。',
+      confirmLabel: '删除任务',
+      destructive: true,
     );
-    if (confirmed == true) controller.remove(task.id);
+    if (confirmed) controller.remove(task.id);
   }
 }

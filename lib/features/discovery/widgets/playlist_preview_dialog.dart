@@ -1,12 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/playlist_summary.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/container_transform.dart';
-import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../discovery_controller.dart';
 import 'discovery_helpers.dart';
 import 'discovery_playlist_cover.dart';
@@ -36,168 +35,139 @@ class PlaylistPreviewDialog extends ConsumerWidget {
     if (creator != null) metadata.add(creator);
     if (trackCount != null) metadata.add('$trackCount 首');
     final scheme = Theme.of(context).colorScheme;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 650),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return AppDialogLayout(
+      heading: LayoutBuilder(
+        builder: (context, constraints) {
+          final sidebar = constraints.maxWidth < 200;
+          final cover = ClipRRect(
+            borderRadius: prism.AppRadius.md,
+            child: SizedBox.square(
+              dimension: sidebar ? constraints.maxWidth : 76,
+              child: DiscoveryPlaylistCover(url: coverUrl, size: 30),
+            ),
+          );
+          final info = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                namesRoute: true,
+                header: true,
+                child: Text(
+                  summary.name,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: prism.AppTextStyle.headline.of(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                metadata.join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: prism.AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (sidebar) ...[
+                cover,
+                const SizedBox(height: 14),
+                info,
+              ] else
+                Row(
+                  spacing: 14,
+                  children: [
+                    cover,
+                    Expanded(child: info),
+                  ],
+                ),
+              if (description != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  description,
+                  maxLines: sidebar ? 5 : 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: prism.AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            context.push(
+              discoveryPlaylistDetailPath(summary),
+              extra: ContainerTransformExtra(summary, origin: origin),
+            );
+          },
+          child: const Text('查看完整歌单'),
+        ),
+      ],
+      child: detail.when(
+        loading: () => const Center(
+          child: Padding(
+            padding: EdgeInsets.all(28),
+            child: prism.ActivityIndicator(semanticLabel: '正在读取歌单'),
+          ),
+        ),
+        error: (error, _) => Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 8, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox.square(
-                      dimension: 92,
-                      child: DiscoveryPlaylistCover(url: coverUrl, size: 30),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          summary.name,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onSurface,
-                            fontSize: 17,
-                            height: 1.2,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          metadata.join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 12,
-                            height: 1.25,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  AppNavigationButton.close(
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
+            Text(discoveryFriendlyError(error), textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            IconButton.filledTonal(
+              tooltip: '重试',
+              onPressed: () =>
+                  ref.invalidate(onlinePlaylistDetailProvider(key)),
+              icon: const Icon(Icons.refresh_rounded),
             ),
-            if (description != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
+          ],
+        ),
+        data: (playlist) => Column(
+          children: [
+            for (final (index, music) in playlist.tracks.take(8).indexed) ...[
+              if (index > 0)
+                Divider(
+                  height: 1,
+                  indent: 36,
+                  color: scheme.outlineVariant.withValues(alpha: 0.42),
+                ),
+              ListTile(
+                dense: true,
+                minTileHeight: 48,
+                contentPadding: EdgeInsets.zero,
+                minLeadingWidth: 20,
+                leading: Center(
+                  widthFactor: 1,
                   child: Text(
-                    description,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 12.5,
-                      height: 1.45,
-                    ),
+                    '${index + 1}',
+                    style: prism.AppTextStyle.caption1.of(context),
                   ),
+                ),
+                title: Text(
+                  music.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  music.singer,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            Divider(height: 1, color: scheme.outlineVariant),
-            Flexible(
-              child: detail.when(
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(28),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (error, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          discoveryFriendlyError(error),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 12),
-                        IconButton.filledTonal(
-                          tooltip: '重试',
-                          onPressed: () =>
-                              ref.invalidate(onlinePlaylistDetailProvider(key)),
-                          icon: const Icon(Icons.refresh_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                data: (playlist) => ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  itemCount: math.min(8, playlist.tracks.length),
-                  separatorBuilder: (_, _) => Divider(
-                    height: 1,
-                    indent: 54,
-                    color: scheme.outlineVariant.withValues(alpha: 0.42),
-                  ),
-                  itemBuilder: (context, index) {
-                    final music = playlist.tracks[index];
-                    return ListTile(
-                      dense: true,
-                      minTileHeight: 48,
-                      leading: SizedBox(
-                        width: 28,
-                        child: Center(
-                          child: Text(
-                            '${index + 1}',
-                            style: TextStyle(
-                              color: scheme.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        music.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        music.singer,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    context.push(
-                      discoveryPlaylistDetailPath(summary),
-                      extra: ContainerTransformExtra(summary, origin: origin),
-                    );
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('查看完整歌单'),
-                ),
-              ),
-            ),
+            ],
           ],
         ),
       ),

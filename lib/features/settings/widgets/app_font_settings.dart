@@ -496,14 +496,16 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
     final sections = lowerQuery.isEmpty
         ? rawSections
         : [
-            for (final section in rawSections)
-              _FontSection(
-                label: section.label,
-                items: section.items
-                    .where((item) => _matches(item, lowerQuery))
-                    .toList(growable: false),
-              ),
-          ].where((section) => section.items.isNotEmpty).toList(growable: false);
+                for (final section in rawSections)
+                  _FontSection(
+                    label: section.label,
+                    items: section.items
+                        .where((item) => _matches(item, lowerQuery))
+                        .toList(growable: false),
+                  ),
+              ]
+              .where((section) => section.items.isNotEmpty)
+              .toList(growable: false);
 
     final selected = _selectedChoiceOf(fontSettings);
     final location = _locate(sections, selected);
@@ -515,27 +517,17 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
 
     const headerActionGap = 10.0;
     final showRefresh = _supportsSystemFontRefresh;
-    final refreshButton = prism.TonalButtonTheme(
-      size: prism.TonalButtonSize.bar,
-      glass: prism.LiquidGlassScope.of(context),
-      child: prism.ElasticPress(
-        enabled: !_refreshing,
-        child: prism.IconButton(
-          key: const ValueKey('font-sheet-refresh-button'),
-          tooltip: '刷新系统字体',
-          onPressed: _refreshing ? null : _refreshFonts,
-          style: headerControlButtonStyle(context),
-          icon: _refreshing
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator.adaptive(strokeWidth: 2),
-                )
-              : GlyphIcon(
-                  AppGlyphs.refresh,
-                  size: prism.TonalButtonSize.bar.icon,
-                ),
-        ),
-      ),
+    final refreshButton = IconButton(
+      key: const ValueKey('font-sheet-refresh-button'),
+      tooltip: '刷新系统字体',
+      onPressed: _refreshing ? null : _refreshFonts,
+      style: headerControlButtonStyle(context),
+      icon: _refreshing
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+            )
+          : GlyphIcon(AppGlyphs.refresh, size: 20),
     );
 
     final closedBar = Row(
@@ -557,7 +549,7 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
           ),
         ),
         const SizedBox(width: headerActionGap),
-        SizedBox(width: prism.TonalButtonSize.bar.button),
+        SizedBox(width: 44.0),
         if (showRefresh) ...[
           const SizedBox(width: headerActionGap),
           refreshButton,
@@ -570,7 +562,7 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: SizedBox(
-          height: prism.TonalButtonSize.bar.button,
+          height: 44.0,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -592,9 +584,7 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
                   hint: '搜索字体名称',
                   tooltip: '搜索字体',
                   collapsedContent: const SizedBox.shrink(),
-                  closedEndInset: showRefresh
-                      ? headerActionGap + prism.TonalButtonSize.bar.button
-                      : 0,
+                  closedEndInset: showRefresh ? headerActionGap + 44.0 : 0,
                   controller: _searchController,
                   focusNode: _searchFocusNode,
                   expanded: _searching,

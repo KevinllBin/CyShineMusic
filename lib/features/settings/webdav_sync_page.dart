@@ -6,12 +6,12 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/sync/webdav_config_store.dart';
 import '../../core/sync/webdav_sync_controller.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../theme/app_theme.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
 import 'widgets/settings_action.dart';
-import 'widgets/settings_sheet.dart';
 import 'widgets/webdav_connection_fields.dart';
 
 class WebDavSyncPage extends ConsumerStatefulWidget {
@@ -145,13 +145,13 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
                               spacing: 12,
                               runSpacing: 10,
                               children: [
-                                prism.FilledButton.icon(
+                                FilledButton.icon(
                                   key: const ValueKey('webdav-sync-now-button'),
                                   onPressed: busy ? null : _syncNow,
                                   icon: const Icon(Icons.sync_rounded),
                                   label: const Text('立即同步'),
                                 ),
-                                prism.OutlinedButton.icon(
+                                OutlinedButton.icon(
                                   key: const ValueKey('webdav-unlink-button'),
                                   onPressed: busy ? null : _unlink,
                                   icon: const Icon(Icons.link_off_rounded),
@@ -224,25 +224,14 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
   }
 
   Future<void> _unlink() async {
-    final confirmed =
-        await showSettingsDialog<bool>(
-          context: context,
-          builder: (dialogContext) => prism.AlertDialog(
-            title: '解除 WebDAV 连接？',
-            actions: [
-              prism.TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              prism.TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('解除连接'),
-              ),
-            ],
-            child: const Text('只会删除本机连接信息，云端同步文件会保留。'),
-          ),
-        ) ??
-        false;
+    final confirmed = await showAppConfirmation(
+      context: context,
+      icon: Icons.link_off_rounded,
+      title: '解除 WebDAV 连接？',
+      message: '只会删除本机连接信息，云端同步文件会保留。',
+      confirmLabel: '解除连接',
+      destructive: true,
+    );
     if (!confirmed || !mounted) return;
     await ref.read(webDavSyncControllerProvider.notifier).unlink();
     if (!mounted) return;
@@ -253,41 +242,31 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
     showAppToast(context, '已解除 WebDAV 连接', type: AppToastType.success);
   }
 
-  Future<bool> _confirmInsecureConnection() async {
-    return await showSettingsDialog<bool>(
-          context: context,
-          builder: (dialogContext) => prism.AlertDialog(
-            title: '连接未加密',
-            actions: [
-              prism.TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              prism.TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('继续连接'),
-              ),
-            ],
-            child: const Text('HTTP 会明文传输账号和同步数据，仅应在可信局域网中使用。'),
-          ),
-        ) ??
-        false;
+  Future<bool> _confirmInsecureConnection() {
+    return showAppConfirmation(
+      context: context,
+      icon: Icons.lock_open_rounded,
+      title: '连接未加密',
+      message: 'HTTP 会明文传输账号和同步数据，仅应在可信局域网中使用。',
+      confirmLabel: '继续连接',
+    );
   }
 
   Future<bool?> _chooseInitialDirection(WebDavLinkPreview preview) {
-    return showSettingsDialog<bool>(
+    return showAppDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => PopScope(
         canPop: false,
-        child: prism.AlertDialog(
+        child: AppDialog(
+          icon: Icons.cloud_sync_outlined,
           title: '发现云端数据',
           actions: [
-            prism.TextButton(
+            TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('用本机覆盖云端'),
             ),
-            prism.TextButton(
+            FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('使用云端'),
             ),

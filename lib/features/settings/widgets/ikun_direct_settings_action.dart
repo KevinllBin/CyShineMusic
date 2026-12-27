@@ -3,10 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/ikun_card_store.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/app_toast.dart';
-import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import 'settings_action.dart';
-import 'settings_sheet.dart';
 
 class IkunDirectSettingsAction extends ConsumerWidget {
   const IkunDirectSettingsAction({super.key});
@@ -23,7 +22,7 @@ class IkunDirectSettingsAction extends ConsumerWidget {
         error: (_, _) => '读取失败',
       ),
       trailing: Icons.chevron_right_rounded,
-      onTap: () => showSettingsDialog<void>(
+      onTap: () => showAppDialog<void>(
         context: context,
         builder: (_) => const _IkunDirectSettingsDialog(),
       ),
@@ -89,10 +88,14 @@ class _IkunDirectSettingsDialogState
     final colorScheme = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !_saving,
-      child: prism.AlertDialog(
+      child: AppDialog(
+        icon: Icons.key_rounded,
         title: 'ikun 直连',
-        hasFields: true,
         actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
           if (hasCard)
             FilledButton.tonal(
               style: FilledButton.styleFrom(
@@ -102,19 +105,16 @@ class _IkunDirectSettingsDialogState
               onPressed: _saving ? null : _clear,
               child: const Text('清除'),
             ),
-          AppConfirmationButtons(
-            onCancel: _saving ? null : () => Navigator.of(context).pop(),
-            onConfirm: _saving || _input.text.trim().isEmpty ? null : _save,
-            confirmChild: Text(_saving ? '正在保存…' : '保存'),
+          FilledButton(
+            onPressed: _saving || _input.text.trim().isEmpty ? null : _save,
+            child: Text(_saving ? '正在保存…' : '保存'),
           ),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            const Text(
-              '导入卡密 获取更高音质体验',
-            ),
+            const Text('导入卡密 获取更高音质体验'),
             Semantics(
               label: '卡密',
               child: prism.TextField(

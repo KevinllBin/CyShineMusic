@@ -3,7 +3,6 @@ import 'package:prism_ui/icons/icons.dart' as glyph;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/music_action_glyphs.dart';
-import '../../../core/ui/widgets/header_control_style.dart';
 import '../../../theme/app_motion.dart';
 import '../../playlists/widgets/expanding_header_search.dart';
 import '../playback_history_entry.dart';
@@ -36,21 +35,11 @@ class HistoryMobileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const headerActionGap = 10.0;
-    final clearButton = prism.TonalButtonTheme(
-      size: prism.TonalButtonSize.bar,
-      glass: prism.LiquidGlassScope.of(context),
-      child: prism.ElasticPress(
-        child: prism.IconButton(
-          key: const ValueKey('history-clear-button'),
-          tooltip: '清空播放历史',
-          onPressed: onClear,
-          style: headerControlButtonStyle(context),
-          icon: glyph.GlyphIcon(
-            MusicActionGlyphs.trash,
-            size: prism.TonalButtonSize.bar.icon,
-          ),
-        ),
-      ),
+    final clearButton = IconButton.filledTonal(
+      key: const ValueKey('history-clear-button'),
+      tooltip: '清空播放历史',
+      onPressed: onClear,
+      icon: glyph.GlyphIcon(MusicActionGlyphs.trash, size: 20),
     );
 
     final closedBar = Row(
@@ -64,7 +53,7 @@ class HistoryMobileHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: headerActionGap),
-        SizedBox(width: prism.TonalButtonSize.bar.button),
+        SizedBox(width: 44.0),
         if (hasHistory) ...[
           const SizedBox(width: headerActionGap),
           clearButton,
@@ -77,7 +66,7 @@ class HistoryMobileHeader extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: SizedBox(
-          height: prism.TonalButtonSize.bar.button,
+          height: 44.0,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -99,9 +88,7 @@ class HistoryMobileHeader extends StatelessWidget {
                   hint: '搜索播放历史',
                   tooltip: '搜索播放历史',
                   collapsedContent: const SizedBox.shrink(),
-                  closedEndInset: hasHistory
-                      ? headerActionGap + prism.TonalButtonSize.bar.button
-                      : 0,
+                  closedEndInset: hasHistory ? headerActionGap + 44.0 : 0,
                   controller: searchController,
                   focusNode: searchFocusNode,
                   expanded: searching,
@@ -192,7 +179,7 @@ class HistoryDesktopHeader extends StatelessWidget {
                       key: const ValueKey('history-search-field'),
                       controller: searchController,
                       focusNode: searchFocusNode,
-                      height: prism.TonalButtonSize.section.button,
+                      height: 36.0,
                       fill: prism.SurfaceLevel.block.colorOf(prismScheme),
                       hintText: '搜索播放历史',
                       onChanged: onSearchChanged,
@@ -238,7 +225,7 @@ class HistoryDesktopHeader extends StatelessWidget {
                   (HistoryTab.collections, '内容 $collectionCount'),
                 ],
                 value: tab,
-                height: prism.TonalButtonSize.section.button,
+                height: 36.0,
                 inset: 3,
                 expand: false,
                 tone: prism.SegmentedControlTone.surface,

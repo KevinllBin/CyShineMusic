@@ -249,35 +249,24 @@ class _ExpandingHeaderSearchState extends State<ExpandingHeaderSearch>
                                     top: 0,
                                     bottom: 0,
                                     width: _searchButtonSize,
-                                    child: prism.TonalButtonTheme(
-                                      size: prism.TonalButtonSize.bar,
-                                      glass: prism.LiquidGlassScope.of(context),
-                                      child: prism.ElasticPress(
-                                        child: prism.IconButton(
+                                    child: IconButton(
                                           tooltip: widget.expanded
                                               ? '取消'
                                               : widget.tooltip,
                                           onPressed: widget.expanded
                                               ? widget.onClose
                                               : widget.onOpen,
-                                          style:
-                                              prism.ButtonStyle.from(
-                                                fixedSize: const Size.square(
-                                                  _searchButtonSize,
-                                                ),
-                                                minimumSize: const Size.square(
-                                                  _searchButtonSize,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                tapTargetSize: prism
-                                                    .TapTargetSize
-                                                    .shrinkWrap,
-                                                pressLook: prism.PressLook.none,
-                                              ).merge(
-                                                headerControlButtonStyle(
-                                                  context,
-                                                ),
-                                              ),
+                                          style: headerControlButtonStyle(context).copyWith(
+                                            fixedSize: const WidgetStatePropertyAll(
+                                              Size.square(_searchButtonSize),
+                                            ),
+                                            minimumSize: const WidgetStatePropertyAll(
+                                              Size.square(_searchButtonSize),
+                                            ),
+                                            padding: const WidgetStatePropertyAll(
+                                              EdgeInsets.zero,
+                                            ),
+                                          ),
                                           icon: AnimatedSwitcher(
                                             duration:
                                                 MediaQuery.disableAnimationsOf(
@@ -290,15 +279,10 @@ class _ExpandingHeaderSearchState extends State<ExpandingHeaderSearch>
                                                   ? glyph.Glyphs.close
                                                   : glyph.Glyphs.search,
                                               key: ValueKey(widget.expanded),
-                                              size: prism
-                                                  .TonalButtonSize
-                                                  .bar
-                                                  .icon,
+                                              size: 20,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
                                   ),
                                 ],
                               ),

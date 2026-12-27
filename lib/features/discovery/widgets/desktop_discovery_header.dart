@@ -59,7 +59,7 @@ class DesktopDiscoveryHeader extends ConsumerWidget {
                       for (final source in sources) (source, source.label),
                     ],
                     value: selected,
-                    height: prism.TonalButtonSize.section.button,
+                    height: 36.0,
                     inset: 3,
                     expand: false,
                     tone: prism.SegmentedControlTone.surface,
@@ -83,10 +83,10 @@ class DesktopDiscoveryHeader extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 10),
-            prism.TonalButtonGroup(
-              size: prism.TonalButtonSize.section,
+            Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                prism.IconButton(
+                IconButton.filledTonal(
                   key: const ValueKey('desktop-discovery-order-button'),
                   tooltip: '调整平台顺序',
                   onPressed: () => unawaited(
@@ -103,7 +103,7 @@ class DesktopDiscoveryHeader extends ConsumerWidget {
                     size: 18,
                   ),
                 ),
-                prism.IconButton(
+                IconButton.filledTonal(
                   key: const ValueKey('desktop-discovery-refresh-button'),
                   tooltip: refreshing ? '正在刷新...' : '刷新当前平台',
                   onPressed: refreshing ? null : onRefresh,

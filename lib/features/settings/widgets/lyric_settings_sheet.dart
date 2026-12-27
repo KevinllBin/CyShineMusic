@@ -84,7 +84,7 @@ class _LyricSettingsSheetState extends ConsumerState<_LyricSettingsSheet> {
     return SettingsSheetLayout(
       title: '歌词界面设置',
       onClose: _finish,
-      trailing: prism.TextButton.icon(
+      trailing: TextButton.icon(
         onPressed: isDefault ? null : _reset,
         icon: const Icon(Icons.restart_alt_rounded, size: 18),
         label: const Text('重置'),
@@ -139,7 +139,7 @@ class _LyricSettingsSheetState extends ConsumerState<_LyricSettingsSheet> {
         ),
       ),
       actions: [
-        prism.FilledButton(onPressed: _finish, child: const Text('完成')),
+        FilledButton(onPressed: _finish, child: const Text('完成')),
       ],
     );
   }

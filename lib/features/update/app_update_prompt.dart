@@ -5,6 +5,7 @@ import '../../core/app_info.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/app_update_service.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 
 enum AppUpdateCheckOutcome {
@@ -89,19 +90,12 @@ Future<void> _showUpdateDialog(
   required String currentVersion,
   required AppRelease release,
 }) async {
-  final action = await showDialog<_AppUpdateAction>(
+  final action = await showAppDialog<_AppUpdateAction>(
     context: context,
-    useRootNavigator: true,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => AppDialog(
       key: const ValueKey('app-update-dialog'),
-      icon: const Icon(Icons.system_update_alt_rounded, size: 36),
-      title: const Text('发现新版本'),
-      content: Text(
-        '$currentVersion  →  ${release.version}\n\n'
-        '${release.title}\n'
-        '将前往 GitHub Release 页面，由你选择并下载更新包。\n\n'
-        '忽略更新后，启动时将不再自动检查，可在设置中手动检查更新。',
-      ),
+      icon: Icons.system_update_alt_rounded,
+      title: '发现新版本',
       actions: [
         TextButton(
           key: const ValueKey('app-update-ignore'),
@@ -121,6 +115,12 @@ Future<void> _showUpdateDialog(
           child: const Text('前往下载'),
         ),
       ],
+      child: Text(
+        '$currentVersion  →  ${release.version}\n\n'
+        '${release.title}\n'
+        '将前往 GitHub Release 页面，由你选择并下载更新包。\n\n'
+        '忽略更新后，启动时将不再自动检查，可在设置中手动检查更新。',
+      ),
     ),
   );
   if (!context.mounted) return;

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/playlist_summary.dart';
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/container_transform.dart';
 import '../../../core/ui/widgets/spring_artwork_hero.dart';
 import '../../../core/ui/car_display_layout.dart';
@@ -216,7 +217,7 @@ class _PlaylistDiscoveryCard extends StatelessWidget {
             ),
             onLongPress: () {
               final origin = captureOrigin();
-              showDialog<void>(
+              showAppDialog<void>(
                 context: context,
                 builder: (_) =>
                     PlaylistPreviewDialog(summary: summary, origin: origin),

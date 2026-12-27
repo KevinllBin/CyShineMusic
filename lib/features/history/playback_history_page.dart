@@ -9,6 +9,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/models/enums.dart';
 import '../../core/ui/animated_empty_state.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../player/player_controller.dart';
@@ -487,25 +488,15 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
   Future<void> _confirmClear() async {
     final count = ref.read(playbackHistoryProvider).length;
     if (count == 0) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.delete_sweep_outlined),
-        title: const Text('清空播放历史？'),
-        content: Text('将清空全部 $count 条歌曲及专辑、歌单、榜单和歌手的播放记录。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      icon: Icons.delete_sweep_outlined,
+      title: '清空播放历史？',
+      message: '将清空全部 $count 条歌曲及专辑、歌单、榜单和歌手的播放记录。',
+      confirmLabel: '清空',
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await ref.read(playbackHistoryProvider.notifier).clear();
     if (mounted) {
       showAppToast(context, '播放历史已清空', type: AppToastType.success);

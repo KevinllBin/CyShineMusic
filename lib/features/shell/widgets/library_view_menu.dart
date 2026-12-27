@@ -48,9 +48,9 @@ class LibraryViewMenu extends ConsumerWidget {
       targetBuilder: (open) => Semantics(
         button: true,
         hint: '切换歌单视图',
-        child: prism.TextButton(
+        child: TextButton(
           onPressed: open,
-          style: prism.ButtonStyle.from(
+          style: TextButton.styleFrom(
             foregroundColor: scheme.onSurface,
             padding: const EdgeInsets.fromLTRB(2, 4, 0, 4),
           ),
@@ -58,7 +58,10 @@ class LibraryViewMenu extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(child: titleText),
-              const glyph.GlyphIcon(prism_glyphs.AppGlyphs.chevronDown, size: 20),
+              const glyph.GlyphIcon(
+                prism_glyphs.AppGlyphs.chevronDown,
+                size: 20,
+              ),
             ],
           ),
         ),

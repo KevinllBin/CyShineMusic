@@ -7,9 +7,9 @@ import '../../../core/models/music_info.dart';
 import '../../../core/music_sources/music_source_controller.dart';
 import '../../../core/music_sources/music_url_resolver.dart';
 import '../../../core/services/download_service.dart';
-import '../../../core/ui/app_toast.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/app_sheet.dart';
-import '../../../core/ui/widgets/app_confirmation_buttons.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/ui/widgets/quality_option_tile.dart';
 import '../../../core/ui/expressive_download_button.dart';
 import '../../music_sources/music_source_action_guard.dart';
@@ -39,10 +39,8 @@ Future<void> showQualityPickerSheet(
     );
     return;
   }
-  await showDialog<void>(
+  await showAppDialog<void>(
     context: context,
-    useRootNavigator: true,
-    barrierColor: Colors.black.withValues(alpha: 0.46),
     builder: (_) => QualityPickerSheet(music: music, toastContext: context),
   );
 }
@@ -120,140 +118,74 @@ class _QualityPickerSheetState extends ConsumerState<QualityPickerSheet> {
       );
     }
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-      backgroundColor: scheme.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            18,
-            20,
-            18 + MediaQuery.of(context).viewInsets.bottom,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: scheme.secondaryContainer,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.download_rounded,
-                        color: scheme.onSecondaryContainer,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '选择下载音质',
-                            style: TextStyle(
-                              color: scheme.onSurface,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              height: 1.1,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.music.name,
-                            style: TextStyle(
-                              color: scheme.onSurfaceVariant,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  [
-                    widget.music.singer.isEmpty ? '未知歌手' : widget.music.singer,
-                    if (widget.music.albumName.isNotEmpty)
-                      widget.music.albumName,
-                  ].join(' · '),
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 13,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 18),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final q in fallback)
-                      ChoiceChip(
-                        label: Text(_qualityLabel(q)),
-                        selected: _selected == q.type,
-                        selectedColor: scheme.secondaryContainer,
-                        checkmarkColor: scheme.onSecondaryContainer,
-                        labelStyle: TextStyle(
-                          color: _selected == q.type
-                              ? scheme.onSecondaryContainer
-                              : scheme.onSurfaceVariant,
-                          fontWeight: _selected == q.type
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                        onSelected: _submitting
-                            ? null
-                            : (_) => setState(() {
-                                _selected = q.type;
-                                _selectionWasUserChosen = true;
-                              }),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                AppConfirmationButtons(
-                  onCancel: _submitting
-                      ? null
-                      : () => Navigator.of(context).maybePop(),
-                  onConfirm: _submitting ? null : _onConfirm,
-                  confirmChild: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ExpressiveDownloadGlyph(
-                        isLoading: _submitting,
-                        size: 24,
-                        foregroundColor: _submitting
-                            ? scheme.primary
-                            : scheme.onPrimary,
-                        secondaryColor: _submitting
-                            ? scheme.tertiary
-                            : scheme.onPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(_submitting ? '准备中...' : '开始下载'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+    return AppDialog(
+      icon: Icons.download_rounded,
+      title: '选择下载音质',
+      actions: [
+        TextButton(
+          onPressed: _submitting
+              ? null
+              : () => Navigator.of(context).maybePop(),
+          child: const Text('取消'),
         ),
+        FilledButton.icon(
+          onPressed: _submitting ? null : _onConfirm,
+          icon: ExpressiveDownloadGlyph(
+            isLoading: _submitting,
+            size: 22,
+            foregroundColor: _submitting ? scheme.primary : scheme.onPrimary,
+            secondaryColor: _submitting ? scheme.tertiary : scheme.onPrimary,
+          ),
+          label: Text(_submitting ? '准备中...' : '开始下载'),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.music.name,
+            style: prism.AppTextStyle.callout.of(context, emphasized: true),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            [
+              widget.music.singer.isEmpty ? '未知歌手' : widget.music.singer,
+              if (widget.music.albumName.isNotEmpty) widget.music.albumName,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final q in fallback)
+                ChoiceChip(
+                  label: Text(_qualityLabel(q)),
+                  selected: _selected == q.type,
+                  selectedColor: scheme.secondaryContainer,
+                  checkmarkColor: scheme.onSecondaryContainer,
+                  labelStyle: TextStyle(
+                    color: _selected == q.type
+                        ? scheme.onSecondaryContainer
+                        : scheme.onSurfaceVariant,
+                    fontWeight: _selected == q.type
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                  onSelected: _submitting
+                      ? null
+                      : (_) => setState(() {
+                          _selected = q.type;
+                          _selectionWasUserChosen = true;
+                        }),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

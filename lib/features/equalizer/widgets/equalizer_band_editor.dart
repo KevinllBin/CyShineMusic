@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../settings/widgets/settings_action.dart';
 import '../../settings/widgets/settings_menu.dart';
@@ -122,7 +121,7 @@ Future<EqualizerBandEditorResult?> showEqualizerBandEditor(
           ),
         ),
         actions: [
-          prism.FilledButton(
+          FilledButton(
             onPressed: () => Navigator.of(sheetContext).pop(
               EqualizerBandSaved(
                 initial.copyWith(
@@ -137,8 +136,8 @@ Future<EqualizerBandEditorResult?> showEqualizerBandEditor(
             child: Text(adding ? '添加频段' : '保存设置'),
           ),
           if (!adding)
-            prism.TextButton.icon(
-              style: prism.ButtonStyle.from(
+            TextButton.icon(
+              style: TextButton.styleFrom(
                 foregroundColor: Theme.of(context).colorScheme.error,
               ),
               onPressed: () =>

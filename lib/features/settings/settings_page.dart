@@ -1,5 +1,4 @@
 import '../../theme/app_theme.dart';
-import 'widgets/settings_sheet.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -25,6 +24,7 @@ import '../../core/services/desktop_window_service.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../debug/widgets/log_recording_menu.dart';
 import '../equalizer/equalizer_store.dart';
@@ -978,30 +978,17 @@ class SettingsPage extends ConsumerWidget {
       final backup = service.validateBackup(decoded);
       final sources = backup['musicSources'] as Map?;
       final sourceCount = (sources?['records'] as List?)?.length;
-      final confirmed = await showSettingsDialog<bool>(
+      final confirmed = await showAppConfirmation(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.file_download_outlined),
-          title: const Text('导入应用配置？'),
-          content: Text(
-            sourceCount == null
-                ? '将恢复应用设置。这份旧版备份不含音源，保留本机现有音源。'
-                : '将恢复应用设置，并用备份中的 $sourceCount 个音源替换本机音源，'
-                      '同时恢复启用状态和首选顺序。\n\n请仅导入可信备份，音源脚本可以访问网络。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('导入'),
-            ),
-          ],
-        ),
+        icon: Icons.file_download_outlined,
+        title: '导入应用配置？',
+        message: sourceCount == null
+            ? '将恢复应用设置。这份旧版备份不含音源，保留本机现有音源。'
+            : '将恢复应用设置，并用备份中的 $sourceCount 个音源替换本机音源，'
+                  '同时恢复启用状态和首选顺序。\n\n请仅导入可信备份，音源脚本可以访问网络。',
+        confirmLabel: '导入',
       );
-      if (confirmed != true || !context.mounted) return;
+      if (!confirmed || !context.mounted) return;
       await service.importBackup(backup);
       if (!context.mounted) return;
       showAppToast(
@@ -1032,22 +1019,21 @@ class SettingsPage extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     if (ref.read(settingsProvider).bluetoothLyricNoticeSeen) return;
-    await showSettingsDialog<void>(
+    await showAppDialog<void>(
       context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.directions_car_filled_rounded),
-        title: const Text('蓝牙歌词提示'),
-        content: const Text(
-          '蓝牙歌词通过媒体信息兼容发送，不同车机或蓝牙设备的支持情况可能不同。'
-          '\n\n驾车时请勿操作手机，注意道路安全。',
-        ),
+      builder: (dialogContext) => AppDialog(
+        icon: Icons.directions_car_filled_rounded,
+        title: '蓝牙歌词提示',
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('我知道了'),
           ),
         ],
+        child: const Text(
+          '蓝牙歌词通过媒体信息兼容发送，不同车机或蓝牙设备的支持情况可能不同。'
+          '\n\n驾车时请勿操作手机，注意道路安全。',
+        ),
       ),
     );
     await ref.read(settingsProvider.notifier).markBluetoothLyricNoticeSeen();
