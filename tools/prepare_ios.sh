@@ -37,5 +37,5 @@ cmake -S "$tag/src" -B "$work/taglib" \
   -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$tag/ios/Libraries" \
   -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
 cmake --build "$work/taglib" --target tag --parallel "$(sysctl -n hw.ncpu)"
-cp "$work/taglib/config.h" "$tag/ios/Libraries/"
+cp "$work/taglib/taglib/config.h" "$tag/ios/Libraries/"
 test -s "$tag/ios/Libraries/libtag.a"
