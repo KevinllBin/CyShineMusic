@@ -17,7 +17,13 @@ fetch_bass() {
       "https://www.un4seen.com/files/${path}${module}24-ios.zip" -o "$zip"
     echo "$sha  $zip" | shasum -a 256 -c -
   fi
-  unzip -oq "$zip" "$module.xcframework/*" "$module.h" "$module.txt" -d "$vendor"
+  unzip -oq "$zip" "$module.xcframework/ios-arm64_arm*/$module.framework/*" \
+    "$module.h" "$module.txt" -d "$vendor"
+  # The upstream bundles also contain legacy armv7/armv7s slices. Stage a
+  # single device framework that both the plugin and Runner can link/embed.
+  ditto --arch arm64 "$vendor/$module.xcframework"/ios-arm64_arm*/"$module.framework" \
+    "$vendor/$module.framework"
+  lipo -verify_arch arm64 "$vendor/$module.framework/$module"
 }
 
 fetch_bass bass     087bdb8aec6735a8b8de21253e07270f647cfb7bb3e1f276efa7ba979d46836e

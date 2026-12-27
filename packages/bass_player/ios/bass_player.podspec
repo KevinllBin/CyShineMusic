@@ -10,11 +10,13 @@ Pod::Spec.new do |s|
   s.dependency 'Flutter'
   s.source_files = 'Classes/**/*.{h,m}'
   s.public_header_files = 'Classes/BassPlayerPlugin.h'
-  s.vendored_frameworks = 'Vendor/*.xcframework'
+  s.vendored_frameworks = 'Vendor/*.framework'
   s.resources = 'Vendor/*.txt'
   s.frameworks = 'Network'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'HEADER_SEARCH_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/Vendor"',
+    'FRAMEWORK_SEARCH_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/Vendor"',
+    'OTHER_LDFLAGS' => '$(inherited) -framework bass -framework bass_fx',
   }
 end

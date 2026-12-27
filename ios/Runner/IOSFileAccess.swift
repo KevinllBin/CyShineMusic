@@ -13,7 +13,7 @@ final class IOSFileAccess: NSObject, UIDocumentPickerDelegate {
   private var audioChannel: FlutterMethodChannel?
   private var pickerReply: FlutterResult?
   private var pickingFolder = false
-  private var pending: [String] = []
+  private var pending: [Result<String, Error>] = []
   private var opening = 0
   private let extensions = [
     "mp3", "flac", "alac", "m4a", "m4b", "mp4", "aac", "ogg", "opus",
@@ -43,7 +43,13 @@ final class IOSFileAccess: NSObject, UIDocumentPickerDelegate {
     audioChannel?.setMethodCallHandler { [self] call, reply in
       switch call.method {
       case "hasPendingAudio": reply(!pending.isEmpty || opening > 0)
-      case "takePendingAudio": reply(pending.isEmpty ? nil : pending.removeFirst())
+      case "takePendingAudio":
+        guard !pending.isEmpty else { reply(nil); return }
+        switch pending.removeFirst() {
+        case .success(let path): reply(path)
+        case .failure(let error):
+          reply(FlutterError(code: "open", message: error.localizedDescription, details: nil))
+        }
       default: reply(FlutterMethodNotImplemented)
       }
     }
@@ -137,15 +143,10 @@ final class IOSFileAccess: NSObject, UIDocumentPickerDelegate {
       let url = context.url
       opening += 1
       io.async { [self] in
-        let path = try? importFile(url)
+        let result = Result { try importFile(url) }
         DispatchQueue.main.async { [self] in
           opening -= 1
-          if let path = path {
-            pending.append(path)
-          } else {
-            // The Flutter side will simply keep the app open. The Files app
-            // can offer a provider URL that disappears before it is readable.
-          }
+          pending.append(result)
           audioChannel?.invokeMethod("audioAvailable", arguments: nil)
         }
       }
