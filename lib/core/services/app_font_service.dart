@@ -193,6 +193,14 @@ Future<List<SystemFontFamily>> loadAndroidSystemFonts({
 Future<List<SystemFontFamily>> loadInstalledSystemFonts() async {
   if (Platform.isWindows) return DesktopWindowService.getSystemFonts();
   if (Platform.isAndroid) return loadAndroidSystemFonts();
+  if (Platform.isIOS) {
+    const channel = MethodChannel('cy_shine_music/ios_fonts');
+    final names = await channel.invokeListMethod<String>('list');
+    return [
+      for (final name in names ?? const <String>[])
+        SystemFontFamily(family: name, displayName: name),
+    ];
+  }
   return const [];
 }
 

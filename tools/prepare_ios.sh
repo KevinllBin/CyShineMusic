@@ -23,7 +23,7 @@ fetch_bass() {
   # single device framework that both the plugin and Runner can link/embed.
   ditto --arch arm64 "$vendor/$module.xcframework"/ios-arm64_arm*/"$module.framework" \
     "$vendor/$module.framework"
-  lipo -verify_arch arm64 "$vendor/$module.framework/$module"
+  lipo "$vendor/$module.framework/$module" -verify_arch arm64
 }
 
 fetch_bass bass     087bdb8aec6735a8b8de21253e07270f647cfb7bb3e1f276efa7ba979d46836e

@@ -21,7 +21,9 @@ enum AppIconVariant {
 }
 
 bool get supportsCustomAppIcons =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
 
 final appIconProvider =
     AsyncNotifierProvider<AppIconController, AppIconVariant>(

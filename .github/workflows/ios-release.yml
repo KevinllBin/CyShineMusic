@@ -70,11 +70,11 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.cyshine.music
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "${VERSION%+*}"
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "${VERSION#*+}"
-          lipo -verify_arch arm64 "$app/Runner"
+          lipo "$app/Runner" -verify_arch arm64
           for lib in Flutter App bass_player bass bass_fx bassflac bassape bassopus basswv bassdsd audio_service flutter_qjs_next taglib_tagger; do
             binary="$frameworks/$lib.framework/$lib"
             test -s "$binary" || { echo "::error::Missing $lib"; exit 1; }
-            lipo -verify_arch arm64 "$binary"
+            lipo "$binary" -verify_arch arm64
           done
           for lib in flutter_qjs_next taglib_tagger; do
             nm -gU "$frameworks/$lib.framework/$lib" > "$RUNNER_TEMP/$lib.exports"

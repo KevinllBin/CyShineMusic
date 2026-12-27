@@ -20,7 +20,6 @@ abstract final class IosPaths {
     _folders
       ..clear()
       ..add(documents)
-      ..add(p.posix.join(documents, 'Music'))
       ..addAll(folders.values);
     _moved
       ..clear()
