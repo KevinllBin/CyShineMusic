@@ -13,7 +13,7 @@ final class IOSFileAccess: NSObject, UIDocumentPickerDelegate {
   private var audioChannel: FlutterMethodChannel?
   private var pickerReply: FlutterResult?
   private var pickingFolder = false
-  private var pending: [Any] = []
+  private var pending: [String] = []
   private var opening = 0
   private let extensions = [
     "mp3", "flac", "alac", "m4a", "m4b", "mp4", "aac", "ogg", "opus",
@@ -143,7 +143,8 @@ final class IOSFileAccess: NSObject, UIDocumentPickerDelegate {
           if let path = path {
             pending.append(path)
           } else {
-            pending.append(FlutterError(code: "open", message: "无法导入音乐文件", details: nil))
+            // The Flutter side will simply keep the app open. The Files app
+            // can offer a provider URL that disappears before it is readable.
           }
           audioChannel?.invokeMethod("audioAvailable", arguments: nil)
         }
