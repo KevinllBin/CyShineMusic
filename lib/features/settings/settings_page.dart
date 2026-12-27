@@ -62,6 +62,7 @@ class SettingsPage extends ConsumerWidget {
       return const DesktopShortcutSettings();
     }
     final isWindows = _isWindowsPlatform;
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
     final settings = ref.watch(settingsProvider);
     final sourceState = section == SettingsSection.network
         ? ref.watch(musicSourceControllerProvider)
@@ -195,7 +196,7 @@ class SettingsPage extends ConsumerWidget {
                                       ),
                                   ],
                                 ),
-                              if (!isWindows)
+                              if (!isWindows && !isIOS)
                                 SettingsSwitchAction(
                                   key: const ValueKey(
                                     'source-file-picker-setting',
@@ -394,7 +395,7 @@ class SettingsPage extends ConsumerWidget {
                                 SettingsSwitchAction(
                                   key: const ValueKey('groove-shift-setting'),
                                   icon: Icons.auto_awesome_rounded,
-                                  title: '智能过渡',
+                                  title: isIOS ? '本地歌曲淡入淡出' : '智能过渡',
                                   value: settings.grooveShiftEnabled,
                                   onChanged: (value) => ref
                                       .read(settingsProvider.notifier)
@@ -442,7 +443,7 @@ class SettingsPage extends ConsumerWidget {
                               ],
                             ],
                           ),
-                        if (section == SettingsSection.downloads && !isWindows) ...[
+                        if (section == SettingsSection.downloads && !isWindows && !isIOS) ...[
                           const StoragePermissionCard(),
                           const SizedBox(height: 24),
                         ],
@@ -533,7 +534,7 @@ class SettingsPage extends ConsumerWidget {
                                           shape: const StadiumBorder(),
                                         ),
                                       ),
-                                      if (!isWindows)
+                                      if (!isWindows && !isIOS)
                                         FilledButton.tonalIcon(
                                           onPressed: () => _browseDownloadDir(
                                             context,
@@ -633,7 +634,7 @@ class SettingsPage extends ConsumerWidget {
                                           shape: const StadiumBorder(),
                                         ),
                                       ),
-                                      if (!isWindows)
+                                      if (!isWindows && !isIOS)
                                         FilledButton.tonalIcon(
                                           onPressed: () => _browseLocalMusicDir(
                                             context,
@@ -1296,7 +1297,7 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可写或授权已失效，请通过系统选择器重新选择'
-            : _isWindowsPlatform
+            : _isWindowsPlatform || Platform.isIOS
             ? '所选文件夹不可写，请重新选择'
             : '所选文件夹不可写，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,
@@ -1323,7 +1324,7 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可读取或授权已失效，请通过系统选择器重新选择'
-            : _isWindowsPlatform
+            : _isWindowsPlatform || Platform.isIOS
             ? '所选文件夹不可读取，请重新选择'
             : '所选文件夹不可读取，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,

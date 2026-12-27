@@ -439,8 +439,10 @@ class BassPlayer {
       _windowsBackend = backend;
       return info;
     }
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('BASS playback is available on Android and Windows only');
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      throw UnsupportedError('BASS playback requires Android, iOS or Windows');
     }
     _eventSubscription ??= _events.receiveBroadcastStream().listen(
       _handleEvent,

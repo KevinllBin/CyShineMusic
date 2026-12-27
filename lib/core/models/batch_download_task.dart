@@ -1,3 +1,4 @@
+import '../services/ios_paths.dart';
 import 'enums.dart';
 import 'music_info.dart';
 
@@ -27,7 +28,7 @@ class BatchDownloadItem {
       music: MusicInfo.fromJson(
         Map<String, dynamic>.from(json['music'] as Map),
       ),
-      savedPath: json['savedPath'] as String?,
+      savedPath: IosPaths.restore(json['savedPath'] as String?),
       error: json['error'] as String?,
     );
   }

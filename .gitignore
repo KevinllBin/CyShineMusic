@@ -47,6 +47,9 @@ app.*.map.json
 /android/app/release
 /release-apks/
 /release-windows/
+/release-ios/
+/packages/bass_player/ios/Vendor/
+/packages/taglib_tagger/ios/Libraries/
 
 # Sogou IME on Windows writes cache into a literal %SystemDrive% folder
 /%SystemDrive%/

@@ -600,7 +600,9 @@ class DownloadService {
     } catch (e) {
       log('destDir FAILED ${dir.path}: $e; falling back to app-private');
       final fallback = await getApplicationDocumentsDirectory();
-      final fb = Directory(p.join(fallback.path, 'CyShineMusic'));
+      final fb = Directory(
+        p.join(fallback.path, Platform.isIOS ? 'Music' : 'CyShineMusic'),
+      );
       if (!fb.existsSync()) fb.createSync(recursive: true);
       return fb.path;
     } finally {

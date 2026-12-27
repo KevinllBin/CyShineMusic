@@ -10,6 +10,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import 'app.dart';
 import 'core/services/app_logger.dart';
 import 'core/services/desktop_window_service.dart';
+import 'core/services/ios_files.dart';
 import 'core/debug/debug_paint_guard.dart';
 import 'core/services/app_font_service.dart';
 import 'core/storage/app_database.dart';
@@ -38,6 +39,7 @@ Future<void> _startApp() async {
   // Temporary one-time Windows migration (%APPDATA%\com.cyshine\CyShineMusic -> %APPDATA%\CyShineMusic).
   await migrateWindowsLegacySupportDirIfNeeded();
   final prefs = await SharedPreferences.getInstance();
+  if (Platform.isIOS) await IosFiles.initialize(prefs);
   await AppFontSettingsNotifier.restoreBeforeRunApp(prefs);
   AppLogger.configureRecording(prefs);
   await AppLogger.logEnvironment();
@@ -108,7 +110,7 @@ Future<void> _startApp() async {
     await container.read(desktopVolumeProvider.notifier).restore(prefs);
   }
   var launchedWithExternalAudio = false;
-  if (Platform.isWindows) {
+  if (Platform.isWindows || Platform.isIOS) {
     try {
       launchedWithExternalAudio =
           await const MethodChannel(

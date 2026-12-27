@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../core/services/local_audio_source.dart';
+import '../../core/services/ios_paths.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
@@ -209,7 +210,9 @@ class PlaylistTrack {
       albumName: _string(json['albumName'] ?? json['album']),
       sourceCode: _string(json['source'], fallback: MusicSource.all.code),
       qualityCode: _string(json['quality'], fallback: Quality.k128.code),
-      localPath: _nonEmpty(_stringOrNull(json['localPath'] ?? json['path'])),
+      localPath: IosPaths.restore(
+        _nonEmpty(_stringOrNull(json['localPath'] ?? json['path'])),
+      ),
       picUrl: _nonEmpty(_stringOrNull(json['picUrl'])),
       musicJson: _mapOrNull(json['musicInfo']),
     );

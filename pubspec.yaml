@@ -1,5 +1,5 @@
 name: cy_shine_music
-description: "CyshineMusic - Android music client with custom source support."
+description: "CyShineMusic - Android, iOS and Windows music client with custom source support."
 publish_to: 'none'
 version: 1.1.5+16
 
@@ -73,6 +73,8 @@ dependency_overrides:
     path: packages/audio_service
 
 flutter:
+  config:
+    enable-swift-package-manager: false
   uses-material-design: true
   assets:
     - logo.png
@@ -89,11 +91,12 @@ flutter:
     - shaders/flowing_light.frag
 flutter_launcher_icons:
   android: "ic_launcher"
-  ios: false
+  ios: true
   image_path: "logo.png"
   min_sdk_android: 24
   adaptive_icon_background: "logo_bg.png"
   adaptive_icon_foreground: "logo_fg.png"
   adaptive_icon_foreground_inset: 0
   adaptive_icon_monochrome: "logo_monochrome.png"
-  remove_alpha_ios: false
+  remove_alpha_ios: true
+  background_color_ios: "#FFFFFF"

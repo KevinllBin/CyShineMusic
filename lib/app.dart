@@ -61,7 +61,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
   bool _sourceUpdatePromptsReady = false;
 
   bool get _supportsExternalAudioIntent =>
-      Platform.isAndroid || Platform.isWindows;
+      Platform.isAndroid || Platform.isWindows || Platform.isIOS;
 
   @override
   void initState() {
@@ -122,7 +122,12 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
     if (!listEquals(selected, directories)) {
       await ref.read(settingsProvider.notifier).setLocalMusicDirs(directories);
     }
-    await cache.ensureScan(directories: directories);
+    if (Platform.isIOS) {
+      // Files can change via Finder or the Files app while we aren't running.
+      await cache.refresh(directories: directories);
+    } else {
+      await cache.ensureScan(directories: directories);
+    }
     if (!mounted || cache.snapshot?.pathsLinked == true) return;
     await cache.linkKnownPaths([
       for (final entry in ref.read(downloadHistoryProvider))
@@ -180,6 +185,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
           if (!mounted) return;
           if (path == null) continue;
           _openedExternalAudio = true;
+          if (Platform.isIOS) unawaited(refreshIosImports(ref));
           // Check again after playback setup in case another file arrived while
           // the provider was being read or the player's tags were loading.
           _externalAudioRequested = true;

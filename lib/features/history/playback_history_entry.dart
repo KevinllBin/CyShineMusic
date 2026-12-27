@@ -1,4 +1,5 @@
 import '../../core/models/enums.dart';
+import '../../core/services/ios_paths.dart';
 
 enum PlaybackHistoryType {
   song('song', '歌曲'),
@@ -66,7 +67,7 @@ class PlaybackHistoryEntry {
           DateTime.fromMillisecondsSinceEpoch(0),
       qualityCode: json['quality'] as String?,
       coverUrl: json['coverUrl'] as String?,
-      localPath: json['localPath'] as String?,
+      localPath: IosPaths.restore(json['localPath'] as String?),
       route: json['route'] as String?,
       musicJson: _mapOrNull(json['musicInfo']),
     );

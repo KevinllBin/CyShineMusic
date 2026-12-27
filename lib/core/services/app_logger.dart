@@ -204,7 +204,9 @@ class AppLogger {
 
   static Future<void> _initialize() async {
     try {
-      final docs = await getApplicationDocumentsDirectory();
+      final docs = Platform.isIOS
+          ? await getApplicationSupportDirectory()
+          : await getApplicationDocumentsDirectory();
       final dir = Directory(p.join(docs.path, 'logs'));
       if (!dir.existsSync()) dir.createSync(recursive: true);
       final file = File(p.join(dir.path, 'cyshine.log'));
@@ -373,6 +375,12 @@ class AppLogger {
     });
     _writeChain = pending.then<void>((_) {}).catchError((Object _) {});
     final snapshot = await pending;
+    if (Platform.isIOS) {
+      final docs = await getApplicationDocumentsDirectory();
+      final name = 'cyshine-log-${DateTime.now().millisecondsSinceEpoch}.txt';
+      await snapshot.copy(p.join(docs.path, name));
+      return '文件 / 栖弦 / $name';
+    }
     if (!Platform.isAndroid) return snapshot.path;
     final result = await const MethodChannel(
       'cy_shine_music/app_task',

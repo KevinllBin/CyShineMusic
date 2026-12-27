@@ -41,6 +41,7 @@ import 'song_search.dart';
 import 'songs_toolbar_state.dart';
 import 'songs_playback_location.dart';
 import 'widgets/song_actions_menu.dart';
+import 'widgets/ios_music_import_button.dart';
 import 'widgets/song_row.dart';
 import 'widgets/songs_batch_action_bar.dart';
 import 'widgets/songs_placeholders.dart';
@@ -1292,6 +1293,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         ),
         slivers: [
           const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
+          if (Platform.isIOS && !playlistMode && !_searchMode && !_batchMode)
+            const SliverToBoxAdapter(child: IosMusicImportButton()),
           if (allSongs.isNotEmpty)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
