@@ -57,7 +57,8 @@ class SearchPlatformMenu extends ConsumerWidget {
                 onPressed: open,
                 style: IconButton.styleFrom(
                   minimumSize: const Size(88, 52),
-                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ).copyWith(
                   backgroundColor: WidgetStatePropertyAll(
