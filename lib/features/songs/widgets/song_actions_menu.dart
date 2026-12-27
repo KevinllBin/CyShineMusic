@@ -142,10 +142,7 @@ class SongActionsMenu extends StatelessWidget {
         onPressed: onDownloadSelected,
       ),
     if (onAddSelectedToPlaylist != null || addToPlaylistSubItems.isNotEmpty)
-      _addToPlaylist(
-        onAddSelectedToPlaylist,
-        subItems: addToPlaylistSubItems,
-      ),
+      _addToPlaylist(onAddSelectedToPlaylist, subItems: addToPlaylistSubItems),
     if (onDeleteSelected != null)
       prism.PopupMenuItem(
         label: deleteLabel,
@@ -212,7 +209,7 @@ class SongActionsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => prism.PopupAnchor(
-    targetBuilder: (open) => prism.IconButton(
+    targetBuilder: (open) => IconButton(
       tooltip: '歌曲操作',
       onPressed: open,
       icon: const prism_glyph.GlyphIcon(AppGlyphs.more),

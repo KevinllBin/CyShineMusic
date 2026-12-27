@@ -4,10 +4,9 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/apple_music_service.dart';
 import '../../../core/storage/apple_music_card_store.dart';
+import '../../../core/ui/app_dialog.dart';
 import '../../../core/ui/app_toast.dart';
-import '../../../core/ui/widgets/app_confirmation_buttons.dart';
 import 'settings_action.dart';
-import 'settings_sheet.dart';
 
 class AppleMusicSettingsAction extends ConsumerWidget {
   const AppleMusicSettingsAction({super.key});
@@ -24,7 +23,7 @@ class AppleMusicSettingsAction extends ConsumerWidget {
         error: (_, _) => '读取失败',
       ),
       trailing: Icons.chevron_right_rounded,
-      onTap: () => showSettingsDialog<void>(
+      onTap: () => showAppDialog<void>(
         context: context,
         builder: (_) => const _AppleMusicSettingsDialog(),
       ),
@@ -92,10 +91,14 @@ class _AppleMusicSettingsDialogState
 
     return PopScope(
       canPop: !_saving,
-      child: prism.AlertDialog(
+      child: AppDialog(
+        icon: Icons.key_rounded,
         title: 'Apple Music · 聆澜',
-        hasFields: true,
         actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
           if (hasCard)
             FilledButton.tonal(
               style: FilledButton.styleFrom(
@@ -105,10 +108,9 @@ class _AppleMusicSettingsDialogState
               onPressed: _saving ? null : _clear,
               child: const Text('清除'),
             ),
-          AppConfirmationButtons(
-            onCancel: _saving ? null : () => Navigator.of(context).pop(),
-            onConfirm: _saving || _input.text.trim().isEmpty ? null : _save,
-            confirmChild: Text(_saving ? '正在保存…' : '保存'),
+          FilledButton(
+            onPressed: _saving || _input.text.trim().isEmpty ? null : _save,
+            child: Text(_saving ? '正在保存…' : '保存'),
           ),
         ],
         child: Column(

@@ -234,7 +234,7 @@ void main() {
       await tester.tap(find.text('重命名'));
       await tester.pumpAndSettle();
       expect(find.text('重命名歌单'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '深夜常听');
+      await tester.enterText(find.byType(prism.TextField), '深夜常听');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
 
@@ -985,8 +985,9 @@ void main() {
       // Choose 新建空歌单 -> create dialog -> creates and navigates to playlist.
       await tester.tap(find.text('新建空歌单'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '桌面新建');
+      expect(find.byType(prism.FloatingDialog), findsOneWidget);
+      await tester.enterText(find.byType(prism.TextField), '桌面新建');
+      await tester.pump();
       await tester.tap(find.text('创建'));
       await tester.pumpAndSettle();
 

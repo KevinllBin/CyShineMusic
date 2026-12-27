@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/api/music_api.dart';
 import '../../core/models/enums.dart';
@@ -20,6 +23,7 @@ import '../search/widgets/search_result_tile.dart';
 import 'playlist_cover_image.dart';
 import 'playlist_store.dart';
 import 'widgets/add_music_to_playlist.dart';
+import 'widgets/online_playlist_import_form.dart';
 
 class _OnlinePlaylistDraft {
   const _OnlinePlaylistDraft({
@@ -55,6 +59,11 @@ class _OnlinePlaylistImportPageState
   bool _saving = false;
   Object? _requestToken;
 
+  bool get _isDesktop =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
   @override
   void initState() {
     super.initState();
@@ -73,6 +82,17 @@ class _OnlinePlaylistImportPageState
 
   @override
   Widget build(BuildContext context) {
+    final playlist = _playlist;
+    final constraints = CarDisplayLayout.contentConstraints(
+      context,
+      maxWidth: 1024,
+    );
+    final insets = EdgeInsets.symmetric(horizontal: _isDesktop ? 28 : 16);
+    final bottom = ShellBottomArea.contentPadding(context, 120);
+    Widget content(Widget child) => Center(
+      child: ConstrainedBox(constraints: constraints, child: child),
+    );
+
     return Scaffold(
       body: CustomScrollView(
         physics: const BouncingScrollPhysics(
@@ -81,92 +101,66 @@ class _OnlinePlaylistImportPageState
         slivers: [
           const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+            padding: insets.copyWith(top: 4),
             sliver: SliverToBoxAdapter(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: CarDisplayLayout.contentConstraints(
-                    context,
-                    maxWidth: 760,
-                  ),
-                  child: _ImportForm(
-                    controller: _inputController,
-                    source: _source,
-                    loading: _loading,
-                    onSourceChanged: (source) {
-                      setState(() {
-                        _source = source;
-                        _playlist = null;
-                        _error = null;
-                      });
-                      _rememberDraft(playlist: null);
-                    },
-                    onInputChanged: _handleInputChanged,
-                    onClear: _clearInput,
-                    onParse: _parse,
-                  ),
+              child: content(
+                OnlinePlaylistImportForm(
+                  controller: _inputController,
+                  source: _source,
+                  loading: _loading,
+                  saving: _saving,
+                  onSourceChanged: (source) {
+                    setState(() {
+                      _source = source;
+                      _playlist = null;
+                      _error = null;
+                    });
+                    _rememberDraft();
+                  },
+                  onInputChanged: _handleInputChanged,
+                  onPaste: _pasteInput,
+                  onClear: _clearInput,
+                  onParse: _parse,
                 ),
               ),
             ),
           ),
-          if (_loading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: _ImportLoading(),
-            )
-          else if (_error != null)
+          if (playlist == null)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _ImportError(message: _error!, onRetry: _parse),
-            )
-          else if (_playlist == null)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: _ImportIdle(),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: bottom),
+                child: _ImportStatus(
+                  loading: _loading,
+                  error: _error,
+                  onRetry: _parse,
+                ),
+              ),
             )
           else ...[
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: insets.copyWith(top: 16),
               sliver: SliverToBoxAdapter(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: CarDisplayLayout.contentConstraints(
-                      context,
-                      maxWidth: 760,
-                    ),
-                    child: _ParsedPlaylistHeader(
-                      playlist: _playlist!,
-                      saving: _saving,
-                      onSave: _savePlaylist,
-                    ),
+                child: content(
+                  _ParsedPlaylistHeader(
+                    playlist: playlist,
+                    saving: _saving,
+                    onSave: _savePlaylist,
                   ),
                 ),
               ),
             ),
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                12,
-                16,
-                ShellBottomArea.contentPadding(context, 120),
-              ),
-              sliver: SliverList.separated(
-                itemCount: _playlist!.tracks.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
+              padding: insets.copyWith(top: 12, bottom: bottom),
+              sliver: SliverList.builder(
+                itemCount: playlist.tracks.length,
                 itemBuilder: (context, index) {
-                  final music = _playlist!.tracks[index];
-                  return Center(
-                    child: ConstrainedBox(
-                      constraints: CarDisplayLayout.contentConstraints(
-                        context,
-                        maxWidth: 760,
-                      ),
-                      child: _OnlineTrackTile(
-                        music: music,
-                        onDownload: () =>
-                            showQualityPickerSheet(context, music),
-                        onPlay: () => _play(music),
-                      ),
+                  final music = playlist.tracks[index];
+                  return content(
+                    _OnlineTrackTile(
+                      music: music,
+                      onDownload: () => showQualityPickerSheet(context, music),
+                      onPlay: () => _play(music),
                     ),
                   );
                 },
@@ -176,6 +170,29 @@ class _OnlinePlaylistImportPageState
         ],
       ),
     );
+  }
+
+  Future<void> _pasteInput() async {
+    try {
+      final text = (await Clipboard.getData(
+        Clipboard.kTextPlain,
+      ))?.text?.trim();
+      if (!mounted || _inputController.text.isNotEmpty || _loading || _saving) {
+        return;
+      }
+      if (text == null || text.isEmpty) {
+        showAppToast(context, '剪贴板中没有文字', type: AppToastType.warning);
+        return;
+      }
+      _inputController.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _handleInputChanged(text);
+    } on PlatformException {
+      if (!mounted) return;
+      showAppToast(context, '无法读取剪贴板', type: AppToastType.error);
+    }
   }
 
   Future<void> _parse() async {
@@ -192,7 +209,7 @@ class _OnlinePlaylistImportPageState
       _playlist = null;
       _error = null;
     });
-    _rememberDraft(playlist: null);
+    _rememberDraft();
     try {
       final playlist = await ref
           .read(musicApiProvider)
@@ -202,14 +219,14 @@ class _OnlinePlaylistImportPageState
         _loading = false;
         _playlist = playlist;
       });
-      _rememberDraft(playlist: playlist);
+      _rememberDraft();
     } catch (error) {
       if (!mounted || !identical(_requestToken, request)) return;
       setState(() {
         _loading = false;
         _error = describeDioError(error);
       });
-      _rememberDraft(playlist: null);
+      _rememberDraft();
     }
   }
 
@@ -225,12 +242,8 @@ class _OnlinePlaylistImportPageState
       showAppToast(context, '歌单已保存到本地', type: AppToastType.success);
       ref.read(_onlinePlaylistDraftProvider.notifier).state =
           const _OnlinePlaylistDraft();
-      final isDesktop =
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux ||
-          defaultTargetPlatform == TargetPlatform.macOS;
       context.go(
-        isDesktop
+        _isDesktop
             ? '/playlists/${local.id}'
             : Uri(
                 path: '/playlists/${local.id}',
@@ -270,164 +283,16 @@ class _OnlinePlaylistImportPageState
         _error = null;
       });
     }
-    _rememberDraft(playlist: null);
+    _rememberDraft();
   }
 
-  void _rememberDraft({PlaylistInfo? playlist}) {
+  void _rememberDraft() {
     ref
         .read(_onlinePlaylistDraftProvider.notifier)
         .state = _OnlinePlaylistDraft(
       input: _inputController.text,
       source: _source,
-      playlist: playlist ?? _playlist,
-    );
-  }
-}
-
-class _ImportForm extends StatelessWidget {
-  const _ImportForm({
-    required this.controller,
-    required this.source,
-    required this.loading,
-    required this.onSourceChanged,
-    required this.onInputChanged,
-    required this.onClear,
-    required this.onParse,
-  });
-
-  final TextEditingController controller;
-  final MusicSource source;
-  final bool loading;
-  final ValueChanged<MusicSource> onSourceChanged;
-  final ValueChanged<String> onInputChanged;
-  final VoidCallback onClear;
-  final VoidCallback onParse;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.22),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final useVerticalLayout =
-                  constraints.maxWidth < 288 ||
-                  MediaQuery.textScalerOf(context).scale(1) > 1.3;
-              final segmentedButton = SegmentedButton<MusicSource>(
-                direction: useVerticalLayout ? Axis.vertical : Axis.horizontal,
-                style: const ButtonStyle(
-                  minimumSize: WidgetStatePropertyAll(Size(0, 48)),
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  textStyle: WidgetStatePropertyAll(
-                    TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: MusicSource.all,
-                    icon: Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: Text('自动'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.kw,
-                    icon: Icon(Icons.radio_rounded, size: 18),
-                    label: Text('酷我'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.kg,
-                    icon: Icon(Icons.graphic_eq_rounded, size: 18),
-                    label: Text('酷狗'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.tx,
-                    icon: Icon(Icons.headphones_rounded, size: 18),
-                    label: Text('QQ'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.wy,
-                    icon: Icon(Icons.cloud_outlined, size: 18),
-                    label: Text('网易云'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.mg,
-                    icon: Icon(Icons.library_music_rounded, size: 18),
-                    label: Text('咪咕'),
-                  ),
-                  ButtonSegment(
-                    value: MusicSource.qs,
-                    icon: Image(
-                      image: AssetImage('assets/platform_icons/qs.png'),
-                      width: 18,
-                      height: 18,
-                    ),
-                    label: Text('汽水'),
-                  ),
-                ],
-                selected: {source},
-                showSelectedIcon: false,
-                onSelectionChanged: loading
-                    ? null
-                    : (values) => onSourceChanged(values.first),
-              );
-              return useVerticalLayout
-                  ? SizedBox(
-                      width: constraints.maxWidth,
-                      child: segmentedButton,
-                    )
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: segmentedButton,
-                    );
-            },
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: controller,
-            enabled: !loading,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            maxLines: 2,
-            minLines: 1,
-            decoration: InputDecoration(
-              labelText: '歌单链接或 ID',
-              hintText: source == MusicSource.qs
-                  ? '粘贴汽水歌单分享文字、链接或 ID'
-                  : '粘贴歌单链接或完整分享文字',
-              prefixIcon: const Icon(Icons.link_rounded),
-              suffixIcon: IconButton(
-                tooltip: '清空',
-                onPressed: loading ? null : onClear,
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-            onChanged: onInputChanged,
-            onSubmitted: (_) => onParse(),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: loading ? null : onParse,
-            icon: loading
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.2),
-                  )
-                : const Icon(Icons.travel_explore_rounded),
-            label: Text(loading ? '解析中' : '解析歌单'),
-          ),
-        ],
-      ),
+      playlist: _playlist,
     );
   }
 }
@@ -446,69 +311,69 @@ class _ParsedPlaylistHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: scheme.primaryContainer.withValues(alpha: 0.66),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    final summary = Row(
+      spacing: 14,
+      children: [
+        _OnlinePlaylistCover(url: playlist.coverUrl),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
             children: [
-              _OnlinePlaylistCover(url: playlist.coverUrl),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      playlist.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: scheme.onPrimaryContainer,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      [
-                        playlist.source.label,
-                        '${playlist.tracks.length} 首',
-                        if (playlist.creator?.trim().isNotEmpty == true)
-                          playlist.creator!.trim(),
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: scheme.onPrimaryContainer.withValues(
-                          alpha: 0.76,
-                        ),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
+              Text(
+                playlist.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: prism.AppTextStyle.headline.of(context),
+              ),
+              Text(
+                [
+                  playlist.source.label,
+                  '${playlist.tracks.length} 首',
+                  if (playlist.creator?.trim().isNotEmpty == true)
+                    playlist.creator!.trim(),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: prism.AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
-          const SizedBox(height: 13),
-          FilledButton.icon(
-            onPressed: saving ? null : onSave,
-            icon: saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.2),
-                  )
-                : const Icon(Icons.save_alt_rounded),
-            label: Text(saving ? '保存中' : '保存到本地歌单'),
-          ),
-        ],
+        ),
+      ],
+    );
+    final save = FilledButton.icon(
+      onPressed: saving ? null : onSave,
+      style: FilledButton.styleFrom(shape: prism.AppShape.md),
+      icon: saving
+          ? const prism.ActivityIndicator(size: 18)
+          : const GlyphIcon(AppGlyphs.cloudDownload, size: 20),
+      label: Text(saving ? '保存中' : '保存到本地歌单'),
+    );
+    return prism.Card(
+      inert: true,
+      shape: prism.AppShape.xl,
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final saveLabelWidth = MediaQuery.textScalerOf(context).scale(14) * 7;
+          if (constraints.maxWidth >= 396 + saveLabelWidth) {
+            return Row(
+              spacing: 16,
+              children: [
+                Expanded(child: summary),
+                save,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 14,
+            children: [summary, save],
+          );
+        },
       ),
     );
   }
@@ -570,96 +435,52 @@ class _OnlineTrackTile extends ConsumerWidget {
   }
 }
 
-class _ImportLoading extends StatelessWidget {
-  const _ImportLoading();
+enum _ImportIllustration implements prism.Illustration {
+  idle(AppGlyphs.cloudDownload, false),
+  error(AppGlyphs.warning, true);
+
+  const _ImportIllustration(this.glyph, this.isError);
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: ShellBottomArea.contentPadding(context, 108),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: scheme.primary),
-          const SizedBox(height: 16),
-          Text(
-            '正在读取歌单',
-            style: TextStyle(
-              color: scheme.onSurface,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ImportIdle extends StatelessWidget {
-  const _ImportIdle();
-
+  final Glyph glyph;
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: ShellBottomArea.contentPadding(context, 108),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.cloud_download_outlined,
-          color: scheme.onSurfaceVariant.withValues(alpha: 0.62),
-          size: 54,
-        ),
-      ),
-    );
-  }
+  final bool isError;
 }
 
-class _ImportError extends StatelessWidget {
-  const _ImportError({required this.message, required this.onRetry});
+class _ImportStatus extends StatelessWidget {
+  const _ImportStatus({
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
 
-  final String message;
+  final bool loading;
+  final String? error;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        28,
-        20,
-        28,
-        ShellBottomArea.contentPadding(context, 108),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.link_off_rounded, color: scheme.error, size: 48),
-          const SizedBox(height: 14),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: scheme.onSurface,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 14),
-          FilledButton.tonalIcon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('重试'),
-          ),
-        ],
+    if (loading) {
+      return const Center(
+        child: prism.ActivityIndicator.page(semanticLabel: '正在读取歌单'),
+      );
+    }
+    final message = error;
+    if (message == null) {
+      return const prism.NullStatus(
+        illustration: _ImportIllustration.idle,
+        label: '粘贴歌单链接或完整分享文字',
+        description: '只输入歌单 ID 时，请先选择来源平台',
+      );
+    }
+    return prism.NullStatus(
+      illustration: _ImportIllustration.error,
+      label: '无法解析歌单',
+      description: message,
+      action: FilledButton.tonalIcon(
+        onPressed: onRetry,
+        icon: const GlyphIcon(AppGlyphs.refresh, size: 18),
+        label: const Text('重试'),
       ),
     );
   }

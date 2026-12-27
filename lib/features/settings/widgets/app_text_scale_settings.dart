@@ -145,10 +145,7 @@ class _AppTextScaleSettingsSectionState
           info: const prism.Info(label: '文本缩放', glyph: AppGlyphs.textSize),
           actions: [
             if (textScale.enable && textScale.scale != 1.0)
-              prism.TonalButtonTheme(
-                size: prism.TonalButtonSize.section,
-                child: prism.ElasticPress(
-                  child: prism.IconButton(
+              IconButton(
                     key: const ValueKey('app-text-scale-reset'),
                     tooltip: '恢复默认缩放',
                     onPressed: () {
@@ -156,8 +153,6 @@ class _AppTextScaleSettingsSectionState
                       ref.read(appTextScaleProvider.notifier).resetScale();
                     },
                     icon: const GlyphIcon(AppGlyphs.reset),
-                  ),
-                ),
               ),
           ],
         ),

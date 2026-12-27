@@ -197,8 +197,7 @@ class _SearchViewTrailing extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) {
         final hasText = value.text.isNotEmpty;
-        return prism.ElasticPress(
-          child: prism.IconButton(
+        return IconButton(
             tooltip: hasText ? '清除搜索' : '关闭搜索',
             onPressed: () {
               if (hasText) {
@@ -207,21 +206,19 @@ class _SearchViewTrailing extends StatelessWidget {
                 controller.closeView(controller.text);
               }
             },
-            style: prism.ButtonStyle.from(
+            style: IconButton.styleFrom(
               foregroundColor: scheme.onSurfaceVariant,
               fixedSize: const Size.square(44),
               minimumSize: const Size.square(44),
               padding: EdgeInsets.zero,
-              tapTargetSize: prism.TapTargetSize.shrinkWrap,
-              pressLook: prism.PressLook.none,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             icon: glyph.GlyphIcon(
               hasText ? glyph.Glyphs.clearField : glyph.Glyphs.close,
               size: 21,
               fill: 1,
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -274,22 +271,19 @@ class _SearchTrailing extends StatelessWidget {
                     size: 20,
                     fill: 1,
                   );
-            return prism.ElasticPress(
-              child: prism.IconButton(
+            return IconButton(
                 key: const ValueKey('clear'),
                 tooltip: loading ? '取消搜索' : '清除',
                 onPressed: onClear,
-                style: prism.ButtonStyle.from(
+                style: IconButton.styleFrom(
                   foregroundColor: scheme.onSurfaceVariant,
                   fixedSize: const Size.square(36),
                   minimumSize: const Size.square(36),
                   padding: EdgeInsets.zero,
-                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
-                  pressLook: prism.PressLook.none,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 icon: icon,
-              ),
-            );
+              );
           },
         ),
       ),

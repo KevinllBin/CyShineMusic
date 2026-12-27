@@ -16,6 +16,7 @@ import '../../core/models/online_collection_kind.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/embedded_audio_tags.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/app_refresh_indicator.dart';
@@ -679,18 +680,35 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         ? '“${previewNames.first}”'
         : '${previewNames.join('\n')}'
               '${entries.length > 5 ? '\n等共 ${entries.length} 首歌曲' : ''}';
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final isPermanent = permanentlyDelete;
           final scheme = Theme.of(dialogContext).colorScheme;
-          return AlertDialog(
-            icon: const Icon(Icons.delete_outline_rounded),
-            title: Text(
-              entries.length == 1 ? '删除这首歌曲？' : '删除选中的 ${entries.length} 首歌曲？',
-            ),
-            content: ConstrainedBox(
+          return AppDialog(
+            icon: Icons.delete_outline_rounded,
+            title: entries.length == 1
+                ? '删除这首歌曲？'
+                : '删除选中的 ${entries.length} 首歌曲？',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const ValueKey('songs-delete-confirm-button'),
+                style: isPermanent
+                    ? FilledButton.styleFrom(
+                        backgroundColor: scheme.error,
+                        foregroundColor: scheme.onError,
+                      )
+                    : null,
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(isPermanent ? '永久删除' : '移至回收站'),
+              ),
+            ],
+            child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -735,7 +753,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const Text('永久删除（跳过回收站）'),
+                            const Flexible(child: Text('永久删除（跳过回收站）')),
                           ],
                         ),
                       ),
@@ -744,23 +762,6 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                key: const ValueKey('songs-delete-confirm-button'),
-                style: isPermanent
-                    ? FilledButton.styleFrom(
-                        backgroundColor: scheme.error,
-                        foregroundColor: scheme.onError,
-                      )
-                    : null,
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: Text(isPermanent ? '永久删除' : '移至回收站'),
-              ),
-            ],
           );
         },
       ),

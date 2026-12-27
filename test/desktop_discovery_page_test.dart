@@ -147,7 +147,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await tester.pumpWidget(_appWithContainer(container, const DiscoveryPage()));
+      await tester.pumpWidget(
+        _appWithContainer(container, const DiscoveryPage()),
+      );
       await tester.pumpAndSettle();
 
       // Leaderboards span across 5 columns on a 1680px canvas (not capped at 960px).
@@ -166,7 +168,10 @@ void main() {
       ];
       final uniqueColumns = cardRects.map((r) => r.left.round()).toSet();
       expect(uniqueColumns.length, greaterThanOrEqualTo(8));
-      expect(cardRects.map((r) => r.right).reduce((a, b) => a > b ? a : b), greaterThan(1600));
+      expect(
+        cardRects.map((r) => r.right).reduce((a, b) => a > b ? a : b),
+        greaterThan(1600),
+      );
 
       final firstSize = cardRects.first.size;
       for (final rect in cardRects) {
@@ -192,15 +197,21 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await tester.pumpWidget(_appWithContainer(container, const DiscoveryPage()));
+      await tester.pumpWidget(
+        _appWithContainer(container, const DiscoveryPage()),
+      );
       await tester.pumpAndSettle();
 
       expect(container.read(selectedDiscoverySourceProvider), MusicSource.kw);
+      expect(find.byType(prism.SegmentedControl<MusicSource>), findsOneWidget);
       expect(
-        find.byType(prism.SegmentedControl<MusicSource>),
+        find.byKey(const ValueKey('desktop-discovery-order-button')),
         findsOneWidget,
       );
-      expect(find.byType(prism.TonalButtonGroup), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('desktop-discovery-refresh-button')),
+        findsOneWidget,
+      );
       expect(find.byType(prism.Chip), findsNWidgets(2));
       expect(
         find.byKey(const ValueKey('desktop-discovery-category-new')),
@@ -265,7 +276,7 @@ void main() {
       );
       await tester.tapAt(cardCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(prism.FloatingDialog), findsOneWidget);
       expect(find.text('查看完整歌单'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -115,13 +115,13 @@ class _DebugLogDetailSheetState extends State<_DebugLogDetailSheet> {
         ],
       ),
       actions: [
-        prism.OutlinedButton.icon(
+        OutlinedButton.icon(
           key: const ValueKey('debug-log-detail-copy-message'),
           onPressed: () => _copy(entry.message, '已复制日志内容'),
           icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.copy, size: 18),
           label: const Text('复制消息'),
         ),
-        prism.FilledButton.icon(
+        FilledButton.icon(
           key: const ValueKey('debug-log-detail-copy-raw'),
           onPressed: () => _copy(entry.rawLine, '已复制原始日志行'),
           icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.logs, size: 18),

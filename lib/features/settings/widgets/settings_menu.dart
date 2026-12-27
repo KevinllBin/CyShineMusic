@@ -79,9 +79,9 @@ class _SettingsMenuActionState extends State<SettingsMenuAction> {
         key: ValueKey(widget.menuId),
         targetBuilder: (open) {
           openMenu = open;
-          return prism.TextButton(
+          return TextButton(
             onPressed: open,
-            style: prism.ButtonStyle.from(
+            style: TextButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),

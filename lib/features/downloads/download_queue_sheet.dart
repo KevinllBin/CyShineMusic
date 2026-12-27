@@ -30,7 +30,7 @@ class _DownloadQueueSheet extends ConsumerWidget {
       subtitle:
           '${tasks.length} 个任务 · ${tasks.where((task) => task.isBusy).length} 个进行中',
       trailing: canClear
-          ? prism.TextButton(
+          ? TextButton(
               onPressed: () =>
                   ref.read(downloadProgressProvider.notifier).clearFinished(),
               child: const Text('清理'),

@@ -70,12 +70,7 @@ class HistoryGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        horizontalPadding,
-        14,
-        horizontalPadding,
-        6,
-      ),
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 14, horizontalPadding, 6),
       child: Row(
         children: [
           Text(
@@ -267,7 +262,7 @@ class _MobileHistorySongRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                   prism.PopupAnchor(
-                    targetBuilder: (open) => prism.IconButton(
+                    targetBuilder: (open) => IconButton(
                       tooltip: '歌曲操作',
                       onPressed: open,
                       icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),

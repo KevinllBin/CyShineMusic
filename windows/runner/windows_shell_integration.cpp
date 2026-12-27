@@ -1,7 +1,12 @@
 #include "windows_shell_integration.h"
 
+#include <knownfolders.h>
+#include <propkey.h>
+#include <propvarutil.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cwchar>
@@ -10,6 +15,8 @@
 #include "utils.h"
 
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "propsys.lib")
 #pragma comment(lib, "shell32.lib")
 
 namespace {
@@ -208,7 +215,177 @@ std::wstring BuildOpenCommand(const std::wstring& exe_path) {
   return L"\"" + exe_path + L"\" \"%1\"";
 }
 
+bool FileExists(const std::wstring& path) {
+  if (path.empty()) {
+    return false;
+  }
+  const DWORD attrs = ::GetFileAttributesW(path.c_str());
+  return attrs != INVALID_FILE_ATTRIBUTES &&
+         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::wstring ResolveAppIconPath(const std::wstring& exe_path) {
+  if (exe_path.empty()) {
+    return {};
+  }
+  const size_t sep = exe_path.find_last_of(L"\\/");
+  if (sep != std::wstring::npos) {
+    const std::wstring logo_path =
+        exe_path.substr(0, sep + 1) + L"data\\flutter_assets\\logo.png";
+    if (FileExists(logo_path)) {
+      return logo_path;
+    }
+  }
+  return exe_path;
+}
+
+std::wstring GetDirectoryName(const std::wstring& path) {
+  const size_t sep = path.find_last_of(L"\\/");
+  if (sep == std::wstring::npos) {
+    return {};
+  }
+  return path.substr(0, sep);
+}
+
+bool EnsureShortcutHasAumid(const std::wstring& shortcut_path,
+                            const std::wstring& exe_path, bool create_if_new) {
+  using Microsoft::WRL::ComPtr;
+
+  ComPtr<IShellLinkW> shell_link;
+  if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(shell_link.GetAddressOf()))) ||
+      !shell_link) {
+    return false;
+  }
+
+  ComPtr<IPersistFile> persist_file;
+  if (FAILED(shell_link.As(&persist_file)) || !persist_file) {
+    return false;
+  }
+
+  const bool exists = FileExists(shortcut_path);
+  if (!exists && !create_if_new) {
+    return false;
+  }
+
+  bool needs_save = false;
+  if (exists) {
+    if (FAILED(persist_file->Load(shortcut_path.c_str(), STGM_READWRITE))) {
+      return false;
+    }
+    wchar_t target_buf[MAX_PATH] = {};
+    if (FAILED(shell_link->GetPath(target_buf, MAX_PATH, nullptr, 0)) ||
+        !FileExists(target_buf)) {
+      shell_link->SetPath(exe_path.c_str());
+      const std::wstring dir = GetDirectoryName(exe_path);
+      if (!dir.empty()) {
+        shell_link->SetWorkingDirectory(dir.c_str());
+      }
+      shell_link->SetIconLocation(exe_path.c_str(), 0);
+      needs_save = true;
+    }
+  } else {
+    shell_link->SetPath(exe_path.c_str());
+    const std::wstring dir = GetDirectoryName(exe_path);
+    if (!dir.empty()) {
+      shell_link->SetWorkingDirectory(dir.c_str());
+    }
+    shell_link->SetDescription(kAppName);
+    shell_link->SetIconLocation(exe_path.c_str(), 0);
+    needs_save = true;
+  }
+
+  ComPtr<IPropertyStore> prop_store;
+  if (FAILED(shell_link.As(&prop_store)) || !prop_store) {
+    return false;
+  }
+
+  PROPVARIANT current_aumid;
+  ::PropVariantInit(&current_aumid);
+  bool aumid_matches = false;
+  if (SUCCEEDED(prop_store->GetValue(PKEY_AppUserModel_ID, &current_aumid))) {
+    if (current_aumid.vt == VT_LPWSTR && current_aumid.pwszVal != nullptr &&
+        ::lstrcmpW(current_aumid.pwszVal, kAppUserModelId) == 0) {
+      aumid_matches = true;
+    }
+    ::PropVariantClear(&current_aumid);
+  }
+
+  if (!aumid_matches) {
+    PROPVARIANT new_aumid;
+    ::PropVariantInit(&new_aumid);
+    if (FAILED(::InitPropVariantFromString(kAppUserModelId, &new_aumid))) {
+      return false;
+    }
+    const HRESULT set_hr =
+        prop_store->SetValue(PKEY_AppUserModel_ID, new_aumid);
+    ::PropVariantClear(&new_aumid);
+    if (FAILED(set_hr) || FAILED(prop_store->Commit())) {
+      return false;
+    }
+    needs_save = true;
+  }
+
+  if (!needs_save) {
+    return true;
+  }
+
+  return SUCCEEDED(persist_file->Save(shortcut_path.c_str(), TRUE));
+}
+
+void EnsureStartMenuShortcutAumid(const std::wstring& exe_path) {
+  if (exe_path.empty()) {
+    return;
+  }
+  PWSTR programs_dir = nullptr;
+  if (FAILED(::SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr,
+                                    &programs_dir)) ||
+      programs_dir == nullptr) {
+    return;
+  }
+  const std::wstring base(programs_dir);
+  ::CoTaskMemFree(programs_dir);
+
+  const std::wstring root_lnk = base + L"\\CyShineMusic.lnk";
+  const std::wstring folder_lnk = base + L"\\CyShineMusic\\CyShineMusic.lnk";
+
+  bool updated_existing = false;
+  if (FileExists(root_lnk)) {
+    EnsureShortcutHasAumid(root_lnk, exe_path, false);
+    updated_existing = true;
+  }
+  if (FileExists(folder_lnk)) {
+    EnsureShortcutHasAumid(folder_lnk, exe_path, false);
+    updated_existing = true;
+  }
+  if (!updated_existing) {
+    EnsureShortcutHasAumid(root_lnk, exe_path, true);
+  }
+}
+
 }  // namespace
+
+void RegisterAppUserModelId() {
+  ::SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
+
+  const std::wstring exe_path = GetExecutablePath();
+  const std::wstring aumid_key =
+      std::wstring(L"Software\\Classes\\AppUserModelId\\") + kAppUserModelId;
+  bool changed = false;
+  bool all_ok = true;
+  SetRegSzIfChanged(HKEY_CURRENT_USER, aumid_key.c_str(), L"DisplayName",
+                    kAppName, &changed, &all_ok);
+
+  const std::wstring icon_path = ResolveAppIconPath(exe_path);
+  if (!icon_path.empty()) {
+    SetRegSzIfChanged(HKEY_CURRENT_USER, aumid_key.c_str(), L"IconUri",
+                      icon_path, &changed, &all_ok);
+  }
+
+  // Windows 11 Quick Settings SMTC resolves the app name and icon via a Start
+  // Menu shortcut whose PKEY_AppUserModel_ID matches the process AUMID.
+  EnsureStartMenuShortcutAumid(exe_path);
+}
 
 std::optional<std::string> ExtractAudioFilePathFromCommandLine() {
   int argc = 0;

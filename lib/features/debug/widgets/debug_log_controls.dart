@@ -287,16 +287,16 @@ class _StreamStatusBar extends StatelessWidget {
                 ),
               ),
               if (hasActiveFilters)
-                prism.TextButton(
+                TextButton(
                   key: const ValueKey('debug-log-reset-filter'),
                   onPressed: onResetFilters,
-                  style: prism.ButtonStyle.from(
+                  style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 4,
                     ),
                     minimumSize: const Size(0, 28),
-                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle: prism.AppTextStyle.footnote.of(
                       context,
                       emphasized: true,

@@ -164,11 +164,13 @@ class _DesktopVolumeButtonState extends ConsumerState<DesktopVolumeButton> {
   @override
   Widget build(BuildContext context) {
     final (muted, percent, volumeGlyph) = ref.watch(
-      desktopVolumeProvider.select((s) => (
-        s.muted,
-        (s.effectiveVolume * 100).round(),
-        desktopVolumeGlyph(s.effectiveVolume),
-      )),
+      desktopVolumeProvider.select(
+        (s) => (
+          s.muted,
+          (s.effectiveVolume * 100).round(),
+          desktopVolumeGlyph(s.effectiveVolume),
+        ),
+      ),
     );
     final scheme = Theme.of(context).colorScheme;
     final fg = widget.foregroundColor ?? scheme.onSurface;
@@ -279,7 +281,7 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
           children: [
             Row(
               children: [
-                prism.IconButton(
+                IconButton(
                   key: const ValueKey('desktop-volume-mute-button'),
                   tooltip: ref.watch(
                     desktopShortcutsProvider.select(
@@ -291,7 +293,7 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
                   ),
                   onPressed: () =>
                       ref.read(desktopVolumeProvider.notifier).toggleMute(),
-                  style: prism.ButtonStyle.from(
+                  style: IconButton.styleFrom(
                     fixedSize: const Size.square(32),
                     minimumSize: const Size.square(32),
                     padding: EdgeInsets.zero,

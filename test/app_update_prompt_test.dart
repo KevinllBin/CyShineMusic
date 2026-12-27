@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+import 'helpers/prism_test_environment.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
@@ -259,8 +261,10 @@ Future<void> _pumpHarness(
           useMaterial3: true,
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         ),
-        builder: (context, child) =>
-            AppToastOverlay(child: child ?? const SizedBox.shrink()),
+        builder: (context, child) => buildPrismTestEnvironment(
+          context,
+          AppToastOverlay(child: child ?? const SizedBox.shrink()),
+        ),
         home: Scaffold(
           body: Consumer(
             builder: (context, ref, _) => Center(

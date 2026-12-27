@@ -168,7 +168,7 @@ class _PlayerSleepTimerSheetState
           ),
         ),
         actions: [
-          prism.FilledButton.icon(
+          FilledButton.icon(
             key: const ValueKey('sleep-timer-start'),
             onPressed: valid ? () => _start(minutes) : null,
             icon: const prism_icons.GlyphIcon(
@@ -178,7 +178,7 @@ class _PlayerSleepTimerSheetState
             label: Text(remaining == null ? '开启定时' : '重新计时'),
           ),
           if (remaining != null) ...[
-            prism.TextButton(
+            TextButton(
               key: const ValueKey('sleep-timer-cancel'),
               onPressed: () {
                 ref.read(sleepTimerProvider.notifier).cancel();

@@ -175,7 +175,7 @@ void main() {
       _testAppWithContainer(container, const OnlinePlaylistImportPage()),
     );
     await tester.enterText(
-      find.byType(TextField),
+      find.byType(prism.TextField),
       'https://music.163.com/playlist?id=1',
     );
     await tester.tap(find.text('解析歌单'));
@@ -184,7 +184,7 @@ void main() {
     expect(find.text('保存到本地歌单'), findsOneWidget);
 
     await tester.enterText(
-      find.byType(TextField),
+      find.byType(prism.TextField),
       'https://music.163.com/playlist?id=2',
     );
     await tester.pump();
@@ -205,13 +205,13 @@ void main() {
     );
     await tester.pump();
 
-    final input = tester.widget<TextField>(find.byType(TextField));
+    final input = tester.widget<prism.TextField>(find.byType(prism.TextField));
     expect(input.controller?.text, isEmpty);
     expect(find.text('已解析歌单'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('import source control stacks vertically for large text', (
+  testWidgets('import actions stack below the field for large text', (
     tester,
   ) async {
     await _useCompactViewport(tester);
@@ -228,14 +228,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final sourceControl = tester.widget<SegmentedButton<MusicSource>>(
-      find.byType(SegmentedButton<MusicSource>),
+    final source = tester.getRect(find.widgetWithText(TextButton, '自动识别'));
+    final parse = tester.getRect(find.widgetWithText(FilledButton, '解析歌单'));
+    expect(
+      source.top,
+      greaterThan(tester.getBottomLeft(find.byType(prism.TextField)).dy),
     );
-    expect(sourceControl.direction, Axis.vertical);
+    expect(parse.top, greaterThan(source.bottom));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('import source control is horizontal at standard phone width', (
+  testWidgets('import controls share a row when the field has room', (
     tester,
   ) async {
     await _useCompactViewport(tester, size: const Size(393, 852));
@@ -244,18 +247,24 @@ void main() {
     await tester.pumpWidget(_testApp(prefs, const OnlinePlaylistImportPage()));
     await tester.pumpAndSettle();
 
-    final sourceFinder = find.byType(SegmentedButton<MusicSource>);
-    final sourceControl = tester.widget<SegmentedButton<MusicSource>>(
-      sourceFinder,
+    final source = find.widgetWithText(TextButton, '自动识别');
+    final parse = find.widgetWithText(FilledButton, '解析歌单');
+    final input = find.byType(prism.TextField);
+    expect(tester.getCenter(source).dy, tester.getCenter(parse).dy);
+    expect(
+      tester.getBottomLeft(input).dy,
+      lessThan(tester.getTopLeft(source).dy),
     );
-    expect(sourceControl.direction, Axis.horizontal);
-    expect(tester.getSize(sourceFinder).height, lessThan(72));
-    expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.radio_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.headphones_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.library_music_rounded), findsOneWidget);
+
+    tester.view.physicalSize = const Size(920, 720);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(source).dy, tester.getCenter(input).dy);
+    expect(tester.getCenter(parse).dy, tester.getCenter(input).dy);
+    expect(
+      tester.getTopRight(source).dx,
+      lessThan(tester.getTopLeft(input).dx),
+    );
+    expect(tester.getTopRight(input).dx, lessThan(tester.getTopLeft(parse).dx));
     expect(tester.takeException(), isNull);
   });
 
@@ -279,12 +288,15 @@ void main() {
 
     await tester.pumpWidget(_testApp(prefs, const OnlinePlaylistImportPage()));
     await tester.pumpAndSettle();
-    expect(find.text('自动'), findsOneWidget);
-    expect(find.text('酷我'), findsOneWidget);
-    expect(find.text('酷狗'), findsOneWidget);
-    expect(find.text('网易云'), findsOneWidget);
-    expect(find.text('QQ'), findsOneWidget);
-    expect(find.text('咪咕'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '自动识别'));
+    await tester.pumpAndSettle();
+    expect(find.byType(prism.PopupMenu), findsOneWidget);
+    for (final label in ['酷我音乐', '酷狗音乐', 'QQ音乐', '网易云音乐', '咪咕音乐', '汽水音乐']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('网易云音乐'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '网易云'), findsOneWidget);
     expect(find.text('解析歌单'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -470,7 +482,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await openRenameDialog();
-    await tester.enterText(find.byType(TextField), '新的歌单名');
+    await tester.enterText(find.byType(prism.TextField), '新的歌单名');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
     expect(find.text('新的歌单名'), findsOneWidget);

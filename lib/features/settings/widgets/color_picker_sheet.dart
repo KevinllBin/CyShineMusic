@@ -1,7 +1,6 @@
 import 'settings_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../theme/app_theme.dart';
 import '../../../theme/color_style.dart';
@@ -208,11 +207,11 @@ class _ColorPickerSheetState extends State<_ColorPickerSheet> {
         ),
       ),
       actions: [
-        prism.OutlinedButton(
+        OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        prism.FilledButton(
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(_color),
           child: const Text('应用'),
         ),

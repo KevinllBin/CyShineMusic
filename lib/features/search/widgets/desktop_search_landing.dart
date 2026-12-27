@@ -245,7 +245,7 @@ class _DesktopHistoryPrismChip extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 252),
       child: SizedBox(
-        height: prism.TonalButtonSize.section.button,
+        height: 36.0,
         child: prism.Card(
           shape: prism.AppShape.full,
           onPressed: onTap,

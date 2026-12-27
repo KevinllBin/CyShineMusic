@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heroine/heroine.dart';
-import 'package:prism_ui/prism_ui.dart' show LiquidGlassHost;
+import 'package:prism_ui/prism_ui.dart' show FloatingDialog, LiquidGlassHost;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/api/music_api.dart';
@@ -892,7 +892,7 @@ void main() {
     await tester.longPress(find.byKey(const ValueKey('discovery-card-kw:1')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(FloatingDialog), findsOneWidget);
     expect(find.text('预览歌曲 1'), findsOneWidget);
     expect(find.text('预览歌曲 8'), findsOneWidget);
     expect(find.text('预览歌曲 9'), findsNothing);

@@ -20,6 +20,7 @@ import 'core/services/saf_storage.dart';
 import 'core/services/storage_location.dart';
 import 'core/storage/settings_store.dart';
 import 'core/sync/webdav_sync_controller.dart';
+import 'core/ui/app_dialog.dart';
 import 'core/ui/app_toast.dart';
 import 'core/ui/widgets/prism_environment.dart';
 import 'core/ui/car_display_layout.dart';
@@ -258,30 +259,18 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
     return false;
   }
 
-  Future<bool> _showPermissionDialog(BuildContext context) async {
-    return await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            icon: const Icon(Icons.library_music_outlined, size: 36),
-            title: const Text('读取本地音乐'),
-            content: const Text(
-              '允许读取设备上的音乐和音频，在选定文件夹中查找歌曲及封面。\n\n'
-              '暂不授权也可以继续使用，之后可在「设置→权限、下载与目录」中开启。',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('稍后再说'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('去授权'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
+  Future<bool> _showPermissionDialog(BuildContext context) {
+    return showAppConfirmation(
+      context: context,
+      barrierDismissible: false,
+      icon: Icons.library_music_outlined,
+      title: '读取本地音乐',
+      message:
+          '允许读取设备上的音乐和音频，在选定文件夹中查找歌曲及封面。\n\n'
+          '暂不授权也可以继续使用，之后可在「设置→权限、下载与目录」中开启。',
+      cancelLabel: '稍后再说',
+      confirmLabel: '去授权',
+    );
   }
 
   @override

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Plain header controls share the overflow button's fill and fine outline.
 Color headerControlFill(BuildContext context) {
@@ -14,9 +13,8 @@ BorderSide headerControlBorder(BuildContext context) => BorderSide(
   width: 0.8,
 );
 
-prism.ButtonStyle headerControlButtonStyle(BuildContext context) {
-  if (prism.LiquidGlassScope.of(context)) return const prism.ButtonStyle();
-  return prism.ButtonStyle(
+ButtonStyle headerControlButtonStyle(BuildContext context) {
+  return ButtonStyle(
     backgroundColor: WidgetStatePropertyAll(headerControlFill(context)),
     side: WidgetStatePropertyAll(headerControlBorder(context)),
   );

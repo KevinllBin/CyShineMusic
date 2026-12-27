@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/app_logger.dart';
+import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_theme.dart';
-import '../settings/widgets/settings_sheet.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
 import 'debug_log_entry.dart';
@@ -262,12 +262,13 @@ class _DebugLogPageState extends ConsumerState<DebugLogPage> {
     try {
       final path = await AppLogger.exportFile();
       if (!mounted) return;
-      await showSettingsDialog<void>(
+      await showAppDialog<void>(
         context: context,
-        builder: (dialogContext) => prism.AlertDialog(
+        builder: (dialogContext) => AppDialog(
+          icon: Icons.file_download_done_rounded,
           title: '日志已导出',
           actions: [
-            prism.TextButton(
+            TextButton(
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: path));
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
@@ -277,7 +278,7 @@ class _DebugLogPageState extends ConsumerState<DebugLogPage> {
               },
               child: const Text('复制路径'),
             ),
-            prism.TextButton(
+            FilledButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('完成'),
             ),

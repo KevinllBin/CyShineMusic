@@ -60,6 +60,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "associateaudio"; Description: "{cm:AssociateAudio}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Registry]
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.cyshine.music"; ValueType: string; ValueName: "DisplayName"; ValueData: "CyShineMusic"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.cyshine.music"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\data\flutter_assets\logo.png"
 Root: HKA; Subkey: "Software\Classes\Applications\CyShineMusic.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "CyShineMusic"; Flags: uninsdeletekey; Tasks: associateaudio
 Root: HKA; Subkey: "Software\Classes\Applications\CyShineMusic.exe\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "CyShineMusic"; Tasks: associateaudio
 Root: HKA; Subkey: "Software\Classes\Applications\CyShineMusic.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\CyShineMusic.exe"" ""%1"""; Tasks: associateaudio
@@ -92,8 +94,8 @@ Root: HKA; Subkey: "Software\Classes\.m4b\OpenWithList\CyShineMusic.exe"; Flags:
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\CyShineMusic"; Filename: "{app}\CyShineMusic.exe"
-Name: "{autodesktop}\CyShineMusic"; Filename: "{app}\CyShineMusic.exe"; Tasks: desktopicon
+Name: "{autoprograms}\CyShineMusic"; Filename: "{app}\CyShineMusic.exe"; AppUserModelID: "com.cyshine.music"
+Name: "{autodesktop}\CyShineMusic"; Filename: "{app}\CyShineMusic.exe"; AppUserModelID: "com.cyshine.music"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\CyShineMusic.exe"; Description: "{cm:LaunchProgram,CyShineMusic}"; Flags: nowait postinstall skipifsilent

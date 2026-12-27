@@ -10,6 +10,17 @@
 // secondary instance to the running primary CyShineMusic window.
 inline constexpr ULONG_PTR kCopyDataOpenAudio = 0x43534D41;  // 'CSMA'
 
+// Explicit Application User Model ID (AUMID) shared by the process, registry
+// metadata, and installer shortcuts so Windows SMTC and taskbar grouping
+// resolve the app name ("CyShineMusic") and icon.
+inline constexpr wchar_t kAppUserModelId[] = L"com.cyshine.music";
+
+// Sets the current process's explicit AppUserModelID and registers per-user
+// HKCU\Software\Classes\AppUserModelId\<AUMID> metadata (DisplayName/IconUri)
+// so Windows 11 SMTC displays "CyShineMusic" and its icon instead of
+// "Unknown app" even when launched outside an installed Start Menu shortcut.
+void RegisterAppUserModelId();
+
 // Parses command-line arguments and returns the first existing non-directory
 // file path encoded as UTF-8, if any.
 std::optional<std::string> ExtractAudioFilePathFromCommandLine();

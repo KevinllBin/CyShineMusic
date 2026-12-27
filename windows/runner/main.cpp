@@ -85,8 +85,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
+  // plugins (and for Start Menu shortcut AUMID registration below).
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  // Bind an explicit AUMID and ensure Start Menu / registry metadata exists
+  // before creating the main window or initializing SMTC so Windows 11 media
+  // controls show "CyShineMusic" instead of "Unknown app".
+  RegisterAppUserModelId();
 
   flutter::DartProject project(L"data");
 

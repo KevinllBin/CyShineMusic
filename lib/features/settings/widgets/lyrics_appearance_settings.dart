@@ -36,9 +36,7 @@ class LyricsAppearanceSettings extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!isDefault)
-                prism.TonalButtonTheme(
-                  size: prism.TonalButtonSize.section,
-                  child: prism.IconButton(
+                IconButton(
                     tooltip: '恢复默认字体',
                     icon: const GlyphIcon(AppGlyphs.reset),
                     onPressed: () {
@@ -48,7 +46,6 @@ class LyricsAppearanceSettings extends ConsumerWidget {
                         size: kLyricFontSizeDefault,
                       );
                     },
-                  ),
                 ),
             ],
           ),

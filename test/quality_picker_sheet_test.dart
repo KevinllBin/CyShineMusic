@@ -11,6 +11,8 @@ import 'package:cy_shine_music/core/services/download_service.dart';
 import 'package:cy_shine_music/features/music_sources/music_source_action_guard.dart';
 import 'package:cy_shine_music/features/search/widgets/quality_picker_sheet.dart';
 
+import 'helpers/prism_test_environment.dart';
+
 void main() {
   testWidgets('download picker uses immediate per-track quality sizes', (
     tester,
@@ -35,6 +37,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: buildPrismTestEnvironment,
           home: Builder(
             builder: (context) => Scaffold(
               body: FilledButton(
@@ -86,6 +89,7 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            builder: buildPrismTestEnvironment,
             home: Builder(
               builder: (context) => Scaffold(
                 body: FilledButton(

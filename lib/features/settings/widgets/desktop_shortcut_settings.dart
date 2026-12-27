@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../../core/ui/app_dialog.dart';
 import '../../shell/desktop_shortcuts.dart';
 import '../../shell/shell_bottom_area.dart';
 import '../../shell/widgets/scrolling_page_header.dart';
@@ -33,7 +34,7 @@ class DesktopShortcutSettings extends ConsumerWidget {
               ? '注册失败，点击重试或更换快捷键'
               : '设置「${action.label}」的${slot.scope}',
           child: OutlinedButton(
-            onPressed: () => showDialog<void>(
+            onPressed: () => showAppDialog<void>(
               context: context,
               builder: (_) => _ShortcutDialog(slot),
             ),
@@ -244,45 +245,9 @@ class _ShortcutDialogState extends ConsumerState<_ShortcutDialog> {
       child: Focus(
         autofocus: true,
         onKeyEvent: _onKey,
-        child: AlertDialog(
-          title: Text(slot.action.label),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(slot.global ? '全局快捷键在窗口最小化或隐藏时也生效' : '应用内快捷键仅在当前窗口中生效'),
-                Container(
-                  margin: const EdgeInsets.only(top: 20, bottom: 12),
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: _error == null ? scheme.primary : scheme.error,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _modifiers ?? _key?.label() ?? '未设置',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                Text(
-                  _error ??
-                      (slot.global
-                          ? '请按下包含修饰键的组合，Esc 取消'
-                          : '请按下新的按键或组合，Esc 取消'),
-                  style: TextStyle(
-                    color: _error == null
-                        ? scheme.onSurfaceVariant
-                        : scheme.error,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        child: AppDialog(
+          icon: Icons.keyboard_alt_outlined,
+          title: slot.action.label,
           actions: [
             if (!slot.global && slot.action.defaultKey != null)
               TextButton(
@@ -306,6 +271,38 @@ class _ShortcutDialogState extends ConsumerState<_ShortcutDialog> {
               child: const Text('保存'),
             ),
           ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(slot.global ? '全局快捷键在窗口最小化或隐藏时也生效' : '应用内快捷键仅在当前窗口中生效'),
+              Container(
+                margin: const EdgeInsets.only(top: 20, bottom: 12),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: _error == null ? scheme.primary : scheme.error,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _modifiers ?? _key?.label() ?? '未设置',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                _error ??
+                    (slot.global ? '请按下包含修饰键的组合，Esc 取消' : '请按下新的按键或组合，Esc 取消'),
+                style: TextStyle(
+                  color: _error == null
+                      ? scheme.onSurfaceVariant
+                      : scheme.error,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

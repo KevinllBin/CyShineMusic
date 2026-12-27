@@ -131,15 +131,10 @@ class DesktopLyricsSettings extends ConsumerWidget {
             ),
             actions: [
               if (!options.isDefaultColors)
-                prism.TonalButtonTheme(
-                  size: prism.TonalButtonSize.section,
-                  child: prism.ElasticPress(
-                    child: prism.IconButton(
+                IconButton(
                       tooltip: '恢复默认颜色',
                       onPressed: notifier.resetColors,
                       icon: const GlyphIcon(AppGlyphs.reset),
-                    ),
-                  ),
                 ),
             ],
           ),

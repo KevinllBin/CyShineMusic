@@ -208,7 +208,7 @@ class _MobileHistoryCollectionRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 2),
                 prism.PopupAnchor(
-                  targetBuilder: (open) => prism.IconButton(
+                  targetBuilder: (open) => IconButton(
                     tooltip: '更多操作',
                     onPressed: open,
                     icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),
@@ -322,7 +322,9 @@ class _DesktopHistoryCollectionCardState
         prism.PopupMenuItem(
           label: '移除记录',
           glyph: MusicActionGlyphs.trash,
-          section: widget.onOpen != null ? const prism.PopupMenuSection() : null,
+          section: widget.onOpen != null
+              ? const prism.PopupMenuSection()
+              : null,
           executeImmediately: true,
           onPressed: widget.onRemove,
           danger: true,

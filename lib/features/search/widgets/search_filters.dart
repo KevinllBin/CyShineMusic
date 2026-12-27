@@ -44,7 +44,6 @@ class SearchPlatformMenu extends ConsumerWidget {
             ...{...order, ...enabled}.where(enabled.contains),
           ]
         : order;
-    final liquidGlass = prism.LiquidGlassScope.of(context);
     final scheme = Theme.of(context).colorScheme;
     return prism.PopupAnchor(
       key: const ValueKey('search-platform-menu-anchor'),
@@ -53,20 +52,19 @@ class SearchPlatformMenu extends ConsumerWidget {
         return Semantics(
           button: true,
           label: '${controlsSearch ? '搜索' : '发现'}平台：$selectedLabel',
-          child: prism.TonalButtonTheme(
-            size: prism.TonalButtonSize.bar,
-            glass: liquidGlass,
-            child: prism.ElasticPress(
-              child: prism.IconButton(
+          child: IconButton(
                 tooltip: '平台：$selectedLabel',
                 onPressed: open,
-                style: const prism.ButtonStyle(
-                  fixedSize: Size(double.infinity, 52),
-                  minimumSize: Size(88, 52),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(88, 52),
                   padding: EdgeInsets.symmetric(horizontal: 12),
-                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
-                  pressLook: prism.PressLook.none,
-                ).merge(headerControlButtonStyle(context)),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ).copyWith(
+                  backgroundColor: WidgetStatePropertyAll(
+                    headerControlFill(context),
+                  ),
+                  side: WidgetStatePropertyAll(headerControlBorder(context)),
+                ),
                 icon: ExcludeSemantics(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -107,8 +105,6 @@ class SearchPlatformMenu extends ConsumerWidget {
                   ),
                 ),
               ),
-            ),
-          ),
         );
       },
       popupBuilder: (_) => prism.PopupMenu(
