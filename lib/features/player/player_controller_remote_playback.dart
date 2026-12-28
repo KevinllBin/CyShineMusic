@@ -15,6 +15,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
     Set<String> excludedSourceIds = const <String>{},
     bool keepTrackOnFailure = false,
     bool announceNetworkWait = true,
+    InvalidAudioFrames? previousInvalidAudio,
   }) async {
     _completionHandledForTrackId = null;
     _pausedBySleepTimer = false;
@@ -151,12 +152,23 @@ extension PlayerControllerRemotePlayback on PlayerController {
           if (!identical(_requestToken, token)) {
             throw const MusicSourceFallbackCancelledException();
           }
-          await _audioHandler.load(
-            item: initialItem,
-            sourceUri: Uri.parse(resolved.url),
-            release: resolved.release,
-            queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
-          );
+          Exception? rejected;
+          unawaited(resolved.playbackFailure?.then<void>((e) => rejected = e));
+          try {
+            await _audioHandler.load(
+              item: initialItem,
+              sourceUri: Uri.parse(resolved.url),
+              release: resolved.release,
+              queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
+            );
+          } catch (_) {
+            if (rejected != null) throw rejected!;
+            rethrow;
+          }
+          if (!identical(_requestToken, token)) {
+            throw const MusicSourceFallbackCancelledException();
+          }
+          if (rejected != null) throw rejected!;
           return resolved;
         },
       );
@@ -213,6 +225,24 @@ extension PlayerControllerRemotePlayback on PlayerController {
         await _audioHandler.play();
         if (!identical(_requestToken, token)) return false;
       }
+      // A local HTTP response may already have sent its 200/206 headers when
+      // the producer discovers bad frames. Do not wait for a socket timeout.
+      unawaited(
+        resolved.playbackFailure?.then<void>((error) {
+          // A replacement may have failed during seek. Allow the previous
+          // fallback's finally block to finish before handling its successor.
+          void recover() {
+            if (!mounted || !identical(_requestToken, token)) return;
+            _handlePlaybackError(error, keepTrack: true);
+          }
+
+          if (_lateSourceFallbackActive) {
+            Timer.run(recover);
+          } else {
+            recover();
+          }
+        }),
+      );
       return true;
     } on MusicSourceFallbackCancelledException {
       return false;
@@ -229,6 +259,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
       final networkFailure = _audioHandler.isOffline || isNetworkFailure(e);
       final outputFailure = isAudioOutputFailure(e);
       final corruptAudio =
+          previousInvalidAudio != null ||
           e is InvalidAudioFrames ||
           (e is MusicSourceFallbackException &&
               e.failures.any(
@@ -376,7 +407,9 @@ extension PlayerControllerRemotePlayback on PlayerController {
     final downloadFailed =
         error is BassPlayerException &&
         (error.operation == 'source-expired' || error.operation == 'network');
-    final autoPlay = !downloadFailed || _audioHandler.playing;
+    final autoPlay =
+        (!downloadFailed && error is! InvalidAudioFrames) ||
+        _audioHandler.playing;
     final pauseGeneration = _sleepTimerPauseGeneration;
     final token = _requestToken;
     _lateSourceFallbackActive = true;
@@ -399,6 +432,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
           restoredTrack: track,
           excludedSourceIds: excluded,
           keepTrackOnFailure: keepTrack || isAudioOutputFailure(error),
+          previousInvalidAudio: error is InvalidAudioFrames ? error : null,
         );
       } finally {
         _lateSourceFallbackActive = false;

@@ -634,6 +634,7 @@ void _registerStrictServiceIsolationTests() {
           ceruAppleMusicClientProvider.overrideWithValue(
             CeruAppleMusicClient(ceruFailDio),
           ),
+          ikunPlaybackIsolateEnabledProvider.overrideWithValue(false),
           ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
           ikunAppleMusicClientProvider.overrideWithValue(
             IkunAppleMusicClient(fakeIkunDirect.postAppJson),
@@ -763,6 +764,7 @@ void _registerStrictServiceIsolationTests() {
           musicSourceControllerProvider.overrideWith(_NoJsSources.new),
           appleMusicCatalogProvider.overrideWithValue(AppleMusicCatalog(ceruDio)),
           ceruAppleMusicClientProvider.overrideWithValue(CeruAppleMusicClient(ceruDio)),
+          ikunPlaybackIsolateEnabledProvider.overrideWithValue(false),
           ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
           ikunAppleMusicClientProvider.overrideWithValue(
             IkunAppleMusicClient(fakeIkunDirect.postAppJson),

@@ -17,9 +17,11 @@ class AppleCbcsStreamServer {
   AppleCbcsStreamServer({
     HttpClient? client,
     this.validateOutput = false,
+    this.onDiagnostic,
     this.indexConcurrency = 12,
     this.headWindowBytes = 8 * 1024,
     this.cacheLimitBytes = 24 * 1024 * 1024,
+    this.networkRetryDelay = const Duration(milliseconds: 350),
   }) : _client =
            client ??
            (HttpClient()
@@ -29,9 +31,11 @@ class AppleCbcsStreamServer {
 
   final HttpClient _client;
   final bool validateOutput;
+  final void Function(String message)? onDiagnostic;
   final int indexConcurrency;
   final int headWindowBytes;
   final int cacheLimitBytes;
+  final Duration networkRetryDelay;
   final _random = Random.secure();
   final _sessions = <String, _AppleCbcsSession>{};
   HttpServer? _server;
@@ -86,7 +90,12 @@ class AppleCbcsStreamServer {
       templates = results[0] as Map<String, AppleTemplateDecryptor>;
       checkCancelled();
       final initAndHeader =
-          results[1] as ({AppleInitSegment init, AppleTrackHeader header, List<AppleSegmentIndex> indexes});
+          results[1]
+              as ({
+                AppleInitSegment init,
+                AppleTrackHeader header,
+                List<AppleSegmentIndex> indexes,
+              });
       final session = _AppleCbcsSession(
         fileUrl: playlist.fileUrl,
         init: initAndHeader.init,
@@ -97,8 +106,37 @@ class AppleCbcsStreamServer {
         cacheLimitBytes: cacheLimitBytes,
       );
       if (validateOutput) {
-        final probe = initAndHeader.indexes.length * 3 ~/ 4;
-        await session.readAudio(probe, prefetch: false);
+        final count = initAndHeader.indexes.length;
+        final metadata = initAndHeader.init.metadata;
+        final codec = switch (metadata.codec) {
+          'alac' => 'alac',
+          'mp4a' => 'mp4a',
+          _ => 'other',
+        };
+        final firstTicks = initAndHeader.indexes.first.sampleDurations
+            .fold<int>(0, (sum, ticks) => sum + ticks);
+        onDiagnostic?.call(
+          'am_container codec=$codec sampleRate=${metadata.sampleRate} '
+          'bitDepth=${metadata.bitDepth ?? 'unknown'} '
+          'channels=${metadata.channels ?? 'unknown'} '
+          'descriptions=${metadata.descriptions} fragments=$count '
+          'firstMs=${firstTicks * 1000 ~/ metadata.timescale} '
+          'timescale=${metadata.timescale} frameLength=${metadata.frameLength}',
+        );
+        // Catch an invalid continuation directly after a valid intro, as
+        // well as damage later in the track. Both reads use the normal cache.
+        final probes = <int>{
+          if (metadata.isAlac && count > 1) 1,
+          count * 3 ~/ 4,
+        };
+        try {
+          await Future.wait(
+            probes.map((index) => session.readAudio(index, prefetch: false)),
+          );
+        } on InvalidAudioFrames catch (error) {
+          onDiagnostic?.call('invalid_m4a stage=preflight $error');
+          rethrow;
+        }
         checkCancelled();
       }
       final server = await _ensureServer();
@@ -110,6 +148,10 @@ class AppleCbcsStreamServer {
         host: InternetAddress.loopbackIPv4.host,
         port: server.port,
         path: '/$token.m4a',
+        // The quality label is not a codec. Use the actual MP4 audio entry.
+        query: Platform.isAndroid && session.init.metadata.isAlac
+            ? 'codec=alac'
+            : null,
       ).toString();
     } catch (_) {
       final toDispose = templates?.values.toSet();
@@ -121,6 +163,11 @@ class AppleCbcsStreamServer {
       rethrow;
     }
   }
+
+  Future<InvalidAudioFrames>? playbackFailure(String token) =>
+      _sessions[token]?.failure.future;
+
+  String? audioCodec(String token) => _sessions[token]?.init.metadata.codec;
 
   Future<void> release(String token) async {
     final session = _sessions.remove(token);
@@ -152,11 +199,14 @@ class AppleCbcsStreamServer {
     return Map<String, AppleTemplateDecryptor>.fromEntries(entries);
   }
 
-  Future<({
-    AppleInitSegment init,
-    AppleTrackHeader header,
-    List<AppleSegmentIndex> indexes,
-  })> _fetchInitAndIndex(
+  Future<
+    ({
+      AppleInitSegment init,
+      AppleTrackHeader header,
+      List<AppleSegmentIndex> indexes,
+    })
+  >
+  _fetchInitAndIndex(
     ApplePlaylist playlist,
     void Function() checkCancelled,
   ) async {
@@ -286,7 +336,10 @@ class AppleCbcsStreamServer {
     return null;
   }
 
-  Future<String> _fetchText(String url) async {
+  Future<String> _fetchText(String url) =>
+      _fetchWithRetry(() => _fetchTextOnce(url));
+
+  Future<String> _fetchTextOnce(String url) async {
     final uri = Uri.parse(url);
     final request = await _client.getUrl(uri);
     final response = await request.close();
@@ -301,7 +354,18 @@ class AppleCbcsStreamServer {
     return utf8.decode(builder.takeBytes());
   }
 
-  Future<Uint8List> _fetchRangeBytes(String url, int start, int end) async {
+  Future<Uint8List> _fetchRangeBytes(String url, int start, int end) =>
+      _fetchWithRetry(() => _fetchRangeBytesOnce(url, start, end));
+
+  Future<Uint8List> _fetchRangeBytesOnce(String url, int start, int end) async {
+    try {
+      return await _fetchValidatedRange(url, start, end);
+    } on FormatException catch (error) {
+      throw SocketException(error.message);
+    }
+  }
+
+  Future<Uint8List> _fetchValidatedRange(String url, int start, int end) async {
     final uri = Uri.parse(url);
     final request = await _client.getUrl(uri);
     request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
@@ -310,11 +374,39 @@ class AppleCbcsStreamServer {
       await response.drain();
       throw HttpException('Apple 分片响应 ${response.statusCode}', uri: uri);
     }
+    final expected = end - start + 1;
+    final fullBody = response.statusCode == HttpStatus.ok;
+    if (validateOutput && !fullBody) {
+      final range = response.headers.value(HttpHeaders.contentRangeHeader);
+      final match = _contentRange.firstMatch(range?.trim() ?? '');
+      if (response.statusCode != HttpStatus.partialContent ||
+          match == null ||
+          int.tryParse(match[1]!) != start ||
+          int.tryParse(match[2]!) != end ||
+          (match[3] != '*' && (int.tryParse(match[3]!) ?? 0) <= end) ||
+          (response.contentLength >= 0 && response.contentLength != expected)) {
+        await response.listen(null).cancel();
+        throw const FormatException('音频分段响应范围不匹配');
+      }
+    }
     final builder = BytesBuilder(copy: false);
     await for (final chunk in response) {
+      if (validateOutput &&
+          !fullBody &&
+          builder.length + chunk.length > expected) {
+        throw const FormatException('音频分段响应超长');
+      }
       builder.add(chunk);
     }
     final bytes = builder.takeBytes();
+    if (validateOutput && fullBody) {
+      // A server may ignore Range. Only accept a complete requested slice.
+      if (bytes.length <= end) throw const FormatException('音频响应缺少请求区间');
+      return bytes.sublist(start, end + 1);
+    }
+    if (validateOutput && bytes.length != expected) {
+      throw const FormatException('音频分段响应不完整');
+    }
     if (response.statusCode == HttpStatus.ok && start > 0) {
       final sliceEnd = min(bytes.length, end + 1);
       if (start >= sliceEnd) {
@@ -323,6 +415,43 @@ class AppleCbcsStreamServer {
       return bytes.sublist(start, sliceEnd);
     }
     return bytes;
+  }
+
+  static final _contentRange = RegExp(
+    r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
+    caseSensitive: false,
+  );
+
+  Future<T> _fetchWithRetry<T>(Future<T> Function() fetch) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await fetch();
+      } on SocketException {
+        // Retry an individual CDN GET with its original Range, not decryption.
+        if (attempt >= 2) rethrow;
+      } on HttpException catch (error) {
+        final status = error.uri == null
+            ? null
+            : int.tryParse(
+                RegExp(r'(\d{3})$').firstMatch(error.message)?.group(1) ?? '',
+              );
+        if (attempt >= 2 ||
+            (status != null &&
+                status != HttpStatus.requestTimeout &&
+                status != HttpStatus.tooManyRequests &&
+                status < 500)) {
+          rethrow;
+        }
+      } on TimeoutException {
+        if (attempt >= 2) rethrow;
+      } on FormatException {
+        if (attempt >= 2) rethrow;
+      } on TlsException {
+        // Includes certificate and TLS handshake failures.
+        rethrow;
+      }
+      await Future<void>.delayed(networkRetryDelay * (attempt + 1));
+    }
   }
 
   Future<HttpServer> _ensureServer() async {
@@ -411,10 +540,14 @@ class AppleCbcsStreamServer {
         position = headerEnd;
       }
 
+      // Mobile BASS already reads ahead. Let its HTTP consumer set the pace
+      // instead of queuing two extra fragments while the cover starts moving.
+      final paceReads =
+          (Platform.isAndroid || Platform.isIOS) && validateOutput;
       while (position <= reqEnd && !session.closed) {
         final index = session.fragmentAt(position);
         final slot = session.header.fragments[index];
-        final plain = await session.readAudio(index);
+        final plain = await session.readAudio(index, prefetch: !paceReads);
         if (session.closed) break;
         final offset = position - slot.virtualStart;
         final available = plain.length - offset;
@@ -428,9 +561,17 @@ class AppleCbcsStreamServer {
           Uint8List.sublistView(plain, offset, offset + count),
         );
         position += count;
+        if (paceReads && position <= reqEnd) await request.response.flush();
       }
       await request.response.close();
-    } catch (_) {
+    } catch (error) {
+      // Once a response has started the native player only sees a closed socket.
+      if (error is InvalidAudioFrames &&
+          !session.closed &&
+          !session.failure.isCompleted) {
+        session.failure.complete(error);
+        onDiagnostic?.call('invalid_m4a stage=stream $error');
+      }
       try {
         request.response.statusCode = HttpStatus.badGateway;
         request.response.headers.removeAll(HttpHeaders.contentRangeHeader);
@@ -507,6 +648,7 @@ class _AppleCbcsSession {
 
   final _cache = <int, Uint8List>{};
   final _inflight = <int, Future<Uint8List>>{};
+  final failure = Completer<InvalidAudioFrames>();
   int _cacheBytes = 0;
   bool closed = false;
 
@@ -536,6 +678,7 @@ class _AppleCbcsSession {
         samples,
         codec: init.metadata.codec,
         fragment: index,
+        frameLength: init.metadata.frameLength,
       );
     }
     return bytes;
@@ -565,11 +708,13 @@ class _AppleCbcsSession {
     final future = _fetchAndDecrypt(index);
     _inflight[index] = future;
     unawaited(
-      future.whenComplete(() {
-        if (identical(_inflight[index], future)) {
-          _inflight.remove(index);
-        }
-      }).then<void>((_) {}, onError: (_) {}),
+      future
+          .whenComplete(() {
+            if (identical(_inflight[index], future)) {
+              _inflight.remove(index);
+            }
+          })
+          .then<void>((_) {}, onError: (_) {}),
     );
     return future;
   }

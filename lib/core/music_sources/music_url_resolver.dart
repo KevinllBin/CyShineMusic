@@ -140,9 +140,12 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
         MusicUrl? resolved;
         var consumerStarted = false;
         try {
-          resolved = await _ref
-              .read(ikunDirectClientProvider)
-              .resolve(music: music, quality: candidate, card: ikunCard);
+          resolved = await resolveIkunPlayback(
+            ref: _ref,
+            music: music,
+            quality: candidate,
+            card: ikunCard,
+          );
           if (isCancelled?.call() ?? false) {
             await resolved.release?.call();
             throw const MusicSourceFallbackCancelledException();

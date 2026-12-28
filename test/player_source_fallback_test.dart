@@ -823,6 +823,30 @@ void main() {
     },
   );
 
+  test(
+    'late corrupt audio resumes only the current track at its position',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final stale = Completer<Exception>();
+      final active = Completer<Exception>();
+      final queue = _remoteQueue(3);
+      harness.resolver.nextFailure = stale.future;
+      await harness.controller.playFromHistoryQueue(queue.first, queue);
+      harness.resolver.nextFailure = active.future;
+      await harness.controller.playQueueItem(1);
+      harness.audio.emitPosition(const Duration(seconds: 15));
+      stale.complete(const InvalidAudioFrames('alac', 1, 1));
+      await Future<void>.delayed(Duration.zero);
+      expect(harness.audio.loadedUris, hasLength(2));
+      active.complete(const InvalidAudioFrames('alac', 1, 0));
+      await _waitUntil(() => harness.audio.playCount == 3);
+      expect(harness.audio.seekPositions.last, const Duration(seconds: 15));
+      expect(harness.container.read(playerControllerProvider).queueIndex, 1);
+      expect(harness.resolver.attemptedIds, ['first', 'first', 'second']);
+    },
+  );
+
   test('corrupt audio pauses on the selected song after fallback', () async {
     final harness = await _Harness.create(loadFailures: 0);
     addTearDown(harness.dispose);
@@ -1729,6 +1753,7 @@ class _ScriptedResolver implements MusicUrlResolver {
   final List<String> attemptedIds = [];
   final List<Quality> requestedQualities = [];
   final Set<Quality> failingQualities = {};
+  Future<Exception>? nextFailure;
   Object? resolveError;
   Quality highestQuality = Quality.k128;
   final List<String> highestQualityRequests = [];
@@ -1780,7 +1805,9 @@ class _ScriptedResolver implements MusicUrlResolver {
         final url = MusicUrl(
           url: 'https://audio.test/${source.id}.mp3',
           type: quality,
+          playbackFailure: nextFailure,
         );
+        nextFailure = null;
         final value = await use(source, url);
         return MusicSourceFallbackResult(
           source: source,
