@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 enum EmptyStateKind {
   library,
@@ -125,12 +126,11 @@ class _AnimatedEmptyStateState extends State<AnimatedEmptyState>
             ],
             if (widget.actionLabel != null && widget.onAction != null) ...[
               const SizedBox(height: 8),
-              TextButton(
+              prism.TextButton(
                 onPressed: widget.onAction,
-                style: TextButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   foregroundColor: scheme.primary,
                   backgroundColor: Colors.transparent,
-                  side: BorderSide.none,
                   minimumSize: const Size(64, 48),
                   textStyle: const TextStyle(
                     fontSize: 12,

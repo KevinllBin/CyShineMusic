@@ -281,7 +281,7 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
           children: [
             Row(
               children: [
-                IconButton(
+                prism.IconButton(
                   key: const ValueKey('desktop-volume-mute-button'),
                   tooltip: ref.watch(
                     desktopShortcutsProvider.select(
@@ -293,7 +293,7 @@ class _DesktopVolumePopoverContent extends ConsumerWidget {
                   ),
                   onPressed: () =>
                       ref.read(desktopVolumeProvider.notifier).toggleMute(),
-                  style: IconButton.styleFrom(
+                  style: prism.ButtonStyle.from(
                     fixedSize: const Size.square(32),
                     minimumSize: const Size.square(32),
                     padding: EdgeInsets.zero,

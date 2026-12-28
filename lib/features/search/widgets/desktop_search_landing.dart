@@ -119,14 +119,14 @@ class _HotWordsSection extends ConsumerWidget {
                     .copyWith(color: scheme.onSurface),
               ),
               const Spacer(),
-              TextButton(
+              prism.TextButton(
                 onPressed: result.isLoading
                     ? null
                     : () => ref.invalidate(provider),
-                style: TextButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   minimumSize: const Size(0, 28),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   foregroundColor: scheme.onSurfaceVariant,
                 ),
                 child: const Text('刷新', style: TextStyle(fontSize: 13)),
@@ -194,12 +194,12 @@ class _RecentSearchSection extends StatelessWidget {
                   .copyWith(color: scheme.onSurface),
             ),
             const Spacer(),
-            TextButton(
+            prism.TextButton(
               onPressed: onClear,
-              style: TextButton.styleFrom(
+              style: prism.ButtonStyle.from(
                 minimumSize: const Size(0, 28),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                tapTargetSize: prism.TapTargetSize.shrinkWrap,
                 foregroundColor: scheme.onSurfaceVariant,
               ),
               child: const Text('清空', style: TextStyle(fontSize: 13)),
@@ -245,7 +245,7 @@ class _DesktopHistoryPrismChip extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 252),
       child: SizedBox(
-        height: 36.0,
+        height: prism.TonalButtonSize.section.button,
         child: prism.Card(
           shape: prism.AppShape.full,
           onPressed: onTap,
@@ -264,13 +264,13 @@ class _DesktopHistoryPrismChip extends StatelessWidget {
                       .copyWith(color: scheme.onSurface),
                 ),
               ),
-              IconButton(
+              prism.IconButton(
                 tooltip: '删除记录',
                 onPressed: onDelete,
-                style: IconButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   fixedSize: const Size.square(28),
                   minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   padding: EdgeInsets.zero,
                 ),
                 icon: glyph.GlyphIcon(

@@ -56,27 +56,29 @@ class DebugLogHeaderActions extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(debugLogHeaderStateProvider);
+    final glass = prism.LiquidGlassScope.of(context);
     final scheme = Theme.of(context).colorScheme;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 8,
+      spacing: prism.barButtonGap,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        prism.TonalButtonGroup(
+          size: prism.TonalButtonSize.bar,
           children: [
-            IconButton(
+            prism.IconButton(
               key: const ValueKey('debug-log-follow-button'),
               tooltip: state.followTail ? '暂停尾随' : '自动尾随',
+              isSelected: state.followTail,
               onPressed: state.onToggleFollow,
-              style: IconButton.styleFrom(
+              style: prism.ButtonStyle.from(
                 foregroundColor: state.followTail
                     ? scheme.primary
                     : scheme.onSurfaceVariant,
               ),
               icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.arrowDown),
             ),
-            IconButton(
+            prism.IconButton(
               key: const ValueKey('debug-log-refresh-button'),
               tooltip: '刷新日志',
               onPressed: state.loading ? null : state.onRefresh,
@@ -88,10 +90,21 @@ class DebugLogHeaderActions extends ConsumerWidget {
         ),
         prism.PopupAnchor(
           key: const ValueKey('debug-log-more-menu'),
-          targetBuilder: (open) => IconButton(
+          targetBuilder: (open) => prism.TonalButtonTheme(
+            size: prism.TonalButtonSize.bar,
+            glass: glass,
+            child: prism.ElasticPress(
+              enabled: state.attached,
+              child: prism.IconButton(
                 tooltip: '更多日志操作',
+                style: const prism.ButtonStyle(
+                  shape: CircleBorder(),
+                  tapTargetSize: prism.TapTargetSize.padded,
+                ),
                 onPressed: state.attached ? open : null,
                 icon: const glyph.GlyphIcon(glyph.Glyphs.more),
+              ),
+            ),
           ),
           popupBuilder: (_) => prism.PopupMenu(
             items: [

@@ -226,12 +226,12 @@ class _DesktopTopMatchSectionState
                 ],
               ),
               const SizedBox(height: 12),
-              FilledButton.icon(
+              prism.FilledButton.icon(
                 onPressed: () => widget.onPlayMusic(song),
-                style: FilledButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   minimumSize: const Size(0, 36),
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -349,14 +349,14 @@ class _DesktopTopMatchSectionState
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton.icon(
+                prism.FilledButton.icon(
                   onPressed: _playingCollection
                       ? null
                       : () => unawaited(_playCatalogCollection(item)),
-                  style: FilledButton.styleFrom(
+                  style: prism.ButtonStyle.from(
                     minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
                     shape: const StadiumBorder(),
                   ),
                   icon: _playingCollection
@@ -370,12 +370,14 @@ class _DesktopTopMatchSectionState
                     style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
-                FilledButton.tonal(
+                prism.FilledButton(
                   onPressed: () => _openCatalogDetail(item, cardColor),
-                  style: FilledButton.styleFrom(
+                  style: prism.ButtonStyle.from(
+                    foregroundColor: scheme.onSecondaryContainer,
+                    backgroundColor: scheme.secondaryContainer,
                     minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
                     shape: const StadiumBorder(),
                   ),
                   child: const Text('查看详情', style: TextStyle(fontSize: 12.5)),

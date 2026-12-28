@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/car_display_layout.dart';
 
@@ -41,11 +42,11 @@ class PlaylistDetailActions extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final playButton = SizedBox(
       height: 48,
-      child: FilledButton.icon(
+      child: prism.FilledButton.icon(
         key: const ValueKey('playlist-play-all'),
         onPressed: loading ? null : onPlay,
         style: loading
-            ? FilledButton.styleFrom(
+            ? prism.ButtonStyle.from(
                 disabledBackgroundColor: scheme.primary,
                 disabledForegroundColor: scheme.onPrimary,
               )
@@ -56,15 +57,15 @@ class PlaylistDetailActions extends StatelessWidget {
     );
     final favoriteButton = SizedBox(
       height: 48,
-      child: FilledButton.tonalIcon(
+      child: prism.FilledButton.icon(
         key: const ValueKey('playlist-favorite'),
         onPressed: loading ? null : onFavorite,
-        style: loading
-            ? FilledButton.styleFrom(
-                disabledBackgroundColor: scheme.secondaryContainer,
-                disabledForegroundColor: scheme.onSecondaryContainer,
-              )
-            : null,
+        style: prism.ButtonStyle.from(
+          backgroundColor: scheme.secondaryContainer,
+          foregroundColor: scheme.onSecondaryContainer,
+          disabledBackgroundColor: loading ? scheme.secondaryContainer : null,
+          disabledForegroundColor: loading ? scheme.onSecondaryContainer : null,
+        ),
         icon: saving
             ? const SizedBox.square(
                 dimension: 18,

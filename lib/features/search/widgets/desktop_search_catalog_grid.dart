@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' show AppGlyphs;
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/catalog_result.dart';
@@ -190,12 +191,12 @@ class DesktopSearchLoadMoreFooter extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
-          child: FilledButton.tonalIcon(
+          child: prism.TonalButton(
             onPressed: () => unawaited(
               ref.read(searchControllerProvider.notifier).loadMore(),
             ),
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('重新加载'),
+            glyph: AppGlyphs.refresh,
+            label: '重新加载',
           ),
         ),
       );

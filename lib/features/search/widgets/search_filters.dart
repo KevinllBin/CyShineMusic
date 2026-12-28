@@ -52,20 +52,21 @@ class SearchPlatformMenu extends ConsumerWidget {
         return Semantics(
           button: true,
           label: '${controlsSearch ? '搜索' : '发现'}平台：$selectedLabel',
-          child: IconButton(
+          child: prism.TonalButtonTheme(
+            glass: prism.LiquidGlassScope.of(context),
+            child: prism.ElasticPress(
+              child: prism.IconButton(
                 tooltip: '平台：$selectedLabel',
                 onPressed: open,
-                style: IconButton.styleFrom(
+                style: prism.ButtonStyle(
+                  fixedSize: const Size(double.infinity, 52),
                   minimumSize: const Size(88, 52),
                   shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ).copyWith(
-                  backgroundColor: WidgetStatePropertyAll(
-                    headerControlFill(context),
-                  ),
                   side: WidgetStatePropertyAll(headerControlBorder(context)),
-                ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                  pressLook: prism.PressLook.none,
+                ).merge(headerControlButtonStyle(context)),
                 icon: ExcludeSemantics(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -106,6 +107,8 @@ class SearchPlatformMenu extends ConsumerWidget {
                   ),
                 ),
               ),
+            ),
+          ),
         );
       },
       popupBuilder: (_) => prism.PopupMenu(
@@ -134,65 +137,24 @@ class SearchPlatformMenu extends ConsumerWidget {
 
 class SearchCategoryTabs extends ConsumerWidget {
   const SearchCategoryTabs({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(
       searchControllerProvider.select((s) => s.category),
     );
-    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-      child: Row(
-        children: [
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: prism.SegmentedControl<SearchCategory>(
+        segments: [
           for (final category in SearchCategory.values)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Semantics(
-                  selected: category == selected,
-                  button: true,
-                  child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : AppMotion.short,
-                    decoration: BoxDecoration(
-                      color: category == selected
-                          ? scheme.secondaryContainer
-                          : scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => ref
-                            .read(searchControllerProvider.notifier)
-                            .setCategory(category),
-                        child: SizedBox(
-                          height: 32,
-                          child: Center(
-                            child: Text(
-                              category.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: category == selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                color: category == selected
-                                    ? scheme.onSecondaryContainer
-                                    : scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            (category, category.label),
         ],
+        value: selected,
+        height: prism.TonalButtonSize.section.button,
+        inset: 2,
+        onChanged: (category) =>
+            ref.read(searchControllerProvider.notifier).setCategory(category),
       ),
     );
   }

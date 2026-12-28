@@ -197,7 +197,8 @@ class _SearchViewTrailing extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) {
         final hasText = value.text.isNotEmpty;
-        return IconButton(
+        return prism.ElasticPress(
+          child: prism.IconButton(
             tooltip: hasText ? '清除搜索' : '关闭搜索',
             onPressed: () {
               if (hasText) {
@@ -206,19 +207,21 @@ class _SearchViewTrailing extends StatelessWidget {
                 controller.closeView(controller.text);
               }
             },
-            style: IconButton.styleFrom(
+            style: prism.ButtonStyle.from(
               foregroundColor: scheme.onSurfaceVariant,
               fixedSize: const Size.square(44),
               minimumSize: const Size.square(44),
               padding: EdgeInsets.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              tapTargetSize: prism.TapTargetSize.shrinkWrap,
+              pressLook: prism.PressLook.none,
             ),
             icon: glyph.GlyphIcon(
               hasText ? glyph.Glyphs.clearField : glyph.Glyphs.close,
               size: 21,
               fill: 1,
             ),
-          );
+          ),
+        );
       },
     );
   }
@@ -271,19 +274,22 @@ class _SearchTrailing extends StatelessWidget {
                     size: 20,
                     fill: 1,
                   );
-            return IconButton(
+            return prism.ElasticPress(
+              child: prism.IconButton(
                 key: const ValueKey('clear'),
                 tooltip: loading ? '取消搜索' : '清除',
                 onPressed: onClear,
-                style: IconButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   foregroundColor: scheme.onSurfaceVariant,
                   fixedSize: const Size.square(36),
                   minimumSize: const Size.square(36),
                   padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                  pressLook: prism.PressLook.none,
                 ),
                 icon: icon,
-              );
+              ),
+            );
           },
         ),
       ),
@@ -334,12 +340,14 @@ class SearchSuggestionTile extends StatelessWidget {
           letterSpacing: -0.05,
         ),
       ),
-      trailing: IconButton(
+      trailing: prism.IconButton(
         tooltip: '补全',
         icon: const Icon(Icons.north_west_rounded),
         iconSize: 19,
-        color: scheme.onSurfaceVariant,
-        visualDensity: VisualDensity.compact,
+        style: prism.ButtonStyle.from(
+          foregroundColor: scheme.onSurfaceVariant,
+          visualDensity: prism.VisualDensity.compact,
+        ),
         onPressed: onComplete,
       ),
       onTap: onTap,

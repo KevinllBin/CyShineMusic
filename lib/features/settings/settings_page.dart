@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/app_info.dart';
 import '../../core/api/dio_factory.dart';
@@ -89,6 +90,13 @@ class SettingsPage extends ConsumerWidget {
         : null;
     final baseTheme = Theme.of(context);
     final scheme = baseTheme.colorScheme;
+    final folderButtonStyle = prism.ButtonStyle.from(
+      backgroundColor: scheme.secondaryContainer,
+      foregroundColor: scheme.onSecondaryContainer,
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      shape: const StadiumBorder(),
+    );
 
     return Theme(
       data: baseTheme.copyWith(
@@ -516,7 +524,7 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      prism.FilledButton.icon(
                                         onPressed: () =>
                                             _resetDownloadDir(context, ref),
                                         icon: VariedIcon.varied(
@@ -525,17 +533,10 @@ class SettingsPage extends ConsumerWidget {
                                           weight: 300,
                                         ),
                                         label: const Text('恢复默认'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
+                                        style: folderButtonStyle,
                                       ),
                                       if (!isWindows && !isIOS)
-                                        FilledButton.tonalIcon(
+                                        prism.FilledButton.icon(
                                           onPressed: () => _browseDownloadDir(
                                             context,
                                             ref,
@@ -545,14 +546,7 @@ class SettingsPage extends ConsumerWidget {
                                             size: 18,
                                           ),
                                           label: const Text('浏览U盘'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 40),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 10,
-                                            ),
-                                            shape: const StadiumBorder(),
-                                          ),
+                                          style: folderButtonStyle,
                                         ),
                                     ],
                                   ),
@@ -582,7 +576,7 @@ class SettingsPage extends ConsumerWidget {
                                         ),
                                       ),
                                     ),
-                                    IconButton(
+                                    prism.IconButton(
                                       tooltip: '移除扫描文件夹',
                                       onPressed:
                                           settings.localMusicDirs.length > 1
@@ -617,7 +611,7 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      prism.FilledButton.icon(
                                         onPressed: () =>
                                             _resetLocalMusicDir(context, ref),
                                         icon: const Icon(
@@ -625,17 +619,10 @@ class SettingsPage extends ConsumerWidget {
                                           size: 18,
                                         ),
                                         label: const Text('仅扫描下载位置'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
+                                        style: folderButtonStyle,
                                       ),
                                       if (!isWindows && !isIOS)
-                                        FilledButton.tonalIcon(
+                                        prism.FilledButton.icon(
                                           onPressed: () => _browseLocalMusicDir(
                                             context,
                                             ref,
@@ -645,14 +632,7 @@ class SettingsPage extends ConsumerWidget {
                                             size: 18,
                                           ),
                                           label: const Text('添加 U 盘文件夹'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 40),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 10,
-                                            ),
-                                            shape: const StadiumBorder(),
-                                          ),
+                                          style: folderButtonStyle,
                                         ),
                                     ],
                                   ),

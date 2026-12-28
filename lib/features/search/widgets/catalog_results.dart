@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/catalog_result.dart';
 import '../../../core/models/music_info.dart';
@@ -80,7 +81,7 @@ class CatalogResults extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  TextButton(
+                  prism.TextButton(
                     onPressed: () =>
                         ref.read(searchControllerProvider.notifier).retry(),
                     child: const Text('重试'),
@@ -311,7 +312,7 @@ class _SectionHeading extends StatelessWidget {
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
-        TextButton(
+        prism.TextButton(
           onPressed: onMore,
           child: const Row(
             mainAxisSize: MainAxisSize.min,

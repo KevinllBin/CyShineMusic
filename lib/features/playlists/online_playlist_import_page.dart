@@ -344,9 +344,12 @@ class _ParsedPlaylistHeader extends StatelessWidget {
         ),
       ],
     );
-    final save = FilledButton.icon(
+    final save = prism.FilledButton.icon(
       onPressed: saving ? null : onSave,
-      style: FilledButton.styleFrom(shape: prism.AppShape.md),
+      style: const prism.ButtonStyle(
+        shape: prism.AppShape.md,
+        minimumSize: Size(0, 48),
+      ),
       icon: saving
           ? const prism.ActivityIndicator(size: 18)
           : const GlyphIcon(AppGlyphs.cloudDownload, size: 20),
@@ -358,7 +361,7 @@ class _ParsedPlaylistHeader extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final saveLabelWidth = MediaQuery.textScalerOf(context).scale(14) * 7;
+          final saveLabelWidth = MediaQuery.textScalerOf(context).scale(15) * 7;
           if (constraints.maxWidth >= 396 + saveLabelWidth) {
             return Row(
               spacing: 16,
@@ -477,10 +480,10 @@ class _ImportStatus extends StatelessWidget {
       illustration: _ImportIllustration.error,
       label: '无法解析歌单',
       description: message,
-      action: FilledButton.tonalIcon(
+      action: prism.TonalButton(
         onPressed: onRetry,
-        icon: const GlyphIcon(AppGlyphs.refresh, size: 18),
-        label: const Text('重试'),
+        glyph: AppGlyphs.refresh,
+        label: '重试',
       ),
     );
   }

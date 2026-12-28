@@ -90,7 +90,7 @@ class _WebDavConnectionFieldsState extends State<WebDavConnectionFields> {
               decoration: prism.InputDecoration(
                 hintText: '输入密码或应用密码',
                 prefixIcon: const GlyphIcon(AppGlyphs.lock, size: 20),
-                suffixIcon: IconButton(
+                suffixIcon: prism.IconButton(
                   tooltip: _passwordVisible ? '隐藏密码' : '显示密码',
                   onPressed: widget.enabled
                       ? () =>

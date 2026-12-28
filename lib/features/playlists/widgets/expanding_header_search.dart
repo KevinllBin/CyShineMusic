@@ -249,40 +249,29 @@ class _ExpandingHeaderSearchState extends State<ExpandingHeaderSearch>
                                     top: 0,
                                     bottom: 0,
                                     width: _searchButtonSize,
-                                    child: IconButton(
-                                          tooltip: widget.expanded
-                                              ? '取消'
-                                              : widget.tooltip,
-                                          onPressed: widget.expanded
-                                              ? widget.onClose
-                                              : widget.onOpen,
-                                          style: headerControlButtonStyle(context).copyWith(
-                                            fixedSize: const WidgetStatePropertyAll(
-                                              Size.square(_searchButtonSize),
-                                            ),
-                                            minimumSize: const WidgetStatePropertyAll(
-                                              Size.square(_searchButtonSize),
-                                            ),
-                                            padding: const WidgetStatePropertyAll(
-                                              EdgeInsets.zero,
-                                            ),
-                                          ),
-                                          icon: AnimatedSwitcher(
-                                            duration:
-                                                MediaQuery.disableAnimationsOf(
-                                                  context,
-                                                )
-                                                ? Duration.zero
-                                                : AppMotion.short,
-                                            child: glyph.GlyphIcon(
-                                              widget.expanded
-                                                  ? glyph.Glyphs.close
-                                                  : glyph.Glyphs.search,
-                                              key: ValueKey(widget.expanded),
-                                              size: 20,
-                                            ),
-                                          ),
+                                    child: HeaderIconButton(
+                                      tooltip: widget.expanded
+                                          ? '取消'
+                                          : widget.tooltip,
+                                      onPressed: widget.expanded
+                                          ? widget.onClose
+                                          : widget.onOpen,
+                                      icon: AnimatedSwitcher(
+                                        duration:
+                                            MediaQuery.disableAnimationsOf(
+                                              context,
+                                            )
+                                            ? Duration.zero
+                                            : AppMotion.short,
+                                        child: glyph.GlyphIcon(
+                                          widget.expanded
+                                              ? glyph.Glyphs.close
+                                              : glyph.Glyphs.search,
+                                          key: ValueKey(widget.expanded),
+                                          size: prism.TonalButtonSize.bar.icon,
                                         ),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),

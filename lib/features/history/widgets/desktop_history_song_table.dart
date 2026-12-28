@@ -389,17 +389,17 @@ class _DesktopHistorySongRowState
       Align(
         alignment: Alignment.centerRight,
         child: _hovered
-            ? IconButton(
+            ? prism.IconButton(
                 tooltip: '移除记录',
                 onPressed: widget.onRemove,
-                visualDensity: VisualDensity.compact,
                 iconSize: 17,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 30,
-                  height: 30,
+                style: prism.ButtonStyle.from(
+                  minimumSize: Size.zero,
+                  fixedSize: const Size.square(30),
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                  foregroundColor: scheme.onSurfaceVariant,
                 ),
-                color: scheme.onSurfaceVariant,
                 icon: const Icon(Icons.close_rounded),
               )
             : Text(

@@ -262,7 +262,7 @@ class _MobileHistorySongRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                   prism.PopupAnchor(
-                    targetBuilder: (open) => IconButton(
+                    targetBuilder: (open) => prism.IconButton(
                       tooltip: '歌曲操作',
                       onPressed: open,
                       icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),

@@ -124,10 +124,12 @@ class _DesktopPlaybackQueuePopupState
                           ),
                         ),
                         const Spacer(),
-                        IconButton(
+                        prism.IconButton(
                           key: const ValueKey('desktop-queue-clear'),
                           tooltip: '清空队列',
-                          visualDensity: VisualDensity.compact,
+                          style: const prism.ButtonStyle(
+                            visualDensity: prism.VisualDensity.compact,
+                          ),
                           onPressed: vm.queue.isEmpty && vm.track == null
                               ? null
                               : () => unawaited(controller.clearQueue()),
@@ -322,12 +324,15 @@ class _QueuePopupRowState extends State<_QueuePopupRow> {
                 ],
               ),
             ),
-            IconButton(
+            prism.IconButton(
               key: ValueKey('desktop-queue-remove-${widget.rowKey}'),
               tooltip: '从队列移除',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-              padding: EdgeInsets.zero,
+              style: const prism.ButtonStyle(
+                fixedSize: Size.square(34),
+                minimumSize: Size.zero,
+                padding: EdgeInsets.zero,
+                tapTargetSize: prism.TapTargetSize.shrinkWrap,
+              ),
               onPressed: widget.onRemove,
               icon: const Icon(Icons.remove_rounded, size: 18),
             ),

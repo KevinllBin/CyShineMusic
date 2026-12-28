@@ -60,12 +60,12 @@ class OnlinePlaylistImportForm extends StatelessWidget {
             suffixIcon: ValueListenableBuilder(
               valueListenable: controller,
               builder: (context, value, _) => value.text.isEmpty
-                  ? IconButton(
+                  ? prism.IconButton(
                       tooltip: '粘贴',
                       onPressed: enabled ? onPaste : null,
                       icon: const Icon(Icons.content_paste_rounded, size: 19),
                     )
-                  : IconButton(
+                  : prism.IconButton(
                       tooltip: '清空',
                       onPressed: enabled ? onClear : null,
                       icon: const GlyphIcon(Glyphs.clearField, size: 18),
@@ -77,13 +77,13 @@ class OnlinePlaylistImportForm extends StatelessWidget {
         ),
       ),
     );
-    final parse = FilledButton(
+    final parse = prism.FilledButton(
       onPressed: enabled ? onParse : null,
-      style: FilledButton.styleFrom(
+      style: const prism.ButtonStyle(
         shape: prism.AppShape.md,
-        minimumSize: const Size(112, 48),
-        visualDensity: VisualDensity.standard,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        minimumSize: Size(112, 48),
+        visualDensity: prism.VisualDensity.standard,
+        padding: EdgeInsets.symmetric(horizontal: 16),
       ),
       child: Text(loading ? '解析中' : '解析歌单'),
     );
@@ -94,7 +94,7 @@ class OnlinePlaylistImportForm extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final labelWidth = MediaQuery.textScalerOf(context).scale(14) * 4;
+          final labelWidth = MediaQuery.textScalerOf(context).scale(15) * 4;
           final width = constraints.maxWidth;
           if (width >= 440 + labelWidth * 2) {
             return Row(
@@ -156,12 +156,12 @@ class _ImportSourceMenu extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return prism.PopupAnchor(
       placement: prism.PopupPlacement.overAnchorStart,
-      targetBuilder: (open) => TextButton(
+      targetBuilder: (open) => prism.TextButton(
         onPressed: onChanged == null ? null : open,
-        style: TextButton.styleFrom(
+        style: prism.ButtonStyle.from(
           shape: prism.AppShape.md,
           minimumSize: const Size(0, 48),
-          visualDensity: VisualDensity.standard,
+          visualDensity: prism.VisualDensity.standard,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           foregroundColor: scheme.onSurface,
         ),

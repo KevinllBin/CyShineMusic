@@ -9,6 +9,7 @@ import 'package:prism_ui/prism_palette.dart';
 
 import '../../../core/storage/settings_store.dart';
 import '../../../core/ui/widgets/app_confirmation_buttons.dart';
+import '../../../core/ui/widgets/header_control_style.dart';
 import '../../../theme/color_style.dart';
 import '../../../theme/dynamic_color_status.dart';
 import '../../../theme/seed_palette.dart';
@@ -68,10 +69,11 @@ class ThemeColorSettings extends ConsumerWidget {
           info: const prism.Info(label: '主题色彩', glyph: AppGlyphs.palette),
           actions: [
             if (!isDefault)
-              IconButton(
-                    tooltip: '恢复默认颜色',
-                    onPressed: notifier.resetThemeColors,
-                    icon: const GlyphIcon(AppGlyphs.reset),
+              HeaderIconButton(
+                size: prism.TonalButtonSize.section,
+                tooltip: '恢复默认颜色',
+                onPressed: notifier.resetThemeColors,
+                icon: const GlyphIcon(AppGlyphs.reset),
               ),
           ],
         ),

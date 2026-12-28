@@ -335,12 +335,11 @@ void main() {
         closeTo(tester.getRect(find.text('时长')).right, 1.0),
       );
 
-      // Uses native Flutter buttons across the page while retaining Prism list,
-      // search, and press-surface primitives.
+      // Page actions use Prism along with the list and search controls.
       expect(find.byType(prism.SliverPrismList), findsOneWidget);
       expect(find.byType(prism.SearchField), findsOneWidget);
-      expect(find.byType(FilledButton), findsAtLeastNWidgets(2));
-      expect(find.byType(IconButton), findsAtLeastNWidgets(1));
+      expect(find.byType(prism.FilledButton), findsAtLeastNWidgets(2));
+      expect(find.byType(prism.IconButton), findsAtLeastNWidgets(1));
       expect(find.byType(prism.PressSurface), findsAtLeastNWidgets(1));
       expect(find.byIcon(Icons.queue_play_next_rounded), findsNothing);
       expect(find.byIcon(Icons.playlist_add_rounded), findsNothing);
@@ -358,7 +357,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Online track'), findsOneWidget);
 
-      // Inline batch mode uses PrismUI Checkbox and native Material batch pills.
+      // Inline batch controls inherit the playlist font fallback.
       await tester.tap(
         find.byKey(const ValueKey('desktop-playlist-batch-toggle')),
       );
@@ -366,13 +365,13 @@ void main() {
       expect(find.byType(prism.Checkbox), findsOneWidget);
       expect(find.text('已选 0 首'), findsOneWidget);
       expect(find.text('批量下载'), findsOneWidget);
-      final selectAllButton = tester.widget<FilledButton>(
+      final selectAllButton = tester.widget<prism.FilledButton>(
         find.ancestor(
           of: find.text('全选'),
-          matching: find.byType(FilledButton),
+          matching: find.byType(prism.FilledButton),
         ),
       );
-      final selectAllTextStyle = selectAllButton.style?.textStyle?.resolve({});
+      final selectAllTextStyle = selectAllButton.style?.textStyle;
       expect(selectAllTextStyle?.fontFamilyFallback, AppTheme.fontFallback);
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
@@ -420,7 +419,10 @@ void main() {
       expect(loadAllFinder, findsOneWidget);
       expect(headingFinder, findsOneWidget);
       expect(
-        find.ancestor(of: loadAllFinder, matching: find.byType(TextButton)),
+        find.ancestor(
+          of: loadAllFinder,
+          matching: find.byType(prism.TextButton),
+        ),
         findsOneWidget,
       );
 

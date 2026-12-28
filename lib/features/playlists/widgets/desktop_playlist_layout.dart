@@ -33,9 +33,8 @@ const double _kHeroCollapseEnd = 210;
 ///   the Hero gradient behind Windows caption buttons, supports window drag and
 ///   double-click maximize, and fades in a compact play button + title on scroll.
 /// - Full-width Hero banner tinted with [PlaylistArtworkTheme]'s dynamic color
-///   scheme, using native Material 3 buttons while syncing [prism.Theme] for
-///   Prism list/search/checkbox primitives.
-/// - Pinned toolbar with [prism.SearchField], native inline batch controls, and
+///   scheme, synced to [prism.Theme] for buttons, lists and search.
+/// - Pinned toolbar with [prism.SearchField], inline batch controls, and
 ///   aligned multi-column table header (`# | 标题 | 专辑 | 时长`).
 class DesktopPlaylistHeroScaffold extends StatefulWidget {
   const DesktopPlaylistHeroScaffold({
@@ -432,14 +431,14 @@ class _DesktopTopBar extends StatelessWidget {
             ),
             child: Row(
               children: [
-                IconButton.filledTonal(
+                prism.IconButton.filled(
                   tooltip: '返回上一页',
                   onPressed: onBack,
-                  style: IconButton.styleFrom(
+                  style: prism.ButtonStyle.from(
                     fixedSize: const Size.square(36),
                     minimumSize: const Size.square(36),
                     padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
                     backgroundColor: scheme.onSurface.withValues(alpha: 0.06),
                     foregroundColor: scheme.onSurface,
                   ),
@@ -456,18 +455,18 @@ class _DesktopTopBar extends StatelessWidget {
                         child: Row(
                           children: [
                             if (onPlayAll != null) ...[
-                              IconButton.filled(
+                              prism.IconButton.filled(
                                 key: const ValueKey(
                                   'desktop-collapsed-play-button',
                                 ),
                                 tooltip: '播放全部',
                                 onPressed: onPlayAll,
-                                style: IconButton.styleFrom(
+                                style: prism.ButtonStyle.from(
                                   fixedSize: const Size.square(32),
                                   minimumSize: const Size.square(32),
                                   padding: EdgeInsets.zero,
                                   tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
+                                      prism.TapTargetSize.shrinkWrap,
                                 ),
                                 icon: const Icon(
                                   Icons.play_arrow_rounded,
@@ -690,13 +689,13 @@ class _DesktopHeroBanner extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton.icon(
+            prism.FilledButton.icon(
               key: const ValueKey('playlist-play-all'),
               onPressed: onPlayAll,
-              style: FilledButton.styleFrom(
+              style: prism.ButtonStyle.from(
                 minimumSize: const Size(0, 40),
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                tapTargetSize: prism.TapTargetSize.shrinkWrap,
                 shape: const StadiumBorder(),
                 textStyle:
                     (Theme.of(context).textTheme.labelLarge ??
@@ -707,13 +706,13 @@ class _DesktopHeroBanner extends StatelessWidget {
               label: Text(playLabel),
             ),
             if (showFavorite)
-              FilledButton.tonalIcon(
+              prism.FilledButton.icon(
                 key: const ValueKey('playlist-favorite'),
                 onPressed: favoriteBusy ? null : onFavorite,
-                style: FilledButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   minimumSize: const Size(0, 40),
                   padding: const EdgeInsets.symmetric(horizontal: 18),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   backgroundColor: scheme.secondaryContainer,
                   foregroundColor: scheme.onSecondaryContainer,
                   shape: const StadiumBorder(),
@@ -917,7 +916,7 @@ class _DesktopStickyTableBar extends StatelessWidget {
   }
 }
 
-/// Native Material pill button for secondary Hero actions (batch toggle,
+/// Prism pill button for secondary Hero actions (batch toggle,
 /// shuffle, sort).
 class DesktopHeroPillButton extends StatelessWidget {
   const DesktopHeroPillButton({
@@ -937,12 +936,12 @@ class DesktopHeroPillButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return FilledButton.tonalIcon(
+    return prism.FilledButton.icon(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(
+      style: prism.ButtonStyle.from(
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        tapTargetSize: prism.TapTargetSize.shrinkWrap,
         backgroundColor: selected
             ? scheme.primaryContainer
             : scheme.onSurface.withValues(alpha: 0.07),
@@ -960,7 +959,7 @@ class DesktopHeroPillButton extends StatelessWidget {
   }
 }
 
-/// Native Material pill button for inline desktop batch actions (play selected,
+/// Prism pill button for inline desktop batch actions (play selected,
 /// download selected, add to playlist, remove from playlist).
 class DesktopInlineBatchAction extends StatelessWidget {
   const DesktopInlineBatchAction({
@@ -986,13 +985,13 @@ class DesktopInlineBatchAction extends StatelessWidget {
           letterSpacing: 0,
           fontFamilyFallback: AppTheme.fontFallback,
         );
-    return FilledButton.tonal(
+    return prism.FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(
+      style: prism.ButtonStyle.from(
         minimumSize: const Size(0, 30),
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: prism.VisualDensity.compact,
+        tapTargetSize: prism.TapTargetSize.shrinkWrap,
         backgroundColor: highlighted
             ? scheme.primaryContainer
             : scheme.surfaceContainerHigh,

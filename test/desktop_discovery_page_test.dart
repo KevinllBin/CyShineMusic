@@ -204,6 +204,7 @@ void main() {
 
       expect(container.read(selectedDiscoverySourceProvider), MusicSource.kw);
       expect(find.byType(prism.SegmentedControl<MusicSource>), findsOneWidget);
+      expect(find.byType(prism.TonalButtonGroup), findsOneWidget);
       expect(
         find.byKey(const ValueKey('desktop-discovery-order-button')),
         findsOneWidget,

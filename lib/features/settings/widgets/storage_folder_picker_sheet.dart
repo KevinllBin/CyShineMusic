@@ -136,7 +136,7 @@ class _StorageFolderPickerSheetState extends State<StorageFolderPickerSheet> {
         leading: currentPath == null && _history.isEmpty
             ? null
             : AppNavigationButton.back(tooltip: '返回上一级', onPressed: _back),
-        trailing: IconButton(
+        trailing: prism.IconButton(
           tooltip: '刷新',
           onPressed: _loading ? null : _load,
           icon: const Icon(Icons.refresh_rounded),
@@ -170,7 +170,7 @@ class _StorageFolderPickerSheetState extends State<StorageFolderPickerSheet> {
         icon: Icons.folder_off_outlined,
         title: '无法读取文件夹',
         subtitle: error,
-        action: TextButton.icon(
+        action: prism.TextButton.icon(
           onPressed: _load,
           icon: const Icon(Icons.refresh_rounded),
           label: const Text('重试'),
@@ -186,7 +186,7 @@ class _StorageFolderPickerSheetState extends State<StorageFolderPickerSheet> {
             ? '没有子文件夹'
             : '没有可导入的脚本或子文件夹',
         subtitle: _currentPath == null ? '请确认已授予存储访问权限' : _currentPath!,
-        action: TextButton.icon(
+        action: prism.TextButton.icon(
           onPressed: _load,
           icon: const Icon(Icons.refresh_rounded),
           label: const Text('刷新'),

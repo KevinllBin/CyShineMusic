@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../theme/app_theme.dart';
 import '../search_history_store.dart';
@@ -56,13 +57,13 @@ class SearchHistorySuggestions extends ConsumerWidget {
                       ),
                 ),
               ),
-              TextButton(
+              prism.TextButton(
                 onPressed: store.clear,
-                style: TextButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   minimumSize: const Size(0, 28),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: prism.VisualDensity.compact,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   foregroundColor: scheme.onSurfaceVariant,
                   textStyle: (theme.textTheme.bodySmall ?? const TextStyle())
                       .copyWith(
@@ -102,7 +103,7 @@ class SearchHistorySuggestions extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(child: Text('搜索记录', style: theme.textTheme.titleSmall)),
-              TextButton(onPressed: store.clear, child: const Text('清空')),
+              prism.TextButton(onPressed: store.clear, child: const Text('清空')),
             ],
           ),
         ),
@@ -117,11 +118,13 @@ class SearchHistorySuggestions extends ConsumerWidget {
               size: 20,
             ),
             title: Text(keyword, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(
+            trailing: prism.IconButton(
               tooltip: '删除记录',
-              visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.close_rounded, size: 18),
-              color: scheme.onSurfaceVariant,
+              style: prism.ButtonStyle.from(
+                visualDensity: prism.VisualDensity.compact,
+                foregroundColor: scheme.onSurfaceVariant,
+              ),
               onPressed: () => store.remove(keyword),
             ),
             onTap: () => onSelected(keyword),
@@ -160,42 +163,48 @@ class _HistoryPillChipState extends State<_HistoryPillChip> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: Material(
+      child: prism.Surface(
         color: fill,
-        shape: const StadiumBorder(),
+        shape: prism.AppShape.full,
         clipBehavior: Clip.antiAlias,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkWell(
-              onTap: widget.onTap,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
-                child: Text(
-                  widget.keyword,
-                  style: (theme.textTheme.bodyMedium ?? const TextStyle())
+            Flexible(
+              child: prism.TextButton(
+                onPressed: widget.onTap,
+                style: prism.ButtonStyle.from(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.fromLTRB(14, 7, 4, 7),
+                  visualDensity: prism.VisualDensity.standard,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                  foregroundColor: scheme.onSurface,
+                  textStyle: (theme.textTheme.bodyMedium ?? const TextStyle())
                       .copyWith(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w400,
-                        color: scheme.onSurface,
                         fontFamilyFallback: AppTheme.fontFallback,
                       ),
                 ),
-              ),
-            ),
-            InkWell(
-              onTap: widget.onDelete,
-              borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 14,
-                  color: scheme.onSurfaceVariant.withValues(
-                    alpha: _hovered ? 0.9 : 0.62,
-                  ),
+                child: Text(
+                  widget.keyword,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
+            ),
+            prism.IconButton(
+              tooltip: '删除记录',
+              onPressed: widget.onDelete,
+              style: prism.ButtonStyle.from(
+                minimumSize: const Size.square(28),
+                padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
+                tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                foregroundColor: scheme.onSurfaceVariant.withValues(
+                  alpha: _hovered ? 0.9 : 0.62,
+                ),
+              ),
+              icon: const Icon(Icons.close_rounded, size: 14),
             ),
           ],
         ),

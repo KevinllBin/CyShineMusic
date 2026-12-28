@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/settings_store.dart';
 import '../../../core/ui/artwork_colors.dart';
@@ -803,10 +804,10 @@ class ImmersiveTopIconButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox.square(
       dimension: 44,
-      child: IconButton(
+      child: prism.IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        style: IconButton.styleFrom(
+        style: prism.ButtonStyle.from(
           foregroundColor: onImage ? Colors.white : scheme.onSurfaceVariant,
           disabledForegroundColor: onImage
               ? Colors.white.withValues(alpha: 0.38)

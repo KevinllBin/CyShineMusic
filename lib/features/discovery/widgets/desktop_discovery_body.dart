@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/icons/icons.dart' show AppGlyphs;
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/api/music_api.dart';
 import '../../../core/models/enums.dart';
@@ -281,10 +283,10 @@ class _DesktopDiscoveryScrollBodyState
             child: Padding(
               padding: const EdgeInsets.only(top: 18),
               child: Center(
-                child: FilledButton.tonalIcon(
+                child: prism.TonalButton(
                   onPressed: _loadMore,
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: const Text('加载更多失败，点击重试'),
+                  glyph: AppGlyphs.refresh,
+                  label: '加载更多失败，点击重试',
                 ),
               ),
             ),

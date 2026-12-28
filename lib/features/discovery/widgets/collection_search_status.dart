@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../theme/app_theme.dart';
 
@@ -32,14 +33,14 @@ class CollectionSearchStatus extends StatelessWidget {
     );
     final actionButton = onSearchAll == null
         ? null
-        : TextButton(
+        : prism.TextButton(
             onPressed: loading ? null : onSearchAll,
             style: fullWidth
-                ? TextButton.styleFrom(
+                ? prism.ButtonStyle.from(
                     minimumSize: const Size(0, 30),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: prism.VisualDensity.compact,
+                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
                     textStyle: (theme.textTheme.labelMedium ?? const TextStyle())
                         .copyWith(
                           fontSize: 12.5,

@@ -209,7 +209,7 @@ class SongActionsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => prism.PopupAnchor(
-    targetBuilder: (open) => IconButton(
+    targetBuilder: (open) => prism.IconButton(
       tooltip: '歌曲操作',
       onPressed: open,
       icon: const prism_glyph.GlyphIcon(AppGlyphs.more),

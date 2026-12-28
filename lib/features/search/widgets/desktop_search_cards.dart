@@ -321,10 +321,10 @@ class _DesktopSearchCollectionCardState
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     if (_kind == OnlineCollectionKind.playlist)
-                                      IconButton.filled(
+                                      prism.IconButton.filled(
                                         tooltip: '预览曲目',
                                         onPressed: () => _openPreview(cardBg),
-                                        style: IconButton.styleFrom(
+                                        style: prism.ButtonStyle.from(
                                           backgroundColor: Colors.black
                                               .withValues(alpha: 0.56),
                                           foregroundColor: Colors.white,
@@ -332,7 +332,7 @@ class _DesktopSearchCollectionCardState
                                           minimumSize: Size.zero,
                                           padding: EdgeInsets.zero,
                                           tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
+                                              prism.TapTargetSize.shrinkWrap,
                                         ),
                                         icon: const Icon(
                                           Icons.format_list_bulleted_rounded,
@@ -340,21 +340,21 @@ class _DesktopSearchCollectionCardState
                                         ),
                                       ),
                                     const Spacer(),
-                                    IconButton.filled(
+                                    prism.IconButton.filled(
                                       tooltip:
                                           _kind == OnlineCollectionKind.album
                                           ? '播放专辑'
                                           : '播放歌单',
                                       onPressed: () =>
                                           unawaited(_handleQuickPlay()),
-                                      style: IconButton.styleFrom(
+                                      style: prism.ButtonStyle.from(
                                         backgroundColor: scheme.primary,
                                         foregroundColor: scheme.onPrimary,
                                         fixedSize: const Size.square(36),
                                         minimumSize: Size.zero,
                                         padding: EdgeInsets.zero,
                                         tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
+                                            prism.TapTargetSize.shrinkWrap,
                                       ),
                                       icon: _playing
                                           ? prism.ActivityIndicator(

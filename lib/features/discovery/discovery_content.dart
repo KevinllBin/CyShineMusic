@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/api/music_api.dart';
 import '../../core/models/enums.dart';
@@ -240,6 +241,7 @@ class _DiscoveryListState extends State<_DiscoveryList> {
   /// 「精选歌单」区块：加载 / 错误 / 空 / 网格。只有这一块随分类切换变化。
   /// 网格是懒加载的 sliver；加载、错误、空态放在常驻的切换器里淡入淡出。
   List<Widget> _buildFeaturedSlivers(double maxWidth) {
+    final scheme = Theme.of(context).colorScheme;
     final loaded = _loadedItems;
     Widget status;
     Key key;
@@ -307,7 +309,11 @@ class _DiscoveryListState extends State<_DiscoveryList> {
             child: Padding(
               padding: const EdgeInsets.only(top: 14),
               child: Center(
-                child: IconButton.filledTonal(
+                child: prism.IconButton.filled(
+                  style: prism.ButtonStyle.from(
+                    backgroundColor: scheme.secondaryContainer,
+                    foregroundColor: scheme.onSecondaryContainer,
+                  ),
                   tooltip: '重新加载',
                   onPressed: _loadMore,
                   icon: const Icon(Icons.refresh_rounded),

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/icons/icons.dart' show AppGlyphs;
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
 import '../../../core/models/leaderboard_info.dart';
@@ -186,10 +188,10 @@ class _DesktopLeaderboardError extends StatelessWidget {
         ),
       ),
       alignment: Alignment.center,
-      child: FilledButton.tonalIcon(
+      child: prism.TonalButton(
         onPressed: onRetry,
-        icon: const Icon(Icons.refresh_rounded, size: 18),
-        label: const Text('重新加载排行榜'),
+        glyph: AppGlyphs.refresh,
+        label: '重新加载排行榜',
       ),
     );
   }

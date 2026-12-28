@@ -33,27 +33,29 @@ class DesktopShortcutSettings extends ConsumerWidget {
           message: failed
               ? '注册失败，点击重试或更换快捷键'
               : '设置「${action.label}」的${slot.scope}',
-          child: OutlinedButton(
+          child: prism.OutlinedButton(
             onPressed: () => showAppDialog<void>(
               context: context,
               builder: (_) => _ShortcutDialog(slot),
             ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: color,
+            style: prism.ButtonStyle(
+              foregroundColor: WidgetStatePropertyAll(color),
               textStyle: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
               ),
               minimumSize: const Size(48, 28),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              tapTargetSize: prism.TapTargetSize.shrinkWrap,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(5),
               ),
-              side: BorderSide(
-                color: failed
-                    ? color
-                    : scheme.onSurface.withValues(alpha: 0.11),
+              side: WidgetStatePropertyAll(
+                BorderSide(
+                  color: failed
+                      ? color
+                      : scheme.onSurface.withValues(alpha: 0.11),
+                ),
               ),
             ),
             child: Text(

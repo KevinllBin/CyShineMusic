@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import 'morphing_menu_motion.dart';
 import 'morphing_menu_surface.dart';
@@ -140,15 +141,10 @@ class _MorphingMenuButtonState extends State<MorphingMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    final button = IconButton(
+    final button = prism.IconButton(
       tooltip: widget.tooltip,
       onPressed: _openMenu,
-      visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        backgroundColor: Colors.transparent,
-        side: BorderSide.none,
-        elevation: 0,
-      ),
+      style: const prism.ButtonStyle(visualDensity: prism.VisualDensity.compact),
       icon: Icon(widget.icon, size: 21),
     );
     return SizedBox.square(

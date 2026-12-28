@@ -149,7 +149,7 @@ class AppSheetLayout extends StatelessWidget {
             prism.AppBar(
               leading: AppNavigationButton.close(
                 onPressed: onClose ?? () => Navigator.of(context).maybePop(),
-                size: 36,
+                size: prism.TonalButtonSize.section,
               ),
               title: Text(title),
               centerTitle: true,

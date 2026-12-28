@@ -202,12 +202,12 @@ class DesktopSearchNoticeBanner extends StatelessWidget {
               .of(context)
               .copyWith(color: scheme.onSurfaceVariant),
         ),
-        trailing: TextButton(
+        trailing: prism.TextButton(
           onPressed: onRetry,
-          style: TextButton.styleFrom(
+          style: prism.ButtonStyle.from(
             minimumSize: const Size(0, 30),
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            tapTargetSize: prism.TapTargetSize.shrinkWrap,
           ),
           child: const Text('重试'),
         ),

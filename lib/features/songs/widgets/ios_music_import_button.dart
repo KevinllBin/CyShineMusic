@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/ios_files.dart';
 import '../../../core/ui/app_toast.dart';
@@ -46,7 +47,11 @@ class _IosMusicImportButtonState extends ConsumerState<IosMusicImportButton> {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
-        child: FilledButton.tonalIcon(
+        child: prism.FilledButton.icon(
+          style: prism.ButtonStyle.from(
+            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+          ),
           onPressed: _busy ? null : _import,
           icon: const Icon(Icons.note_add_outlined, size: 19),
           label: Text(_busy ? '正在导入…' : '从“文件”导入音乐'),

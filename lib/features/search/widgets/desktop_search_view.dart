@@ -770,7 +770,7 @@ class _DesktopSearchViewState extends ConsumerState<DesktopSearchView> {
           illustration: prism.Illustration.search,
           label: error != null ? '搜索失败' : '没有找到相关结果',
           description: error,
-          action: TextButton(
+          action: prism.TextButton(
             onPressed: () =>
                 ref.read(searchControllerProvider.notifier).retry(),
             child: const Text('重新搜索'),
