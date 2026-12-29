@@ -45,6 +45,11 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Prepare optional private SDK
+        env:
+          IKUN_SDK_B64: ${{ secrets.IKUN_SDK_B64 }}
+        run: dart tools/prepare_ikun.dart
+
       - name: Install Flutter dependencies
         run: |
           flutter config --no-enable-swift-package-manager
@@ -59,7 +64,7 @@ jobs:
         run: bash tools/prepare_ios.sh
 
       - name: Build unsigned Release app
-        run: flutter build ios --release --no-codesign --no-pub
+        run: flutter build ios --release --no-codesign --no-pub --obfuscate --split-debug-info=build/symbols/ios
 
       - name: Verify native dependencies and package IPA
         run: |

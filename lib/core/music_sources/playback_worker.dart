@@ -50,7 +50,6 @@ Future<MusicUrl> resolveIkunPlayback({
     ref.read(appVersionProvider),
     music,
     quality,
-    card,
     clientFactory,
     identical(clientFactory, _defaultIkunClient)
         ? null
@@ -65,8 +64,21 @@ Future<MusicUrl> resolveIkunPlayback({
       }
       return;
     }
-    if (event case (String path, Map<String, dynamic> body, SendPort reply)) {
-      unawaited(_replyToWorker(api, path, body, reply, isCancelled));
+    if (event case (
+      IkunOperation operation,
+      Map<String, dynamic> arguments,
+      SendPort reply,
+    )) {
+      // Keep the stored card on the host even during preloading and seeks.
+      unawaited(
+        _replyToWorker(
+          api,
+          operation,
+          {...arguments, 'card': card},
+          reply,
+          isCancelled,
+        ),
+      );
       return;
     }
     if (event is String) {
@@ -124,8 +136,8 @@ Future<void Function()> _requestRangeSlot(SendPort host) async {
 
 Future<void> _replyToWorker(
   IkunDirectClient api,
-  String path,
-  Map<String, dynamic> body,
+  IkunOperation operation,
+  Map<String, dynamic> arguments,
   SendPort reply,
   bool Function()? isCancelled,
 ) async {
@@ -134,7 +146,7 @@ Future<void> _replyToWorker(
     // finishes. Other tracks can keep using that same handshake.
     final value = (isCancelled?.call() ?? false)
         ? null
-        : await api.postAppJson(path: path, body: body);
+        : await api.request(operation: operation, arguments: arguments);
     if (value == null || (isCancelled?.call() ?? false)) {
       reply.send(const IkunDirectException('已取消播放准备'));
       return;
@@ -149,10 +161,13 @@ Future<void> _replyToWorker(
 }
 
 IkunPost _requestFromHost(SendPort events) =>
-    ({required String path, required Map<String, dynamic> body}) async {
+    ({
+      required IkunOperation operation,
+      required Map<String, dynamic> arguments,
+    }) async {
       final reply = ReceivePort();
       try {
-        events.send((path, body, reply.sendPort));
+        events.send((operation, arguments, reply.sendPort));
         final value = await reply.first;
         if (value is Exception) throw value;
         return value as Map<String, dynamic>;
@@ -176,7 +191,6 @@ Future<void> _hostIkunTrack(
   String version,
   MusicInfo music,
   Quality quality,
-  String card,
   IkunDirectClient Function(ProviderContainer scope) clientFactory,
   SendPort? testEvents,
 ) => Isolate.run(() async {
@@ -193,7 +207,7 @@ Future<void> _hostIkunTrack(
   try {
     final track = await clientFactory(
       scope,
-    ).resolve(music: music, quality: quality, card: card);
+    ).resolve(music: music, quality: quality, card: '');
     try {
       unawaited(track.playbackFailure?.then(events.send));
       events.send((track.url, track.type, track.fileName, stop.sendPort));
