@@ -2,6 +2,7 @@ part of 'ikun_direct_source.dart';
 
 @visibleForTesting
 final ikunPlaybackIsolateEnabledProvider = Provider<bool>((ref) => true);
+final _workerHostProvider = Provider<SendPort?>((ref) => null);
 
 /// Keep the local audio server off the Flutter frame queue for its entire
 /// lifetime, including prebuffering and seeks after the URL has been returned.
@@ -10,6 +11,7 @@ Future<MusicUrl> resolveIkunPlayback({
   required MusicInfo music,
   required Quality quality,
   required String card,
+  bool Function()? isCancelled,
 }) {
   if (!ref.read(ikunPlaybackIsolateEnabledProvider) ||
       (!Platform.isAndroid && !Platform.isWindows && !Platform.isIOS) ||
@@ -24,6 +26,25 @@ Future<MusicUrl> resolveIkunPlayback({
   final failure = Completer<InvalidAudioFrames>();
   final clock = Stopwatch()..start();
   final clientFactory = ref.read(ikunPlaybackClientProvider);
+  final api = ref.read(ikunDirectClientProvider);
+  final slots = <SendPort, void Function()>{};
+  var stopped = false;
+  Future<void> grant(SendPort ticket) async {
+    final release = await AppleCbcsStreamServer.acquireRange();
+    if (stopped) return release();
+    slots[ticket] = release;
+    ticket.send(null);
+  }
+
+  void close() {
+    stopped = true;
+    // An isolate can exit with speculative reads still in flight.
+    for (final release in slots.values) {
+      release();
+    }
+    events.close();
+  }
+
   final done = _hostIkunTrack(
     events.sendPort,
     ref.read(appVersionProvider),
@@ -36,6 +57,18 @@ Future<MusicUrl> resolveIkunPlayback({
         : ref.read(ikunWorkerTestEventsProvider),
   );
   events.listen((event) {
+    if (event case (SendPort ticket, bool acquire)) {
+      if (acquire) {
+        unawaited(grant(ticket));
+      } else {
+        slots.remove(ticket)?.call();
+      }
+      return;
+    }
+    if (event case (String path, Map<String, dynamic> body, SendPort reply)) {
+      unawaited(_replyToWorker(api, path, body, reply, isCancelled));
+      return;
+    }
     if (event is String) {
       report(event);
       return;
@@ -70,15 +103,63 @@ Future<MusicUrl> resolveIkunPlayback({
   });
   unawaited(
     done.then<void>(
-      (_) => events.close(),
+      (_) => close(),
       onError: (Object error, StackTrace stack) {
-        events.close();
+        close();
         if (!ready.isCompleted) ready.completeError(error, stack);
       },
     ),
   );
   return ready.future;
 }
+
+// Only the ticket crosses isolates. The audio bytes stay in the worker.
+Future<void Function()> _requestRangeSlot(SendPort host) async {
+  final reply = ReceivePort();
+  final ticket = reply.sendPort;
+  host.send((ticket, true));
+  await reply.first;
+  return () => host.send((ticket, false));
+}
+
+Future<void> _replyToWorker(
+  IkunDirectClient api,
+  String path,
+  Map<String, dynamic> body,
+  SendPort reply,
+  bool Function()? isCancelled,
+) async {
+  try {
+    // A stale worker must not start new CDN requests when a shared handshake
+    // finishes. Other tracks can keep using that same handshake.
+    final value = (isCancelled?.call() ?? false)
+        ? null
+        : await api.postAppJson(path: path, body: body);
+    if (value == null || (isCancelled?.call() ?? false)) {
+      reply.send(const IkunDirectException('已取消播放准备'));
+      return;
+    }
+    reply.send(value);
+  } on IkunDirectException catch (error) {
+    reply.send(error);
+  } catch (_) {
+    // Dio errors may contain credentials, request objects or native handles.
+    reply.send(const SocketException('ikun 服务连接失败'));
+  }
+}
+
+IkunPost _requestFromHost(SendPort events) =>
+    ({required String path, required Map<String, dynamic> body}) async {
+      final reply = ReceivePort();
+      try {
+        events.send((path, body, reply.sendPort));
+        final value = await reply.first;
+        if (value is Exception) throw value;
+        return value as Map<String, dynamic>;
+      } finally {
+        reply.close();
+      }
+    };
 
 // Keep Ref, open sockets and the main receive port out of the isolate closure.
 @visibleForTesting
@@ -102,6 +183,7 @@ Future<void> _hostIkunTrack(
   final scope = ProviderContainer(
     overrides: [
       appVersionProvider.overrideWithValue(version),
+      _workerHostProvider.overrideWithValue(events),
       _mediaReporter.overrideWithValue(events.send),
       if (testEvents != null)
         ikunWorkerTestEventsProvider.overrideWithValue(testEvents),

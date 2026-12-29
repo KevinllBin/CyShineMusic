@@ -27,7 +27,7 @@ data class AppleTrackIndex(
 
 class AppleTrackIndexer(
     private val indexer: AppleSegmentIndexer = AppleSegmentIndexer(),
-    private val concurrency: Int = 4
+    private val concurrency: Int = APPLE_RANGE_CONCURRENCY
 ) {
     init {
         require(concurrency > 0) { "分片索引并发数必须大于 0" }
@@ -41,7 +41,7 @@ class AppleTrackIndexer(
     ): AppleTrackIndex {
         val indexes = supervisorScope {
             val results = arrayOfNulls<AppleSegmentIndex>(segments.size)
-            val workerCount = minOf(concurrency, segments.size)
+            val workerCount = minOf(concurrency, APPLE_RANGE_CONCURRENCY, segments.size)
             val next = AtomicInteger(workerCount)
             val failure = AtomicReference<Throwable>()
             val workers = List(workerCount) { initialPosition ->

@@ -534,7 +534,7 @@ class BassPlayer {
         _clock.elapsed + const Duration(milliseconds: 800);
     final windows = _windowsBackend;
     if (windows != null) {
-      windows.seek(position);
+      await windows.seek(position);
       return;
     }
     _updateFromMap(

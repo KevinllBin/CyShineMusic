@@ -1,11 +1,43 @@
 package com.cyshine.apple_music_stream
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AppleStreamTest {
+    @Test fun tracksShareTwoRangeRequests() = runBlocking {
+        val gate = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            gate.await(5, TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(206).message("Partial Content").header("Content-Range", "bytes 0-0/1")
+                .header("Content-Length", "1").body(byteArrayOf(7).toResponseBody()).build()
+        }.build()
+        val jobs = List(6) { track ->
+            async(start = CoroutineStart.UNDISPATCHED) {
+                AppleRangeClient(client).fetch("https://test.invalid/$track", 0, 0)
+            }
+        }
+        try {
+            val dispatcher = client.dispatcher
+            assertEquals(2, dispatcher.runningCallsCount() + dispatcher.queuedCallsCount())
+        } finally {
+            gate.countDown()
+        }
+        jobs.awaitAll().forEach { assertArrayEquals(byteArrayOf(7), it) }
+    }
+
     @Test fun httpRangesCoverSeeksAndRejectInvalidRequests() {
         assertEquals(0L..99L, parseAppleHttpRange("bytes=0-", 100))
         assertEquals(50L..99L, parseAppleHttpRange("bytes=50-999", 100))

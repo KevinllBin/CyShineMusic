@@ -9,10 +9,12 @@ import '../storage/ikun_card_store.dart';
 import '../storage/settings_store.dart';
 import 'apple_music_resolver.dart';
 import 'ikun_direct_source.dart';
+import 'media_url_cache.dart';
 import 'music_source_controller.dart';
 import 'music_source_models.dart';
 import 'music_source_runtime.dart';
 import 'music_source_store.dart';
+import 'playback_cache.dart';
 
 typedef MusicSourceUrlConsumer<T> =
     Future<T> Function(MusicSourceRecord source, MusicUrl url);
@@ -36,7 +38,8 @@ abstract interface class MusicUrlResolver {
 }
 
 class LocalMusicUrlResolver implements MusicUrlResolver {
-  const LocalMusicUrlResolver(this._ref);
+  const LocalMusicUrlResolver(this._ref, {this.playback});
+  final PlaybackCache? playback;
 
   final Ref _ref;
 
@@ -102,207 +105,159 @@ class LocalMusicUrlResolver implements MusicUrlResolver {
     bool Function()? isCancelled,
     bool Function(Object error)? shouldFallbackOnConsumerError,
   }) async {
-    if (music.source == MusicSource.am) {
-      final amService = _ref.read(settingsProvider).appleMusicService;
-      if (amService == AppleMusicService.ceru) {
-        return useAppleMusic(
-          _ref,
-          music: music,
-          quality: quality,
-          use: use,
-          excludedSourceIds: excludedSourceIds,
-          isCancelled: isCancelled,
-          shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
-        );
-      }
-      final ikunCard = await _readIkunCard();
-      if (ikunCard == null) {
-        throw const AppleMusicException(ikunCardRequiredMessage);
-      }
-      final normalized = switch (quality) {
-        Quality.master || Quality.hires || Quality.flac24bit => Quality.hires,
-        Quality.flac || Quality.ape || Quality.wav => Quality.flac,
-        _ => Quality.k320,
-      };
-      final failures = <MusicSourceAttemptFailure>[];
-      final attemptedSourceIds = <String>[];
-      for (final candidate in kAppleMusicQualities.skip(
-        kAppleMusicQualities.indexOf(normalized),
-      )) {
-        if (isCancelled?.call() ?? false) {
-          throw const MusicSourceFallbackCancelledException();
-        }
-        if (candidate == normalized &&
-            excludedSourceIds.contains(kIkunDirectSourceId)) {
-          continue;
-        }
-        attemptedSourceIds.add(kIkunDirectSourceId);
-        MusicUrl? resolved;
-        var consumerStarted = false;
-        try {
-          resolved = await resolveIkunPlayback(
-            ref: _ref,
-            music: music,
-            quality: candidate,
-            card: ikunCard,
-          );
-          if (isCancelled?.call() ?? false) {
-            await resolved.release?.call();
-            throw const MusicSourceFallbackCancelledException();
-          }
-          consumerStarted = true;
-          final value = await use(ikunDirectSource, resolved);
-          if (isCancelled?.call() ?? false) {
-            await resolved.release?.call();
-            throw const MusicSourceFallbackCancelledException();
-          }
-          return MusicSourceFallbackResult(
-            source: ikunDirectSource,
-            value: value,
-            attemptedSourceIds: List.unmodifiable(attemptedSourceIds),
-          );
-        } on MusicSourceFallbackCancelledException {
-          rethrow;
-        } catch (error, stackTrace) {
-          if (!consumerStarted) {
-            await resolved?.release?.call();
-          } else {
-            await resolved?.release?.call();
-            if (shouldFallbackOnConsumerError != null &&
-                !shouldFallbackOnConsumerError(error)) {
-              rethrow;
-            }
-          }
-          failures.add(
-            MusicSourceAttemptFailure(
-              source: ikunDirectSource,
-              quality: candidate,
-              error: error,
-            ),
-          );
-          await AppLogger.write(
-            'music-source',
-            'fallback failed source=${ikunDirectSource.name} '
-                'quality=${candidate.code} song=${music.name}: $error\n'
-                '$stackTrace',
-          );
-          if (isCancelled?.call() ?? false) {
-            throw const MusicSourceFallbackCancelledException();
-          }
-        }
-      }
-      throw MusicSourceFallbackException(failures);
+    final apple = music.source == MusicSource.am;
+    if (apple &&
+        _ref.read(settingsProvider).appleMusicService ==
+            AppleMusicService.ceru) {
+      return useAppleMusic(
+        _ref,
+        music: music,
+        quality: quality,
+        use: use,
+        playback: playback,
+        excludedSourceIds: excludedSourceIds,
+        isCancelled: isCancelled,
+        shouldFallbackOnConsumerError: shouldFallbackOnConsumerError,
+      );
     }
-    final sourceState = await _ref.read(musicSourceControllerProvider.future);
-    final ikunCard = await _readIkunCard();
-    final enabledRecords = [
-      if (ikunCard != null) ikunDirectSource,
-      ...sourceState.enabledRecords,
+    final card = await _readIkunCard();
+    if (apple && card == null) {
+      throw const AppleMusicException(ikunCardRequiredMessage);
+    }
+    final enabled = [
+      if (card != null) ikunDirectSource,
+      if (!apple)
+        ...(await _ref.read(
+          musicSourceControllerProvider.future,
+        )).enabledRecords,
     ];
-    if (enabledRecords.isEmpty) {
+    if (enabled.isEmpty) {
       throw const MusicSourceRuntimeException('请先在设置中导入并启用音源');
     }
-    final supported = [
-      for (final source in enabledRecords)
-        if (source.supports(music.source)) source,
-    ];
-    if (supported.isEmpty) {
+    final sources = enabled.where((s) => s.supports(music.source)).toList();
+    if (sources.isEmpty) {
       throw MusicSourceRuntimeException('已启用的音源均不支持${music.source.label}');
     }
-    final sources = supported;
-
+    final candidates = apple
+        ? appleMusicQualityFallbacks(quality)
+        : musicSourceQualityFallbacks(
+            requested: quality,
+            sourceQualities: sources.expand(
+              (s) => s.qualitiesFor(music.source),
+            ),
+          );
     final failures = <MusicSourceAttemptFailure>[];
-    final qualityCandidates = musicSourceQualityFallbacks(
-      requested: quality,
-      sourceQualities: sources.expand(
-        (source) => source.qualitiesFor(music.source),
-      ),
-    );
     final scripts = <String, String>{};
-    for (final resolvedQuality in qualityCandidates) {
-      final attemptedSourceIds = <String>[];
+    for (final candidate in candidates) {
+      final attempted = <String>[];
       for (final source in sources) {
-        // A late playback failure excludes this source only at the quality
-        // that just failed. The same source must remain eligible after the
-        // resolver downgrades to the next quality.
-        if (resolvedQuality == quality &&
+        // Excluding the last failed source applies only to that quality.
+        if (candidate == candidates.first &&
             excludedSourceIds.contains(source.id)) {
           continue;
         }
-        final sourceQualities = source.qualitiesFor(music.source);
-        final supportsQuality = sourceQualities.isEmpty
-            ? resolvedQuality == quality
-            : sourceQualities.contains(resolvedQuality);
-        if (!supportsQuality) continue;
+        final offered = source.qualitiesFor(music.source);
+        if (offered.isEmpty
+            ? candidate != quality
+            : !offered.contains(candidate)) {
+          continue;
+        }
         if (isCancelled?.call() ?? false) {
           throw const MusicSourceFallbackCancelledException();
         }
-        attemptedSourceIds.add(source.id);
-        var consumerStarted = false;
-        try {
-          final MusicUrl url;
-          if (source.id == kIkunDirectSourceId) {
-            url = await _ref
+        attempted.add(source.id);
+        MusicUrl? resolved;
+        final direct = source.id == kIkunDirectSourceId;
+        String keyFor(Quality tier) =>
+            playbackKey(source, music, tier, card: direct ? card : null);
+        void forget() {
+          if (direct) {
+            _ref
                 .read(ikunDirectClientProvider)
-                .resolve(
-                  music: music,
-                  quality: resolvedQuality,
-                  card: ikunCard!,
-                );
-          } else {
-            var script = scripts[source.id];
-            if (script == null) {
-              script = await _ref
-                  .read(musicSourceStoreProvider)
-                  .readScript(source.id);
-              scripts[source.id] = script;
-            }
-            url = await _ref
-                .read(musicSourceRuntimeProvider)
-                .resolveWithSource(
-                  record: source,
-                  script: script,
-                  music: music,
-                  quality: resolvedQuality,
-                );
+                .invalidate(music, candidate, card!);
           }
+        }
+
+        Future<MusicUrl> load() async {
           if (isCancelled?.call() ?? false) {
             throw const MusicSourceFallbackCancelledException();
           }
-          consumerStarted = true;
-          final value = await use(source, url);
+          if (direct) {
+            return resolveIkunPlayback(
+              ref: _ref,
+              music: music,
+              quality: candidate,
+              card: card!,
+              isCancelled: isCancelled,
+            );
+          }
+          final script = scripts[source.id] ??= await _ref
+              .read(musicSourceStoreProvider)
+              .readScript(source.id);
+          return _ref
+              .read(musicSourceRuntimeProvider)
+              .resolveWithSource(
+                record: source,
+                script: script,
+                music: music,
+                quality: candidate,
+              );
+        }
+
+        try {
+          final cached = playback?.open(
+            keyFor(candidate),
+            candidate,
+            load,
+            cacheLink: !direct,
+            firstSegmentReady: apple,
+            forgetLink: forget,
+            keyForQuality: keyFor,
+          );
+          resolved = await (cached ?? load());
+          if (isCancelled?.call() ?? false) {
+            throw const MusicSourceFallbackCancelledException();
+          }
+          final value = await use(source, resolved);
           if (isCancelled?.call() ?? false) {
             throw const MusicSourceFallbackCancelledException();
           }
           return MusicSourceFallbackResult(
             source: source,
             value: value,
-            attemptedSourceIds: List.unmodifiable(attemptedSourceIds),
+            attemptedSourceIds: List.unmodifiable(attempted),
           );
         } on MusicSourceFallbackCancelledException {
+          await resolved?.release?.call();
           rethrow;
         } catch (error, stackTrace) {
-          if (consumerStarted &&
+          await resolved?.release?.call();
+          if (isCancelled?.call() ?? false) {
+            throw const MusicSourceFallbackCancelledException();
+          }
+          if (resolved != null &&
               shouldFallbackOnConsumerError != null &&
               !shouldFallbackOnConsumerError(error)) {
             rethrow;
           }
+          if (resolved?.invalidate != null) {
+            await resolved!.invalidate!();
+          } else {
+            forget();
+          }
           failures.add(
             MusicSourceAttemptFailure(
               source: source,
-              quality: resolvedQuality,
+              quality: candidate,
               error: error,
             ),
           );
           await AppLogger.write(
             'music-source',
             'fallback failed source=${source.name} '
-                'quality=${resolvedQuality.code} song=${music.name}: $error\n'
+                'quality=${candidate.code} song=${music.name}: $error\n'
                 '$stackTrace',
           );
-          if (isCancelled?.call() ?? false) {
-            throw const MusicSourceFallbackCancelledException();
-          }
         }
       }
     }
@@ -425,3 +380,11 @@ List<Quality> rankMusicSourceQualities(Iterable<Quality> qualities) {
 final musicUrlResolverProvider = Provider<MusicUrlResolver>(
   LocalMusicUrlResolver.new,
 );
+
+/// Keep download consumers on the original URL and cache only playback reads.
+final playerUrlResolverProvider = Provider<MusicUrlResolver>((ref) {
+  final resolver = ref.watch(musicUrlResolverProvider);
+  return resolver is LocalMusicUrlResolver
+      ? LocalMusicUrlResolver(ref, playback: ref.watch(playbackCacheProvider))
+      : resolver;
+});

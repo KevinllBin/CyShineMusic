@@ -124,6 +124,7 @@ $requiredRelativePaths = @(
     'bass.dll',
     'bassalac.dll',
     'bassflac.dll',
+    'bssl_dart.dll',
     'temari.dll'
 )
 foreach ($relPath in $requiredRelativePaths) {

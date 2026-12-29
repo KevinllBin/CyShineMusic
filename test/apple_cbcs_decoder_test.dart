@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,6 +12,7 @@ import 'package:cy_shine_music/core/music_sources/apple_cbcs_decoder.dart';
 import 'package:cy_shine_music/core/music_sources/apple_cbcs_stream_server.dart';
 import 'package:cy_shine_music/core/music_sources/mp4_box.dart';
 import 'package:cy_shine_music/core/music_sources/temari_ffi_decryptor.dart';
+import 'package:cy_shine_music/core/services/m4a_frame_guard.dart';
 
 Uint8List _cbcEncrypt(Uint8List key, Uint8List iv, Uint8List plain) {
   final out = Uint8List.fromList(plain);
@@ -482,6 +484,84 @@ track.mp4
       await server.release(token);
       final afterRelease = await _get(url);
       expect(afterRelease.status, HttpStatus.notFound);
+    },
+  );
+
+  test(
+    'first fragment is served while the continuation is pending and still validated',
+    () async {
+      final init = _buildInit(
+        timescale: 44100,
+        movieTimescale: 44100,
+        sampleRate: 44100,
+      );
+      final valid = Uint8List(32)..first = 0x20;
+      final bad = Uint8List(32)..first = 0xe0;
+      Uint8List fragment(Uint8List data, int offset) => _buildFragment(
+        encryptedSamples: [_cbcEncrypt(key, iv, data)],
+        duration: 4096,
+        baseOffset: offset,
+      );
+      final first = fragment(valid, init.length);
+      final second = fragment(bad, init.length + first.length);
+      final all = concatBytes([init, first, second]);
+      final next = Completer<void>();
+      final ranges = <int>[];
+      final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => origin.close(force: true));
+      origin.listen((req) async {
+        final range = req.headers.value(HttpHeaders.rangeHeader);
+        if (range == null) {
+          req.response.write('''#EXTM3U
+#EXT-X-MAP:URI="track",BYTERANGE="${init.length}@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://first"
+#EXT-X-BYTERANGE:${first.length}@${init.length}
+track
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://second"
+#EXT-X-BYTERANGE:${second.length}
+track
+''');
+        } else {
+          final bounds = range.substring(6).split('-').map(int.parse);
+          ranges.add(bounds.first);
+          req.response
+            ..statusCode = 206
+            ..headers.set(
+              'Content-Range',
+              '$range/${all.length}'.replaceFirst('=', ' '),
+            )
+            ..add(all.sublist(bounds.first, bounds.last + 1));
+        }
+        await req.response.close();
+      });
+      final server = AppleCbcsStreamServer(validateOutput: true);
+      addTearDown(server.dispose);
+      final url = await server
+          .register(
+            playlistUrl: 'http://127.0.0.1:${origin.port}/list',
+            fetchTemplate: (uri) async {
+              if (uri.endsWith('second')) await next.future;
+              return Aes128CbcTemplate(key: key, iv: iv);
+            },
+          )
+          .timeout(const Duration(seconds: 3));
+      final token = Uri.parse(url).pathSegments.first.split('.').first;
+      final head = await _get(url, range: 'bytes=0-0');
+      final size = int.parse(head.contentRange!.split('/').last);
+      final start = size - bad.length - valid.length;
+      final data = await _get(
+        url,
+        range: 'bytes=$start-${start + valid.length - 1}',
+      );
+      expect(data.bytes, valid);
+      expect(ranges.where((v) => v == init.length), hasLength(1));
+      final failed = server.playbackFailure(token)!;
+      next.complete();
+      expect(
+        await failed.timeout(const Duration(seconds: 3)),
+        isA<InvalidAudioFrames>(),
+      );
+      await server.release(token);
     },
   );
 

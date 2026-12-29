@@ -1,8 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:pointycastle/api.dart';
-import 'package:pointycastle/block/aes.dart';
-
+import '../crypto/native_aes.dart';
 import 'mp4_box.dart';
 
 class CencException implements Exception {
@@ -62,16 +60,15 @@ class CencTrackPlan {
 
 class CencDecryptor {
   CencDecryptor({required Uint8List key, required this.plan})
-    : _aes = AESEngine()..init(true, KeyParameter(key)) {
+    : _key = Uint8List.fromList(key) {
     if (key.length != 16) {
       throw const CencException('CENC AES-128 密钥长度必须是 16 字节');
     }
   }
 
-  final AESEngine _aes;
+  final Uint8List _key;
   final CencTrackPlan plan;
   final Uint8List _counter = Uint8List(16);
-  final Uint8List _keystream = Uint8List(16);
 
   /// Decrypts bytes corresponding to `[virtualStart, virtualStart + data.length)`
   /// in place. Bytes before `plan.headerBytes.length` must not be passed here.
@@ -150,24 +147,15 @@ class CencDecryptor {
     Uint8List iv,
     int encOffset,
   ) {
-    var blockIndex = encOffset >> 4;
-    var blockOffset = encOffset & 0x0f;
-    var remaining = length;
-    var pos = dataOffset;
-
-    while (remaining > 0) {
-      _buildCounter(iv, blockIndex);
-      _aes.processBlock(_counter, 0, _keystream, 0);
-      final available = 16 - blockOffset;
-      final take = remaining < available ? remaining : available;
-      for (var i = 0; i < take; i++) {
-        data[pos + i] ^= _keystream[blockOffset + i];
-      }
-      pos += take;
-      remaining -= take;
-      blockOffset = 0;
-      blockIndex++;
-    }
+    _buildCounter(iv, encOffset >> 4);
+    // Range reads can start inside a block. Discard that block's prefix.
+    final prefix = encOffset & 15;
+    final input = prefix == 0
+        ? Uint8List.sublistView(data, dataOffset, dataOffset + length)
+        : (Uint8List(prefix + length)
+            ..setRange(prefix, prefix + length, data, dataOffset));
+    final plain = NativeAes.ctr128(input, _key, _counter);
+    data.setRange(dataOffset, dataOffset + length, plain, prefix);
   }
 
   void _buildCounter(Uint8List iv, int blockIndex) {

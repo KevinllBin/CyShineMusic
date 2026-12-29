@@ -36,6 +36,90 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  group('next track preparation', () {
+    Future<_Harness> start() async {
+      final h = await _Harness.create(loadFailures: 0);
+      addTearDown(h.dispose);
+      final queue = _remoteQueue(3);
+      await h.controller.playFromPlaylistQueue(queue.first, queue);
+      h.audio.emitPlaybackState(bass.BassProcessingState.ready);
+      return h;
+    }
+
+    test(
+      'prepares once at 15s, transfers the lease without a second resolve',
+      () async {
+        final h = await start();
+        h.audio.emitPosition(const Duration(seconds: 164));
+        expect(h.resolver.highestQualityRequests, ['song-0']);
+        h.audio.emitPosition(const Duration(seconds: 165));
+        h.audio.emitPosition(const Duration(seconds: 166));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        expect(h.resolver.warmed, ['song-1']);
+        expect(h.audio.loadedUris, hasLength(1));
+        expect(h.container.read(playerControllerProvider).queueIndex, 0);
+        h.audio.emitPlaybackState(bass.BassProcessingState.completed);
+        await _waitUntil(() => h.audio.loadedUris.length == 2);
+        expect(h.resolver.requestedQualities, hasLength(2));
+        expect(h.container.read(playerControllerProvider).queueIndex, 1);
+        expect(h.resolver.released, isEmpty);
+      },
+    );
+
+    test(
+      'queue edits release the old candidate and predict the replacement',
+      () async {
+        final h = await start();
+        h.audio.emitPosition(const Duration(seconds: 170));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        final entries = h.container.read(playerControllerProvider).queue;
+        await h.controller.enqueueNext(entries[2]);
+        await _waitUntil(() => h.resolver.warmed.length == 2);
+        expect(h.resolver.warmed, ['song-1', 'song-2']);
+        expect(h.resolver.released, ['song-1']);
+        h.audio.emitPosition(const Duration(seconds: 10));
+        await _waitUntil(() => h.resolver.released.length == 2);
+        expect(h.resolver.released.last, 'song-2');
+      },
+    );
+
+    test(
+      'repeat-one and a failed preload never change current playback',
+      () async {
+        final h = await start();
+        h.controller.setPlaybackMode(PlayerPlaybackMode.repeatOne);
+        h.audio.emitPosition(const Duration(seconds: 170));
+        expect(h.resolver.requestedQualities, hasLength(1));
+        h.resolver.resolveError = Exception('unavailable');
+        h.controller.setPlaybackMode(PlayerPlaybackMode.shuffle);
+        await _waitUntil(() => h.resolver.requestedQualities.length == 2);
+        expect(h.audio.loadedUris, hasLength(1));
+        expect(h.container.read(playerControllerProvider).error, isNull);
+        h.resolver.resolveError = null;
+        await h.controller.playNext();
+        expect(h.audio.loadedUris, hasLength(2));
+      },
+    );
+
+    test(
+      'a quality change cancels pending work, with no stale lease',
+      () async {
+        final h = await start();
+        final gate = Completer<Quality>();
+        h.resolver.highestQualityResponses['song-1'] = gate;
+        h.audio.emitPosition(const Duration(seconds: 170));
+        await h.container
+            .read(settingsProvider.notifier)
+            .setOnlinePlaybackQuality(OnlinePlaybackQuality.high);
+        gate.complete(Quality.flac);
+        h.audio.emitPosition(const Duration(seconds: 171));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        expect(h.resolver.warmed, ['song-1']);
+        expect(h.resolver.requestedQualities, isNot(contains(Quality.flac)));
+      },
+    );
+  });
+
   group('online quality preference', () {
     test(
       'highest uses source capabilities without catalogue qualities',
@@ -1752,6 +1836,8 @@ class _ScriptedResolver implements MusicUrlResolver {
   final List<MusicSourceRecord> sources;
   final List<String> attemptedIds = [];
   final List<Quality> requestedQualities = [];
+  final List<String> warmed = [];
+  final List<String> released = [];
   final Set<Quality> failingQualities = {};
   Future<Exception>? nextFailure;
   Object? resolveError;
@@ -1805,6 +1891,8 @@ class _ScriptedResolver implements MusicUrlResolver {
         final url = MusicUrl(
           url: 'https://audio.test/${source.id}.mp3',
           type: quality,
+          warmUp: () async => warmed.add(music.id),
+          release: () async => released.add(music.id),
           playbackFailure: nextFailure,
         );
         nextFailure = null;

@@ -30,6 +30,7 @@ import '../history/playback_history_store.dart';
 import 'bluetooth_lyric_metadata.dart';
 import 'lyric_parser.dart';
 import 'media_item_copy.dart';
+import 'next_track_preloader.dart';
 import 'player_audio_handler.dart';
 import 'player_models.dart';
 import 'player_session_snapshot.dart';
@@ -156,6 +157,7 @@ class PlayerController extends StateNotifier<PlayerState>
         _syncBluetoothMetadata();
         _schedulePositionCheckpoint();
         _scheduleGrooveShift();
+        _scheduleNextTrack();
       }),
       _audioHandler.durationStream.listen((duration) {
         if (!mounted || _transportSuppressionToken != null) return;
@@ -262,6 +264,11 @@ class PlayerController extends StateNotifier<PlayerState>
   Future<void> _persistChain = Future<void>.value();
   int _snapshotRevision = 0;
   Object? _requestToken;
+  NextTrackPreloader? _preloader;
+  NextTrackPreloader get _nextTrack =>
+      _preloader ??= _ref.read<NextTrackPreloader>(nextTrackPreloaderProvider);
+  Future<void> Function()? _invalidateSource;
+  int? _reservedShuffleNext;
   Object? _transportSuppressionToken;
   PlayerSessionSnapshot? _pendingRestoredSession;
   Future<void>? _sessionRestoreFuture;
@@ -408,6 +415,7 @@ class PlayerController extends StateNotifier<PlayerState>
     // Leave an in-flight load intact, but revoke its permission to autoplay.
     _sleepTimerPauseGeneration++;
     _pausedBySleepTimer = true;
+    _preloader?.clear();
     _cancelNetworkResume();
     _completionHandledForTrackId = state.track?.id;
     _resetStallRecovery(position: state.position);
@@ -538,6 +546,7 @@ class PlayerController extends StateNotifier<PlayerState>
 
   @override
   void dispose() {
+    _preloader?.clear();
     WidgetsBinding.instance.removeObserver(this);
     _persistPositionCheckpoint();
     _positionCheckpointTimer?.cancel();

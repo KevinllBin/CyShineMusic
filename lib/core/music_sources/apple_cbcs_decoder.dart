@@ -1,10 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:pointycastle/api.dart';
-import 'package:pointycastle/block/aes.dart';
-import 'package:pointycastle/block/modes/cbc.dart';
-
+import '../crypto/native_aes.dart';
 import 'mp4_box.dart';
 
 class AppleCbcsException implements Exception {
@@ -467,10 +464,11 @@ Uint8List _decryptCbcsRegion(
   if (cryptBlocks == 0 || skipBlocks == 0) {
     final aligned = (region.length ~/ 16) * 16;
     if (aligned == 0) return Uint8List.fromList(region);
-    final out = Uint8List.fromList(region);
     final plain = _cbcDecryptBlocks(key, iv, region, 0, aligned);
-    out.setRange(0, aligned, plain);
-    return out;
+    if (aligned == region.length) return plain;
+    return Uint8List(region.length)
+      ..setAll(0, plain)
+      ..setRange(aligned, region.length, region, aligned);
   }
   final out = Uint8List.fromList(region);
   final patternBytes = (cryptBlocks + skipBlocks) * 16;
@@ -498,15 +496,13 @@ Uint8List _cbcDecryptBlocks(
   Uint8List input,
   int offset,
   int length,
-) {
-  final cipher = CBCBlockCipher(AESEngine())
-    ..init(false, ParametersWithIV<KeyParameter>(KeyParameter(key), iv));
-  final output = Uint8List(length);
-  for (var i = 0; i < length; i += 16) {
-    cipher.processBlock(input, offset + i, output, i);
-  }
-  return output;
-}
+) => NativeAes.cbc(
+  Uint8List.sublistView(input, offset, offset + length),
+  key,
+  iv,
+  encrypt: false,
+  padding: false,
+);
 
 Uint8List decryptAppleFragmentSamples({
   required Uint8List data,

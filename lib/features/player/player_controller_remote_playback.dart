@@ -30,11 +30,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
         .read(settingsProvider)
         .onlinePlaybackQuality;
     var selectedQuality =
-        quality ??
-        (music.meta.qualitys.isEmpty
-            ? playbackPreference.preferredQuality
-            : null) ??
-        music.playbackQualityFor(playbackPreference);
+        quality ?? initialPlaybackQuality(music, playbackPreference);
     _currentMusic = music;
     if (!preservePresentation) _currentQuality = selectedQuality;
     _logPlayback(
@@ -85,7 +81,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
 
     try {
       final api = _ref.read(musicApiProvider);
-      final resolver = _ref.read(musicUrlResolverProvider);
+      final resolver = _ref.read(playerUrlResolverProvider);
       // Start lyrics after stopping the old transport. Restart pending lyrics
       // if a quality switch superseded their request.
       if (!preservePresentation || state.lyricLoading || state.lyrics.isEmpty) {
@@ -132,11 +128,12 @@ extension PlayerControllerRemotePlayback on PlayerController {
 
       final coverFuture = fetchCover();
 
-      final fallback = await resolver.useFirstAvailable(
+      final fallback = await _nextTrack.load(
+        resolver,
         music: music,
         quality: selectedQuality,
         excludedSourceIds: excludedSourceIds,
-        isCancelled: () => !identical(_requestToken, token),
+        isCancelled: () => !mounted || !identical(_requestToken, token),
         use: (_, resolved) async {
           if (resolved.url.trim().isEmpty) {
             throw Exception('音源没有返回播放地址');
@@ -174,6 +171,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
       );
       if (!identical(_requestToken, token)) return false;
       final resolved = fallback.value;
+      _invalidateSource = resolved.invalidate;
       final resolvedQuality = resolved.type ?? selectedQuality;
       _currentQuality = resolvedQuality;
       _attemptedRemoteSourceIds = {
@@ -413,12 +411,15 @@ extension PlayerControllerRemotePlayback on PlayerController {
     final pauseGeneration = _sleepTimerPauseGeneration;
     final token = _requestToken;
     _lateSourceFallbackActive = true;
+    final invalidate = _invalidateSource;
     unawaited(() async {
       await AppLogger.write(
         'player',
         'active source playback failed, trying fallback: $error',
       );
       try {
+        if (!mounted || !identical(_requestToken, token)) return;
+        await invalidate?.call();
         if (!mounted ||
             !identical(_requestToken, token) ||
             pauseGeneration != _sleepTimerPauseGeneration) {
