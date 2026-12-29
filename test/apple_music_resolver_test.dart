@@ -636,7 +636,7 @@ void _registerStrictServiceIsolationTests() {
           ),
           ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
           ikunAppleMusicClientProvider.overrideWithValue(
-            IkunAppleMusicClient(fakeIkunDirect.postAppJson),
+            IkunAppleMusicClient(fakeIkunDirect.request),
           ),
         ],
       );
@@ -687,7 +687,7 @@ void _registerStrictServiceIsolationTests() {
     () async {
       SharedPreferences.setMockInitialValues({'apple_music_service': 'ikun'});
       final prefs = await SharedPreferences.getInstance();
-      final ikunPaths = <String>[];
+      final ikunOperations = <IkunOperation>[];
       var ikunResolveCalls = 0;
       var ceruHits = 0;
       final ceruDio = Dio()
@@ -712,9 +712,9 @@ void _registerStrictServiceIsolationTests() {
           throw const IkunDirectException('ikun failed');
         },
         onPost: () {},
-        handler: ({required path, required body}) async {
-          ikunPaths.add(path);
-          if (path == '/app/search' && body['type'] == 'song') {
+        handler: ({required operation, required arguments}) async {
+          ikunOperations.add(operation);
+          if (operation == IkunOperation.search && arguments['type'] == 'song') {
             return {
               'code': 200,
               'hasNext': false,
@@ -724,7 +724,7 @@ void _registerStrictServiceIsolationTests() {
               ],
             };
           }
-          if (path == '/app/search' && body['type'] == 'album') {
+          if (operation == IkunOperation.search && arguments['type'] == 'album') {
             return {
               'code': 200,
               'hasNext': false,
@@ -734,7 +734,7 @@ void _registerStrictServiceIsolationTests() {
               ],
             };
           }
-          if (path == '/app/album') {
+          if (operation == IkunOperation.album) {
             return {
               'code': 200,
               'hasNext': false,
@@ -745,13 +745,13 @@ void _registerStrictServiceIsolationTests() {
               ],
             };
           }
-          if (path == '/app/lyric') {
+          if (operation == IkunOperation.lyrics) {
             return {
               'code': 200,
               'data': {'lyric': '[00:01.000]ikun lyric'},
             };
           }
-          throw StateError('Unexpected ikun path $path');
+          throw StateError('Unexpected ikun operation $operation');
         },
       );
 
@@ -765,7 +765,7 @@ void _registerStrictServiceIsolationTests() {
           ceruAppleMusicClientProvider.overrideWithValue(CeruAppleMusicClient(ceruDio)),
           ikunDirectClientProvider.overrideWithValue(fakeIkunDirect),
           ikunAppleMusicClientProvider.overrideWithValue(
-            IkunAppleMusicClient(fakeIkunDirect.postAppJson),
+            IkunAppleMusicClient(fakeIkunDirect.request),
           ),
         ],
       );
@@ -824,7 +824,9 @@ void _registerStrictServiceIsolationTests() {
       );
       expect(ikunResolveCalls, greaterThan(0));
       expect(ceruHits, 0);
-      expect(ikunPaths, containsAll(['/app/search', '/app/album', '/app/lyric']));
+      expect(ikunOperations, containsAll([
+        IkunOperation.search, IkunOperation.album, IkunOperation.lyrics,
+      ]));
 
       // Removing ikun card disables AM even while Ceru card remains set.
       await ref.read(ikunCardProvider.notifier).clear();
@@ -871,7 +873,7 @@ class _FakeIkunDirectClient extends IkunDirectClient {
 
   final void Function() onResolve;
   final void Function() onPost;
-  final IkunEncryptedPost? handler;
+  final IkunPost? handler;
 
   @override
   Future<MusicUrl> resolve({
@@ -884,12 +886,12 @@ class _FakeIkunDirectClient extends IkunDirectClient {
   }
 
   @override
-  Future<Map<String, dynamic>> postAppJson({
-    required String path,
-    required Map<String, dynamic> body,
+  Future<Map<String, dynamic>> request({
+    required IkunOperation operation,
+    required Map<String, dynamic> arguments,
   }) async {
     onPost();
-    if (handler != null) return handler!(path: path, body: body);
+    if (handler != null) return handler!(operation: operation, arguments: arguments);
     throw const IkunDirectException('unreachable');
   }
 }

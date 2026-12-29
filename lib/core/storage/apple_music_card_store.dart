@@ -38,7 +38,7 @@ final ceruAppleMusicClientProvider = Provider<CeruAppleMusicClient>(
 );
 
 final ikunAppleMusicClientProvider = Provider<IkunAppleMusicClient>(
-  (ref) => IkunAppleMusicClient(ref.watch(ikunDirectClientProvider).postAppJson),
+  (ref) => IkunAppleMusicClient(ref.watch(ikunDirectClientProvider).request),
 );
 
 final ceruAppleMusicCardProvider =

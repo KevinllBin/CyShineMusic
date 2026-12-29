@@ -103,7 +103,7 @@ Write-Host "Packaging Windows release $versionName+$buildNumber..."
 if (-not $SkipBuild) {
     Push-Location $repoRoot
     try {
-        & flutter build windows --release "--build-name=$versionName" "--build-number=$buildNumber"
+        & flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows "--build-name=$versionName" "--build-number=$buildNumber"
         if ($LASTEXITCODE -ne 0) {
             throw "flutter build windows failed with exit code $LASTEXITCODE."
         }

@@ -67,6 +67,11 @@ jobs:
           keyPassword=${KEY_PASSWORD}
           EOF
 
+      - name: Prepare optional private SDK
+        env:
+          IKUN_SDK_B64: ${{ secrets.IKUN_SDK_B64 }}
+        run: dart tools/prepare_ikun.dart
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -79,7 +84,7 @@ jobs:
       - name: Build arm64 APK
         env:
           APP_CHANNEL: main
-        run: flutter build apk --target-platform=android-arm64
+        run: flutter build apk --release --target-platform=android-arm64 --obfuscate --split-debug-info=build/symbols/arm64
 
       - name: Prepare arm64 artifact
         shell: bash
@@ -88,7 +93,7 @@ jobs:
       - name: Build armeabi-v7a APK
         env:
           APP_CHANNEL: main
-        run: flutter build apk --release --target-platform=android-arm
+        run: flutter build apk --release --target-platform=android-arm --obfuscate --split-debug-info=build/symbols/arm
 
       - name: Prepare armeabi-v7a artifact
         shell: bash

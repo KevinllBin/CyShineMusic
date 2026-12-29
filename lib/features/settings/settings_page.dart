@@ -21,6 +21,7 @@ import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/app_icon_service.dart';
 import '../../core/services/desktop_window_service.dart';
+import '../../core/storage/ikun_card_store.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
@@ -145,7 +146,8 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
-                              const IkunDirectSettingsAction(),
+                              if (ikunDirectAvailable)
+                                const IkunDirectSettingsAction(),
                               SettingsMenuAction(
                                 key: const ValueKey('apple-music-service-menu'),
                                 menuId: 'apple-music-service-menu',
@@ -156,7 +158,12 @@ class SettingsPage extends ConsumerWidget {
                                       in AppleMusicService.values)
                                     SettingsMenuOption(
                                       id: service.code,
-                                      label: service.label,
+                                      label: service == AppleMusicService.ikun &&
+                                              !ikunDirectAvailable
+                                          ? 'ikun（此版本未包含）'
+                                          : service.label,
+                                      enabled: service != AppleMusicService.ikun ||
+                                          ikunDirectAvailable,
                                       selected:
                                           service == settings.appleMusicService,
                                       onSelected: () => ref
