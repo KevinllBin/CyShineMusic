@@ -141,7 +141,6 @@ class _MusicSourceUpdateDialog extends ConsumerStatefulWidget {
 class _MusicSourceUpdateDialogState
     extends ConsumerState<_MusicSourceUpdateDialog> {
   bool _updating = false;
-  String? _error;
 
   Future<void> _copyUrl() async {
     try {
@@ -156,28 +155,42 @@ class _MusicSourceUpdateDialogState
 
   Future<void> _update() async {
     if (_updating) return;
-    setState(() {
-      _updating = true;
-      _error = null;
-    });
+    _updating = true;
+    final controller = ref.read(musicSourceControllerProvider.notifier);
+    final toastContext = Navigator.of(context, rootNavigator: true).context;
+    final notice = widget.notice;
+    final sourceName = widget.record.name;
+    Navigator.of(context).pop();
+    if (toastContext.mounted) {
+      showAppToast(toastContext, '已开始后台更新 $sourceName');
+    }
+    unawaited(
+      _updateInBackground(controller, toastContext, notice, sourceName),
+    );
+  }
+
+  Future<void> _updateInBackground(
+    MusicSourceController controller,
+    BuildContext toastContext,
+    MusicSourceUpdateNotice notice,
+    String sourceName,
+  ) async {
     try {
-      final updated = await ref
-          .read(musicSourceControllerProvider.notifier)
-          .updateScript(widget.notice);
-      if (!mounted) return;
-      // Allow the programmatic pop after blocking back during the update.
-      setState(() => _updating = false);
-      Navigator.of(context).pop(updated);
+      final updated = await controller.updateScript(notice);
+      if (!toastContext.mounted) return;
+      showAppToast(
+        toastContext,
+        updated ? '已更新 $sourceName' : '脚本内容无变化，已保留当前版本',
+        type: AppToastType.success,
+      );
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _updating = false;
-        _error = switch (error) {
-          MusicSourceRuntimeException() => error.message,
-          FormatException() => '更新脚本格式无效：${error.message}',
-          _ => '更新失败，请稍后重试',
-        };
-      });
+      if (!toastContext.mounted) return;
+      final message = switch (error) {
+        MusicSourceRuntimeException() => error.message,
+        FormatException() => '更新脚本格式无效：${error.message}',
+        _ => '更新失败，请稍后重试',
+      };
+      showAppToast(toastContext, message, type: AppToastType.error);
     }
   }
 
@@ -185,7 +198,7 @@ class _MusicSourceUpdateDialogState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return PopScope(
-      canPop: !_updating,
+      canPop: true,
       child: AppDialog(
         icon: Icons.system_update_alt_rounded,
         title: '音源有更新',
@@ -213,7 +226,7 @@ class _MusicSourceUpdateDialogState
                       Text('更新中…'),
                     ],
                   )
-                : const Text('立即更新'),
+                : const Text('后台更新'),
           ),
         ],
         child: Column(
@@ -234,10 +247,6 @@ class _MusicSourceUpdateDialogState
             SelectableText(
               widget.notice.log.isEmpty ? '作者未提供更新说明' : widget.notice.log,
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-            ],
           ],
         ),
       ),

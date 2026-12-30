@@ -639,7 +639,7 @@ packages:
   ikun_sdk:
     dependency: "direct main"
     description:
-      path: "packages/ikun_sdk"
+      path: ".ikun/sdk"
       relative: true
     source: path
     version: "1.0.0"

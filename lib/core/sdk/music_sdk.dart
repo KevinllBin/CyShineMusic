@@ -158,7 +158,11 @@ class MusicSdkAggregator {
         }
       }),
     );
-    return _mergeWords(results, limit);
+    final filteredResults = [
+      for (final words in results)
+        words.where((word) => !word.contains('年度报告')).toList(growable: false),
+    ];
+    return _mergeWords(filteredResults, limit);
   }
 
   // Mirrors musicSdk/index.ts:tipSearch — round-robins suggestions from each
