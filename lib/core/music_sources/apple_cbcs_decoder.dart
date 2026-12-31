@@ -1,10 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:pointycastle/api.dart';
-import 'package:pointycastle/block/aes.dart';
-import 'package:pointycastle/block/modes/cbc.dart';
-
+import '../crypto/native_aes.dart';
 import 'mp4_box.dart';
 
 class AppleCbcsException implements Exception {
@@ -117,6 +114,9 @@ class AppleTrackMetadata {
     required this.sampleRate,
     required this.frameLength,
     required this.codec,
+    this.bitDepth,
+    this.channels,
+    this.descriptions = 1,
   });
 
   final int timescale;
@@ -124,6 +124,9 @@ class AppleTrackMetadata {
   final int sampleRate;
   final int frameLength;
   final String codec;
+  final int? bitDepth;
+  final int? channels;
+  final int descriptions;
 
   bool get isAlac => codec == 'alac';
 }
@@ -218,6 +221,8 @@ class AppleTrackFragment {
     required this.virtualStart,
     required this.bytes,
     required this.keyUri,
+    this.sourceStart,
+    this.moofOffset = 0,
   });
 
   final int remoteStart;
@@ -225,6 +230,8 @@ class AppleTrackFragment {
   final int virtualStart;
   final int bytes;
   final String keyUri;
+  final int? sourceStart;
+  final int moofOffset;
 }
 
 class AppleTrackHeader {
@@ -457,10 +464,11 @@ Uint8List _decryptCbcsRegion(
   if (cryptBlocks == 0 || skipBlocks == 0) {
     final aligned = (region.length ~/ 16) * 16;
     if (aligned == 0) return Uint8List.fromList(region);
-    final out = Uint8List.fromList(region);
     final plain = _cbcDecryptBlocks(key, iv, region, 0, aligned);
-    out.setRange(0, aligned, plain);
-    return out;
+    if (aligned == region.length) return plain;
+    return Uint8List(region.length)
+      ..setAll(0, plain)
+      ..setRange(aligned, region.length, region, aligned);
   }
   final out = Uint8List.fromList(region);
   final patternBytes = (cryptBlocks + skipBlocks) * 16;
@@ -488,15 +496,13 @@ Uint8List _cbcDecryptBlocks(
   Uint8List input,
   int offset,
   int length,
-) {
-  final cipher = CBCBlockCipher(AESEngine())
-    ..init(false, ParametersWithIV<KeyParameter>(KeyParameter(key), iv));
-  final output = Uint8List(length);
-  for (var i = 0; i < length; i += 16) {
-    cipher.processBlock(input, offset + i, output, i);
-  }
-  return output;
-}
+) => NativeAes.cbc(
+  Uint8List.sublistView(input, offset, offset + length),
+  key,
+  iv,
+  encrypt: false,
+  padding: false,
+);
 
 Uint8List decryptAppleFragmentSamples({
   required Uint8List data,
@@ -515,7 +521,6 @@ Uint8List decryptAppleFragmentSamples({
   }
   final out = Uint8List(total);
   var at = 0;
-  final fallbackIv = constantIv ?? template.fullIv;
   for (var i = 0; i < info.samples.length; i++) {
     final sample = info.samples[i];
     if (sample.offset < 0 ||
@@ -528,12 +533,16 @@ Uint8List decryptAppleFragmentSamples({
       sample.offset,
       sample.offset + sample.size,
     );
-    final iv = (i < info.ivs.length ? info.ivs[i] : null) ?? fallbackIv;
-    final subs = i < info.subsamples.length ? info.subsamples[i] : const <AppleSubsample>[];
+    // ikun supplies the complete decryption material for each key URI. Its
+    // aes128cbc template is keyed independently of senc/tenc IV metadata;
+    // substituting either corrupts only CBC's first block in every sample.
+    final subs = i < info.subsamples.length
+        ? info.subsamples[i]
+        : const <AppleSubsample>[];
     final plain = decryptCbcsSample(
       sample: cipher,
       key: template.key,
-      iv: iv,
+      iv: template.fullIv,
       subsamples: subs,
       cryptBlocks: cryptBlocks,
       skipBlocks: skipBlocks,
@@ -660,17 +669,21 @@ AppleTrackMetadata _readTrackMetadata(Uint8List moov) {
   final entry = entries.first;
   requireMp4Bytes(moov, entry.body, 28, entry.end);
   final sampleRate = readU32(moov, entry.start + 32, entry.end) >> 16;
-  var frameLength = 0;
   final alacConfig = _findAlacConfig(moov, entry);
-  if (alacConfig != null) {
-    final body = moov.sublist(alacConfig.body, alacConfig.end);
-    frameLength = _readAlacFrameLength(body);
-  }
+  final config = alacConfig == null
+      ? null
+      : _readAlacConfig(
+          Uint8List.sublistView(moov, alacConfig.body, alacConfig.end),
+        );
   return AppleTrackMetadata(
     timescale: _readTimescale(moov, root, 'mdhd'),
     movieTimescale: _readTimescale(moov, root, 'mvhd'),
-    sampleRate: sampleRate,
-    frameLength: frameLength,
+    // The sample entry's 16.16 field cannot represent 96/192 kHz.
+    sampleRate: config?.sampleRate ?? sampleRate,
+    frameLength: config?.frameLength ?? 0,
+    channels: config?.channels,
+    bitDepth: config?.bitDepth,
+    descriptions: entries.length,
     codec: entry.type,
   );
 }
@@ -687,7 +700,8 @@ Mp4Box? _findAlacConfig(Uint8List data, Mp4Box entry) {
   return null;
 }
 
-int _readAlacFrameLength(Uint8List body) {
+({int frameLength, int sampleRate, int bitDepth, int channels})?
+_readAlacConfig(Uint8List body) {
   for (final offset in const [0, 4, 8, 12]) {
     if (offset + 24 > body.length) continue;
     final frameLength = readU32(body, offset);
@@ -701,10 +715,15 @@ int _readAlacFrameLength(Uint8List body) {
         bitDepth >= 16 &&
         bitDepth <= 32 &&
         sampleRate > 0) {
-      return frameLength;
+      return (
+        frameLength: frameLength,
+        sampleRate: sampleRate,
+        bitDepth: bitDepth,
+        channels: channels,
+      );
     }
   }
-  return 0;
+  return null;
 }
 
 int _readTimescale(Uint8List data, Mp4Box moov, String type) {
@@ -1071,7 +1090,7 @@ AppleTrackHeader buildAppleTrackHeader(
   final tkhd = _child(init.moov, trak, 'tkhd');
   final mdhd = _child(init.moov, mdia, 'mdhd');
 
-  final stsdBytes = init.moov.sublist(stsd.start, stsd.end);
+  final stsdBytes = singleChunkAudioDescription(init.moov, stsd);
   final mdiaExtra = [
     for (final c in mp4Children(init.moov, mdia))
       if (c.type != 'mdhd' && c.type != 'minf')
@@ -1156,6 +1175,8 @@ AppleTrackHeader buildAppleTrackHeader(
         virtualStart: base + slotStarts[i],
         bytes: slotBytes[i],
         keyUri: segments[i].keyUri,
+        sourceStart: segments[i].start,
+        moofOffset: indexes[i].remoteStart - segments[i].start,
       ),
   ];
 

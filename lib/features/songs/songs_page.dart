@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
@@ -41,6 +42,7 @@ import 'song_search.dart';
 import 'songs_toolbar_state.dart';
 import 'songs_playback_location.dart';
 import 'widgets/song_actions_menu.dart';
+import 'widgets/ios_music_import_button.dart';
 import 'widgets/song_row.dart';
 import 'widgets/songs_batch_action_bar.dart';
 import 'widgets/songs_placeholders.dart';
@@ -1292,6 +1294,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
         ),
         slivers: [
           const SliverToBoxAdapter(child: ScrollHeaderSpacer()),
+          if (Platform.isIOS && !playlistMode && !_searchMode && !_batchMode)
+            const SliverToBoxAdapter(child: IosMusicImportButton()),
           if (allSongs.isNotEmpty)
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
@@ -1427,6 +1431,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       ),
     );
 
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Colors.transparent,
       bottomNavigationBar:
@@ -1462,13 +1467,22 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             Positioned(
               right: 18,
               bottom: ShellBottomArea.contentPadding(context, 88),
-              child: FloatingActionButton.small(
-                key: const ValueKey('songs-locate-current'),
-                heroTag: null,
-                tooltip: '定位当前歌曲',
+              child: prism.Surface(
+                shape: prism.AppShape.md,
                 elevation: 3,
-                onPressed: () => unawaited(_locateCurrentSong()),
-                child: const Icon(Icons.my_location_rounded, size: 22),
+                color: scheme.primaryContainer,
+                child: prism.IconButton.filled(
+                  key: const ValueKey('songs-locate-current'),
+                  tooltip: '定位当前歌曲',
+                  onPressed: () => unawaited(_locateCurrentSong()),
+                  style: prism.ButtonStyle.from(
+                    shape: prism.AppShape.md,
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    tapTargetSize: prism.TapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.my_location_rounded, size: 22),
+                ),
               ),
             ),
         ],

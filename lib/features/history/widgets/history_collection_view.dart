@@ -208,7 +208,7 @@ class _MobileHistoryCollectionRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 2),
                 prism.PopupAnchor(
-                  targetBuilder: (open) => IconButton(
+                  targetBuilder: (open) => prism.IconButton(
                     tooltip: '更多操作',
                     onPressed: open,
                     icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),
@@ -378,14 +378,15 @@ class _DesktopHistoryCollectionCardState
                             child: Material(
                               color: scheme.surface.withValues(alpha: 0.85),
                               shape: const CircleBorder(),
-                              child: IconButton(
+                              child: prism.IconButton(
                                 tooltip: '移除记录',
                                 onPressed: widget.onRemove,
                                 iconSize: 15,
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 26,
-                                  height: 26,
+                                style: const prism.ButtonStyle(
+                                  minimumSize: Size.zero,
+                                  fixedSize: Size.square(26),
+                                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                                 ),
                                 icon: const Icon(Icons.close_rounded),
                               ),

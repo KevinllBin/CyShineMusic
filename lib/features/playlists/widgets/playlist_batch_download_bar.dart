@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
-import 'package:prism_ui/icons/icons.dart' as prism_glyph;
 
 import '../../../core/ui/music_action_glyphs.dart';
-import '../../../theme/app_motion.dart';
+import '../../../core/ui/widgets/batch_selection_button.dart';
 
 class PlaylistBatchDownloadBar extends StatelessWidget {
   const PlaylistBatchDownloadBar({
@@ -47,7 +46,7 @@ class PlaylistBatchDownloadBar extends StatelessWidget {
                 children: [
                   if (showRemove)
                     Expanded(
-                      child: _PlaylistBatchAction(
+                      child: BatchActionButton(
                         icon: MusicActionGlyphs.playlistRemove,
                         label: selectedCount == 0
                             ? '移出歌单'
@@ -58,14 +57,14 @@ class PlaylistBatchDownloadBar extends StatelessWidget {
                     ),
                   if (!showRemove)
                     Expanded(
-                      child: _PlaylistBatchAction(
+                      child: BatchActionButton(
                         icon: MusicActionGlyphs.playlistAdd,
                         label: '加入歌单',
                         onPressed: submitting ? null : onAddToPlaylist,
                       ),
                     ),
                   Expanded(
-                    child: _PlaylistBatchAction(
+                    child: BatchActionButton(
                       icon: MusicActionGlyphs.download,
                       label: submitting
                           ? '处理中...'
@@ -76,7 +75,7 @@ class PlaylistBatchDownloadBar extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: _PlaylistBatchAction(
+                    child: BatchActionButton(
                       icon: MusicActionGlyphs.playNext,
                       label: selectedCount == 0
                           ? '播放选中'
@@ -86,61 +85,6 @@ class PlaylistBatchDownloadBar extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlaylistBatchAction extends StatelessWidget {
-  const _PlaylistBatchAction({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.enabledColor,
-  });
-
-  final prism_glyph.Glyph icon;
-  final String label;
-  final VoidCallback? onPressed;
-  final Color? enabledColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final enabled = onPressed != null;
-    final color = enabled
-        ? enabledColor ?? scheme.onSurfaceVariant
-        : scheme.onSurface.withValues(alpha: 0.34);
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          child: AnimatedOpacity(
-            duration: AppMotion.short,
-            opacity: enabled ? 1 : 0.72,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                prism_glyph.GlyphIcon(icon, size: 21, fill: 0, color: color),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
             ),
           ),
         ),

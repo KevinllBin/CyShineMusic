@@ -15,6 +15,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
     Set<String> excludedSourceIds = const <String>{},
     bool keepTrackOnFailure = false,
     bool announceNetworkWait = true,
+    InvalidAudioFrames? previousInvalidAudio,
   }) async {
     _completionHandledForTrackId = null;
     _pausedBySleepTimer = false;
@@ -29,11 +30,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
         .read(settingsProvider)
         .onlinePlaybackQuality;
     var selectedQuality =
-        quality ??
-        (music.meta.qualitys.isEmpty
-            ? playbackPreference.preferredQuality
-            : null) ??
-        music.playbackQualityFor(playbackPreference);
+        quality ?? initialPlaybackQuality(music, playbackPreference);
     _currentMusic = music;
     if (!preservePresentation) _currentQuality = selectedQuality;
     _logPlayback(
@@ -84,7 +81,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
 
     try {
       final api = _ref.read(musicApiProvider);
-      final resolver = _ref.read(musicUrlResolverProvider);
+      final resolver = _ref.read(playerUrlResolverProvider);
       // Start lyrics after stopping the old transport. Restart pending lyrics
       // if a quality switch superseded their request.
       if (!preservePresentation || state.lyricLoading || state.lyrics.isEmpty) {
@@ -131,11 +128,12 @@ extension PlayerControllerRemotePlayback on PlayerController {
 
       final coverFuture = fetchCover();
 
-      final fallback = await resolver.useFirstAvailable(
+      final fallback = await _nextTrack.load(
+        resolver,
         music: music,
         quality: selectedQuality,
         excludedSourceIds: excludedSourceIds,
-        isCancelled: () => !identical(_requestToken, token),
+        isCancelled: () => !mounted || !identical(_requestToken, token),
         use: (_, resolved) async {
           if (resolved.url.trim().isEmpty) {
             throw Exception('音源没有返回播放地址');
@@ -151,17 +149,29 @@ extension PlayerControllerRemotePlayback on PlayerController {
           if (!identical(_requestToken, token)) {
             throw const MusicSourceFallbackCancelledException();
           }
-          await _audioHandler.load(
-            item: initialItem,
-            sourceUri: Uri.parse(resolved.url),
-            release: resolved.release,
-            queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
-          );
+          Exception? rejected;
+          unawaited(resolved.playbackFailure?.then<void>((e) => rejected = e));
+          try {
+            await _audioHandler.load(
+              item: initialItem,
+              sourceUri: Uri.parse(resolved.url),
+              release: resolved.release,
+              queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
+            );
+          } catch (_) {
+            if (rejected != null) throw rejected!;
+            rethrow;
+          }
+          if (!identical(_requestToken, token)) {
+            throw const MusicSourceFallbackCancelledException();
+          }
+          if (rejected != null) throw rejected!;
           return resolved;
         },
       );
       if (!identical(_requestToken, token)) return false;
       final resolved = fallback.value;
+      _invalidateSource = resolved.invalidate;
       final resolvedQuality = resolved.type ?? selectedQuality;
       _currentQuality = resolvedQuality;
       _attemptedRemoteSourceIds = {
@@ -213,6 +223,24 @@ extension PlayerControllerRemotePlayback on PlayerController {
         await _audioHandler.play();
         if (!identical(_requestToken, token)) return false;
       }
+      // A local HTTP response may already have sent its 200/206 headers when
+      // the producer discovers bad frames. Do not wait for a socket timeout.
+      unawaited(
+        resolved.playbackFailure?.then<void>((error) {
+          // A replacement may have failed during seek. Allow the previous
+          // fallback's finally block to finish before handling its successor.
+          void recover() {
+            if (!mounted || !identical(_requestToken, token)) return;
+            _handlePlaybackError(error, keepTrack: true);
+          }
+
+          if (_lateSourceFallbackActive) {
+            Timer.run(recover);
+          } else {
+            recover();
+          }
+        }),
+      );
       return true;
     } on MusicSourceFallbackCancelledException {
       return false;
@@ -228,10 +256,21 @@ extension PlayerControllerRemotePlayback on PlayerController {
           _consecutiveSourceFailureSkips >= _maxConsecutiveSourceFailureSkips;
       final networkFailure = _audioHandler.isOffline || isNetworkFailure(e);
       final outputFailure = isAudioOutputFailure(e);
+      final corruptAudio =
+          previousInvalidAudio != null ||
+          e is InvalidAudioFrames ||
+          (e is MusicSourceFallbackException &&
+              e.failures.any(
+                (failure) => failure.error is InvalidAudioFrames,
+              ));
       if (networkFailure) {
         _logPlayback('network failure, staying on this track');
       } else if (outputFailure) {
         _logPlayback('audio output failure, staying on this track');
+      } else if (corruptAudio) {
+        _logPlayback(
+          'invalid audio after quality fallback, staying on this track',
+        );
       } else if (autoPlay &&
           pauseGeneration == _sleepTimerPauseGeneration &&
           !skipLimitReached &&
@@ -247,7 +286,10 @@ extension PlayerControllerRemotePlayback on PlayerController {
           return false;
         }
       }
-      if (skipLimitReached && !networkFailure && !outputFailure) {
+      if (skipLimitReached &&
+          !networkFailure &&
+          !outputFailure &&
+          !corruptAudio) {
         _logPlayback(
           'source failure skip limit reached '
           'count=$_consecutiveSourceFailureSkips; pausing',
@@ -309,6 +351,8 @@ extension PlayerControllerRemotePlayback on PlayerController {
               ? '网络不可用，请检查网络后重试'
               : outputFailure
               ? '音频输出设备不可用，已暂停播放'
+              : corruptAudio
+              ? '音源返回的音频损坏，已停止播放以避免杂音。请切换服务或稍后重试。'
               : skipLimitReached
               ? '连续切换 $_maxConsecutiveSourceFailureSkips 首歌曲仍无法播放，已暂停'
               : describeDioError(e),
@@ -361,16 +405,21 @@ extension PlayerControllerRemotePlayback on PlayerController {
     final downloadFailed =
         error is BassPlayerException &&
         (error.operation == 'source-expired' || error.operation == 'network');
-    final autoPlay = !downloadFailed || _audioHandler.playing;
+    final autoPlay =
+        (!downloadFailed && error is! InvalidAudioFrames) ||
+        _audioHandler.playing;
     final pauseGeneration = _sleepTimerPauseGeneration;
     final token = _requestToken;
     _lateSourceFallbackActive = true;
+    final invalidate = _invalidateSource;
     unawaited(() async {
       await AppLogger.write(
         'player',
         'active source playback failed, trying fallback: $error',
       );
       try {
+        if (!mounted || !identical(_requestToken, token)) return;
+        await invalidate?.call();
         if (!mounted ||
             !identical(_requestToken, token) ||
             pauseGeneration != _sleepTimerPauseGeneration) {
@@ -384,6 +433,7 @@ extension PlayerControllerRemotePlayback on PlayerController {
           restoredTrack: track,
           excludedSourceIds: excluded,
           keepTrackOnFailure: keepTrack || isAudioOutputFailure(error),
+          previousInvalidAudio: error is InvalidAudioFrames ? error : null,
         );
       } finally {
         _lateSourceFallbackActive = false;

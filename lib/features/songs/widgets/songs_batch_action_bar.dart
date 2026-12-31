@@ -2,10 +2,9 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
-import 'package:prism_ui/icons/icons.dart' as prism_glyph;
 
 import '../../../core/ui/music_action_glyphs.dart';
-import '../../../theme/app_motion.dart';
+import '../../../core/ui/widgets/batch_selection_button.dart';
 
 class SongsBatchActionBar extends StatelessWidget {
   const SongsBatchActionBar({
@@ -42,7 +41,7 @@ class SongsBatchActionBar extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: _SongsBatchAction(
+                    child: BatchActionButton(
                       icon: playlistMode
                           ? MusicActionGlyphs.playlistRemove
                           : MusicActionGlyphs.trash,
@@ -57,14 +56,14 @@ class SongsBatchActionBar extends StatelessWidget {
                   ),
                   if (!playlistMode)
                     Expanded(
-                      child: _SongsBatchAction(
+                      child: BatchActionButton(
                         icon: MusicActionGlyphs.playlistAdd,
                         label: '加入歌单',
                         onPressed: onAddToPlaylist,
                       ),
                     ),
                   Expanded(
-                    child: _SongsBatchAction(
+                    child: BatchActionButton(
                       icon: MusicActionGlyphs.playNext,
                       label: selectedCount == 0
                           ? '播放选中'
@@ -74,61 +73,6 @@ class SongsBatchActionBar extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SongsBatchAction extends StatelessWidget {
-  const _SongsBatchAction({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.enabledColor,
-  });
-
-  final prism_glyph.Glyph icon;
-  final String label;
-  final VoidCallback? onPressed;
-  final Color? enabledColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final enabled = onPressed != null;
-    final color = enabled
-        ? enabledColor ?? scheme.onSurfaceVariant
-        : scheme.onSurface.withValues(alpha: 0.34);
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          child: AnimatedOpacity(
-            duration: AppMotion.short,
-            opacity: enabled ? 1 : 0.72,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                prism_glyph.GlyphIcon(icon, size: 21, fill: 0, color: color),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
             ),
           ),
         ),

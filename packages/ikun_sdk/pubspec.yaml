@@ -1,0 +1,11 @@
+name: ikun_sdk
+description: Optional on-device transport for CyShineMusic.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.3
+
+dependencies:
+  boring: 0.6.0
+  dio: ^5.7.0

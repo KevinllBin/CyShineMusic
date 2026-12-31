@@ -45,7 +45,7 @@ class EqualizerValueSlider extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            IconButton(
+            prism.IconButton(
               tooltip: '重置$label',
               onPressed: onReset,
               icon: const GlyphIcon(AppGlyphs.reset, size: 18),
@@ -89,7 +89,7 @@ class EqualizerBandsSection extends StatelessWidget {
       children: [
         prism.ListHeader(
           title: '滤波频段 · ${bands.length}/$equalizerMaxBands',
-          trailing: TextButton.icon(
+          trailing: prism.TextButton.icon(
             onPressed: bands.length < equalizerMaxBands ? onAdd : null,
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('添加'),
@@ -219,7 +219,7 @@ class _BandSlider extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          IconButton(
+          prism.IconButton(
             tooltip: '编辑 $frequency 频段',
             icon: const GlyphIcon(AppGlyphs.sliders, size: 18),
             onPressed: onEdit,

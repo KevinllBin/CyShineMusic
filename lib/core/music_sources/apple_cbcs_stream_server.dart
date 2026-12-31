@@ -4,31 +4,54 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:pool/pool.dart';
+
+import '../services/m4a_frame_guard.dart';
 import 'apple_cbcs_decoder.dart';
 import 'mp4_box.dart';
 
-/// Pure-Dart loopback HTTP Range server for Apple Music HLS `cbcs` streams.
+part 'apple_cbcs_session.dart';
+
+/// Loopback HTTP Range server for Apple Music HLS `cbcs` streams.
 ///
 /// Parallelizes template fetching and segment indexing, caches decrypted
 /// fragments in a bounded LRU pool, and prefetches upcoming fragments for fast
-/// streaming playback and downloads on both Android and Windows.
+/// streaming playback and downloads.
 class AppleCbcsStreamServer {
+  static const maxConcurrentRanges = 2;
+  static final _ranges = Pool(maxConcurrentRanges);
+
+  /// Playback isolates borrow from the host's pool so the current song and
+  /// the next song share the same two slots, even on different CDN hosts.
+  static Future<void Function()> acquireRange() async =>
+      (await _ranges.request()).release;
+
   AppleCbcsStreamServer({
     HttpClient? client,
-    this.indexConcurrency = 12,
+    this.validateOutput = false,
+    this.onDiagnostic,
+    int indexConcurrency = maxConcurrentRanges,
+    Future<void Function()> Function()? acquire,
     this.headWindowBytes = 8 * 1024,
     this.cacheLimitBytes = 24 * 1024 * 1024,
-  }) : _client =
+    this.networkRetryDelay = const Duration(milliseconds: 350),
+  }) : indexConcurrency = indexConcurrency.clamp(1, maxConcurrentRanges),
+       _acquire = acquire ?? acquireRange,
+       _client =
            client ??
            (HttpClient()
              ..autoUncompress = false
              ..connectionTimeout = const Duration(seconds: 12)
-             ..maxConnectionsPerHost = 16);
+             ..maxConnectionsPerHost = maxConcurrentRanges);
 
   final HttpClient _client;
+  final Future<void Function()> Function() _acquire;
+  final bool validateOutput;
+  final void Function(String message)? onDiagnostic;
   final int indexConcurrency;
   final int headWindowBytes;
   final int cacheLimitBytes;
+  final Duration networkRetryDelay;
   final _random = Random.secure();
   final _sessions = <String, _AppleCbcsSession>{};
   HttpServer? _server;
@@ -72,46 +95,94 @@ class AppleCbcsStreamServer {
       }
     }
 
-    final templatesFuture = _fetchTemplates(uniqueKeyUris, fetchTemplate);
-    final indexedFuture = _fetchInitAndIndex(playlist, checkCancelled);
-    Map<String, AppleTemplateDecryptor>? templates;
+    final templates = _AppleTemplates(fetchTemplate);
     try {
-      final results = await Future.wait<Object>([
-        templatesFuture,
-        indexedFuture,
+      // The first audio range doubles as its own index probe. Start it before
+      // queuing the rest of the index and don't gate startup on other keys.
+      final first = playlist.segments.first;
+      final clock = Stopwatch()..start();
+      int rangeMs = 0, templateMs = 0;
+      final firstBytes = _fetchRangeBytes(
+        playlist.fileUrl,
+        first.start,
+        first.end,
+      ).whenComplete(() => rangeMs = clock.elapsedMilliseconds);
+      final index = _fetchInitAndIndex(playlist, checkCancelled, firstBytes);
+      await Future.wait<Object>([
+        index,
+        // Track timings independently because all three operations overlap.
+        templates
+            .get(first.keyUri)
+            .whenComplete(() => templateMs = clock.elapsedMilliseconds),
+        firstBytes,
       ]);
-      templates = results[0] as Map<String, AppleTemplateDecryptor>;
       checkCancelled();
-      final initAndHeader =
-          results[1] as ({AppleInitSegment init, AppleTrackHeader header});
-
-      final server = await _ensureServer();
-      final token = _newToken();
-      _sessions[token] = _AppleCbcsSession(
+      final initAndHeader = await index;
+      final session = _AppleCbcsSession(
         fileUrl: playlist.fileUrl,
         init: initAndHeader.init,
         header: initAndHeader.header,
+        audioIndex: validateOutput ? initAndHeader.indexes : null,
         templates: templates,
         fetchRange: _fetchRangeBytes,
         cacheLimitBytes: cacheLimitBytes,
       );
-      templates = null; // Ownership transferred to session.
+      if (validateOutput) {
+        final count = initAndHeader.indexes.length;
+        final metadata = initAndHeader.init.metadata;
+        final codec = switch (metadata.codec) {
+          'alac' => 'alac',
+          'mp4a' => 'mp4a',
+          _ => 'other',
+        };
+        final firstTicks = initAndHeader.indexes.first.sampleDurations
+            .fold<int>(0, (sum, ticks) => sum + ticks);
+        onDiagnostic?.call(
+          'am_container codec=$codec sampleRate=${metadata.sampleRate} '
+          'bitDepth=${metadata.bitDepth ?? 'unknown'} '
+          'channels=${metadata.channels ?? 'unknown'} '
+          'descriptions=${metadata.descriptions} fragments=$count '
+          'firstMs=${firstTicks * 1000 ~/ metadata.timescale} '
+          'timescale=${metadata.timescale} frameLength=${metadata.frameLength}',
+        );
+      }
+      final preparedMs = clock.elapsedMilliseconds;
+      try {
+        clock.reset();
+        await session.prime(await firstBytes);
+        onDiagnostic?.call(
+          'am_first preparedMs=$preparedMs firstRangeMs=$rangeMs '
+          'firstKeyMs=$templateMs decodeUs=${clock.elapsedMicroseconds}',
+        );
+      } on InvalidAudioFrames catch (error) {
+        onDiagnostic?.call('invalid_m4a stage=preflight $error');
+        rethrow;
+      }
+      checkCancelled();
+      final server = await _ensureServer();
+      final token = _newToken();
+      _sessions[token] = session;
+      unawaited(templates.warm(uniqueKeyUris.skip(1)));
       return Uri(
         scheme: 'http',
         host: InternetAddress.loopbackIPv4.host,
         port: server.port,
         path: '/$token.m4a',
+        // The quality label is not a codec. Use the actual MP4 audio entry.
+        query: Platform.isAndroid && session.init.metadata.isAlac
+            ? 'codec=alac'
+            : null,
       ).toString();
     } catch (_) {
-      final toDispose = templates?.values.toSet();
-      if (toDispose != null) {
-        for (final template in toDispose) {
-          template.dispose();
-        }
-      }
+      templates.close();
       rethrow;
     }
   }
+
+  Future<InvalidAudioFrames>? playbackFailure(String token) =>
+      _sessions[token]?.failure.future;
+
+  String? audioCodec(String token) => _sessions[token]?.init.metadata.codec;
 
   Future<void> release(String token) async {
     final session = _sessions.remove(token);
@@ -133,19 +204,10 @@ class AppleCbcsStreamServer {
     _client.close(force: true);
   }
 
-  Future<Map<String, AppleTemplateDecryptor>> _fetchTemplates(
-    Set<String> keyUris,
-    Future<AppleTemplateDecryptor> Function(String keyUri) fetchTemplate,
-  ) async {
-    final entries = await Future.wait(
-      keyUris.map((uri) async => MapEntry(uri, await fetchTemplate(uri))),
-    );
-    return Map<String, AppleTemplateDecryptor>.fromEntries(entries);
-  }
-
-  Future<({AppleInitSegment init, AppleTrackHeader header})> _fetchInitAndIndex(
+  Future<_IndexedTrack> _fetchInitAndIndex(
     ApplePlaylist playlist,
     void Function() checkCancelled,
+    Future<Uint8List> firstBytes,
   ) async {
     final initBytes = await _fetchRangeBytes(
       playlist.fileUrl,
@@ -160,9 +222,10 @@ class AppleCbcsStreamServer {
       init.trex,
       init.ivSize,
       checkCancelled,
+      firstBytes,
     );
     final header = buildAppleTrackHeader(init, playlist.segments, indexes);
-    return (init: init, header: header);
+    return (init: init, header: header, indexes: indexes);
   }
 
   Future<List<AppleSegmentIndex>> _indexSegments(
@@ -171,6 +234,7 @@ class AppleCbcsStreamServer {
     Map<int, TrexInfo> trex,
     int ivSize,
     void Function() checkCancelled,
+    Future<Uint8List> firstBytes,
   ) async {
     final results = List<AppleSegmentIndex?>.filled(segments.length, null);
     final workerCount = min(indexConcurrency, segments.length);
@@ -189,6 +253,7 @@ class AppleCbcsStreamServer {
             segments[i],
             trex,
             ivSize,
+            i == 0 ? await firstBytes : null,
           );
         } catch (error, stackTrace) {
           if (firstError == null) {
@@ -212,12 +277,13 @@ class AppleCbcsStreamServer {
     AppleSegment segment,
     Map<int, TrexInfo> trex,
     int ivSize,
+    Uint8List? first,
   ) async {
     final length = segment.end - segment.start + 1;
     var window = headWindowBytes;
     for (var attempt = 0; attempt <= 3; attempt++) {
       final end = min(segment.end, segment.start + window - 1);
-      final data = await _fetchRangeBytes(fileUrl, segment.start, end);
+      final data = first ?? await _fetchRangeBytes(fileUrl, segment.start, end);
       final info = _locateFragment(data, trex, ivSize, segment.start);
       if (info != null) {
         if (info.samples.isEmpty) {
@@ -273,7 +339,10 @@ class AppleCbcsStreamServer {
     return null;
   }
 
-  Future<String> _fetchText(String url) async {
+  Future<String> _fetchText(String url) =>
+      _fetchWithRetry(() => _fetchTextOnce(url));
+
+  Future<String> _fetchTextOnce(String url) async {
     final uri = Uri.parse(url);
     final request = await _client.getUrl(uri);
     final response = await request.close();
@@ -288,7 +357,21 @@ class AppleCbcsStreamServer {
     return utf8.decode(builder.takeBytes());
   }
 
-  Future<Uint8List> _fetchRangeBytes(String url, int start, int end) async {
+  Future<Uint8List> _fetchRangeBytes(String url, int start, int end) =>
+      _fetchWithRetry(() => _fetchRangeBytesOnce(url, start, end));
+
+  Future<Uint8List> _fetchRangeBytesOnce(String url, int start, int end) async {
+    final release = await _acquire();
+    try {
+      return await _fetchValidatedRange(url, start, end);
+    } on FormatException catch (error) {
+      throw SocketException(error.message);
+    } finally {
+      release();
+    }
+  }
+
+  Future<Uint8List> _fetchValidatedRange(String url, int start, int end) async {
     final uri = Uri.parse(url);
     final request = await _client.getUrl(uri);
     request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
@@ -297,11 +380,39 @@ class AppleCbcsStreamServer {
       await response.drain();
       throw HttpException('Apple 分片响应 ${response.statusCode}', uri: uri);
     }
+    final expected = end - start + 1;
+    final fullBody = response.statusCode == HttpStatus.ok;
+    if (validateOutput && !fullBody) {
+      final range = response.headers.value(HttpHeaders.contentRangeHeader);
+      final match = _contentRange.firstMatch(range?.trim() ?? '');
+      if (response.statusCode != HttpStatus.partialContent ||
+          match == null ||
+          int.tryParse(match[1]!) != start ||
+          int.tryParse(match[2]!) != end ||
+          (match[3] != '*' && (int.tryParse(match[3]!) ?? 0) <= end) ||
+          (response.contentLength >= 0 && response.contentLength != expected)) {
+        await response.listen(null).cancel();
+        throw const FormatException('音频分段响应范围不匹配');
+      }
+    }
     final builder = BytesBuilder(copy: false);
     await for (final chunk in response) {
+      if (validateOutput &&
+          !fullBody &&
+          builder.length + chunk.length > expected) {
+        throw const FormatException('音频分段响应超长');
+      }
       builder.add(chunk);
     }
     final bytes = builder.takeBytes();
+    if (validateOutput && fullBody) {
+      // A server may ignore Range. Only accept a complete requested slice.
+      if (bytes.length <= end) throw const FormatException('音频响应缺少请求区间');
+      return bytes.sublist(start, end + 1);
+    }
+    if (validateOutput && bytes.length != expected) {
+      throw const FormatException('音频分段响应不完整');
+    }
     if (response.statusCode == HttpStatus.ok && start > 0) {
       final sliceEnd = min(bytes.length, end + 1);
       if (start >= sliceEnd) {
@@ -310,6 +421,43 @@ class AppleCbcsStreamServer {
       return bytes.sublist(start, sliceEnd);
     }
     return bytes;
+  }
+
+  static final _contentRange = RegExp(
+    r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
+    caseSensitive: false,
+  );
+
+  Future<T> _fetchWithRetry<T>(Future<T> Function() fetch) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await fetch();
+      } on SocketException {
+        // Retry an individual CDN GET with its original Range, not decryption.
+        if (attempt >= 2) rethrow;
+      } on HttpException catch (error) {
+        final status = error.uri == null
+            ? null
+            : int.tryParse(
+                RegExp(r'(\d{3})$').firstMatch(error.message)?.group(1) ?? '',
+              );
+        if (attempt >= 2 ||
+            (status != null &&
+                status != HttpStatus.requestTimeout &&
+                status != HttpStatus.tooManyRequests &&
+                status < 500)) {
+          rethrow;
+        }
+      } on TimeoutException {
+        if (attempt >= 2) rethrow;
+      } on FormatException {
+        if (attempt >= 2) rethrow;
+      } on TlsException {
+        // Includes certificate and TLS handshake failures.
+        rethrow;
+      }
+      await Future<void>.delayed(networkRetryDelay * (attempt + 1));
+    }
   }
 
   Future<HttpServer> _ensureServer() async {
@@ -398,10 +546,15 @@ class AppleCbcsStreamServer {
         position = headerEnd;
       }
 
+      // Mobile BASS already reads ahead. Let its HTTP consumer set the pace
+      // instead of queuing two extra fragments while the cover starts moving.
+      final paceReads =
+          (Platform.isAndroid || Platform.isIOS) && validateOutput;
       while (position <= reqEnd && !session.closed) {
         final index = session.fragmentAt(position);
         final slot = session.header.fragments[index];
-        final plain = await session.loadFragment(index);
+        final plain = await session.readAudio(index, prefetch: !paceReads);
+        if (index == 0) unawaited(session.probeContinuation());
         if (session.closed) break;
         final offset = position - slot.virtualStart;
         final available = plain.length - offset;
@@ -415,15 +568,27 @@ class AppleCbcsStreamServer {
           Uint8List.sublistView(plain, offset, offset + count),
         );
         position += count;
+        if (paceReads && position <= reqEnd) await request.response.flush();
       }
       await request.response.close();
     } catch (error) {
+      // Once a response has started the native player only sees a closed socket.
+      if (error is InvalidAudioFrames &&
+          !session.closed &&
+          !session.failure.isCompleted) {
+        session.failure.complete(error);
+        onDiagnostic?.call('invalid_m4a stage=stream $error');
+      }
       try {
         request.response.statusCode = HttpStatus.badGateway;
-        request.response.headers.contentType = ContentType.text;
-        request.response.write('Apple CBCS stream failed: $error');
+        request.response.headers.removeAll(HttpHeaders.contentRangeHeader);
+        request.response.contentLength = 0;
         await request.response.close();
-      } catch (_) {}
+      } on StateError {
+        request.response.deadline = Duration.zero;
+      } on SocketException {
+        // A seek or track switch already closed the response.
+      }
     }
   }
 
@@ -469,132 +634,8 @@ class AppleCbcsStreamServer {
   }
 }
 
-class _AppleCbcsSession {
-  _AppleCbcsSession({
-    required this.fileUrl,
-    required this.init,
-    required this.header,
-    required this.templates,
-    required this.fetchRange,
-    required this.cacheLimitBytes,
-  });
-
-  final String fileUrl;
-  final AppleInitSegment init;
-  final AppleTrackHeader header;
-  final Map<String, AppleTemplateDecryptor> templates;
-  final Future<Uint8List> Function(String url, int start, int end) fetchRange;
-  final int cacheLimitBytes;
-
-  final _cache = <int, Uint8List>{};
-  final _inflight = <int, Future<Uint8List>>{};
-  int _cacheBytes = 0;
-  bool closed = false;
-
-  int get totalSize => header.totalSize;
-
-  int fragmentAt(int position) {
-    final fragments = header.fragments;
-    var low = 0;
-    var high = fragments.length - 1;
-    while (low < high) {
-      final mid = (low + high + 1) >> 1;
-      if (fragments[mid].virtualStart <= position) {
-        low = mid;
-      } else {
-        high = mid - 1;
-      }
-    }
-    return low;
-  }
-
-  Future<Uint8List> loadFragment(int index, {bool prefetch = true}) {
-    if (closed) {
-      return Future.error(const AppleCbcsException('Apple Music 流已释放'));
-    }
-    if (prefetch) {
-      for (var next = index + 1; next <= index + 2; next++) {
-        if (next >= header.fragments.length) break;
-        if (_cache.containsKey(next) || _inflight.containsKey(next)) continue;
-        unawaited(
-          loadFragment(next, prefetch: false).then((_) {}, onError: (_) {}),
-        );
-      }
-    }
-    final cached = _cache.remove(index);
-    if (cached != null) {
-      _cache[index] = cached;
-      return Future.value(cached);
-    }
-    final pending = _inflight[index];
-    if (pending != null) return pending;
-
-    final future = _fetchAndDecrypt(index);
-    _inflight[index] = future;
-    unawaited(
-      future.whenComplete(() {
-        if (identical(_inflight[index], future)) {
-          _inflight.remove(index);
-        }
-      }).then<void>((_) {}, onError: (_) {}),
-    );
-    return future;
-  }
-
-  Future<Uint8List> _fetchAndDecrypt(int index) async {
-    final slot = header.fragments[index];
-    final template = templates[slot.keyUri];
-    if (template == null) {
-      throw const AppleCbcsException('缺少 Apple Music 密钥模板');
-    }
-    final raw = await fetchRange(fileUrl, slot.remoteStart, slot.remoteEnd);
-    if (closed) {
-      throw const AppleCbcsException('Apple Music 流已释放');
-    }
-    final moof = readMp4Box(raw, 0);
-    if (moof.type != 'moof') {
-      throw const AppleCbcsException('Apple Music 分片起点不是 moof');
-    }
-    final info = parseAppleFragment(
-      raw,
-      moof,
-      init.trex,
-      init.ivSize,
-      slot.remoteStart,
-    );
-    final plain = template.decryptFragmentSamples(
-      data: raw,
-      info: info,
-      cryptBlocks: init.cryptBlocks,
-      skipBlocks: init.skipBlocks,
-      constantIv: init.constantIv,
-    );
-    if (plain.length != slot.bytes) {
-      throw const AppleCbcsException('Apple Music 分片解密后长度不符');
-    }
-    if (!closed) _putCache(index, plain);
-    return plain;
-  }
-
-  void _putCache(int index, Uint8List data) {
-    final existing = _cache.remove(index);
-    if (existing != null) _cacheBytes -= existing.length;
-    _cache[index] = data;
-    _cacheBytes += data.length;
-    while (_cacheBytes > cacheLimitBytes && _cache.length > 1) {
-      final oldestKey = _cache.keys.first;
-      final oldest = _cache.remove(oldestKey);
-      if (oldest != null) _cacheBytes -= oldest.length;
-    }
-  }
-
-  void close() {
-    closed = true;
-    _cache.clear();
-    _inflight.clear();
-    _cacheBytes = 0;
-    for (final template in templates.values.toSet()) {
-      template.dispose();
-    }
-  }
-}
+typedef _IndexedTrack = ({
+  AppleInitSegment init,
+  AppleTrackHeader header,
+  List<AppleSegmentIndex> indexes,
+});

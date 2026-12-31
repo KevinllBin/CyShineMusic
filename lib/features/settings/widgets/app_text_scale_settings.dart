@@ -4,6 +4,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/app_font_service.dart';
+import '../../../core/ui/widgets/header_control_style.dart';
 
 /// App-wide text scaling control modeled after FlClash's `ThemeTextScaleItem`.
 class AppTextScaleSettingsSection extends ConsumerStatefulWidget {
@@ -145,14 +146,15 @@ class _AppTextScaleSettingsSectionState
           info: const prism.Info(label: '文本缩放', glyph: AppGlyphs.textSize),
           actions: [
             if (textScale.enable && textScale.scale != 1.0)
-              IconButton(
-                    key: const ValueKey('app-text-scale-reset'),
-                    tooltip: '恢复默认缩放',
-                    onPressed: () {
-                      setState(() => _draft = null);
-                      ref.read(appTextScaleProvider.notifier).resetScale();
-                    },
-                    icon: const GlyphIcon(AppGlyphs.reset),
+              HeaderIconButton(
+                key: const ValueKey('app-text-scale-reset'),
+                size: prism.TonalButtonSize.section,
+                tooltip: '恢复默认缩放',
+                onPressed: () {
+                  setState(() => _draft = null);
+                  ref.read(appTextScaleProvider.notifier).resetScale();
+                },
+                icon: const GlyphIcon(AppGlyphs.reset),
               ),
           ],
         ),

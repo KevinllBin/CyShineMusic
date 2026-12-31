@@ -3,12 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:pointycastle/api.dart';
-import 'package:pointycastle/block/aes.dart';
-import 'package:pointycastle/block/modes/cbc.dart';
-import 'package:pointycastle/block/modes/ecb.dart';
-import 'package:pointycastle/paddings/pkcs7.dart';
-import 'package:pointycastle/padded_block_cipher/padded_block_cipher_impl.dart';
+
+import '../../crypto/native_aes.dart';
 
 class CryptoUtil {
   CryptoUtil._();
@@ -22,50 +18,17 @@ class CryptoUtil {
   static String sha1Hex(String input) =>
       crypto.sha1.convert(utf8.encode(input)).toString();
 
-  static Uint8List aesEncryptEcbPkcs7(Uint8List data, Uint8List key) {
-    final cipher = PaddedBlockCipherImpl(
-      PKCS7Padding(),
-      ECBBlockCipher(AESEngine()),
-    )..init(true, PaddedBlockCipherParameters(KeyParameter(key), null));
-    return _encryptPadded(cipher, data);
-  }
+  static Uint8List aesEncryptEcbPkcs7(Uint8List data, Uint8List key) =>
+      NativeAes.ecbPkcs7(data, key, encrypt: true);
 
-  static Uint8List aesDecryptEcbPkcs7(Uint8List data, Uint8List key) {
-    final cipher = PaddedBlockCipherImpl(
-      PKCS7Padding(),
-      ECBBlockCipher(AESEngine()),
-    )..init(false, PaddedBlockCipherParameters(KeyParameter(key), null));
-    return cipher.process(data);
-  }
+  static Uint8List aesDecryptEcbPkcs7(Uint8List data, Uint8List key) =>
+      NativeAes.ecbPkcs7(data, key, encrypt: false);
 
   static Uint8List aesEncryptCbcPkcs7(
     Uint8List data,
     Uint8List key,
     Uint8List iv,
-  ) {
-    final cipher =
-        PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
-          ..init(
-            true,
-            PaddedBlockCipherParameters(
-              ParametersWithIV<KeyParameter>(KeyParameter(key), iv),
-              null,
-            ),
-          );
-    return _encryptPadded(cipher, data);
-  }
-
-  static Uint8List _encryptPadded(
-    PaddedBlockCipherImpl cipher,
-    Uint8List data,
-  ) {
-    if (data.isNotEmpty) return cipher.process(data);
-    // For empty input PointyCastle's process() computes a negative block
-    // offset. PKCS#7 still requires one full block of padding.
-    final output = Uint8List(cipher.blockSize);
-    cipher.doFinal(data, 0, output, 0);
-    return output;
-  }
+  ) => NativeAes.cbc(data, key, iv, encrypt: true, padding: true);
 
   // Raw RSA encryption with no padding: c = m^e mod n.
   // Inputs and outputs are big-endian byte arrays the same width as the modulus.

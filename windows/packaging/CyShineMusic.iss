@@ -28,6 +28,7 @@ DefaultDirName={autopf}\CyShineMusic
 DefaultGroupName=CyShineMusic
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+LanguageDetectionMethod=none
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
@@ -40,20 +41,16 @@ UninstallDisplayName=CyShineMusic
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-#if FileExists(CompilerPath + "Languages\ChineseSimplified.isl")
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
-#endif
+; Keep the translation next to this script so CI and local builds use the same UI.
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 
 [CustomMessages]
-english.AssociateAudio=Add CyShineMusic to audio file "Open with" menu
-#if FileExists(CompilerPath + "Languages\ChineseSimplified.isl")
-chinesesimplified.AssociateAudio=添加到音频文件右键「打开方式」菜单
-#endif
+chinesesimplified.AssociateAudio=将 CyShineMusic 添加到音频文件的“打开方式”菜单
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

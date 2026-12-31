@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_palette.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/widgets/app_confirmation_buttons.dart';
+import '../../../core/ui/widgets/header_control_style.dart';
 import '../../player/desktop_lyrics.dart';
 import 'lyric_font_controls.dart';
 import 'settings_action.dart';
@@ -131,10 +132,11 @@ class DesktopLyricsSettings extends ConsumerWidget {
             ),
             actions: [
               if (!options.isDefaultColors)
-                IconButton(
-                      tooltip: '恢复默认颜色',
-                      onPressed: notifier.resetColors,
-                      icon: const GlyphIcon(AppGlyphs.reset),
+                HeaderIconButton(
+                  size: prism.TonalButtonSize.section,
+                  tooltip: '恢复默认颜色',
+                  onPressed: notifier.resetColors,
+                  icon: const GlyphIcon(AppGlyphs.reset),
                 ),
             ],
           ),

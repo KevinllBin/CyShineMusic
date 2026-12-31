@@ -360,6 +360,8 @@ extension PlayerControllerQueue on PlayerController {
   }
 
   Future<void> _stopRemovedTrack() async {
+    _preloader?.clear();
+    _invalidateSource = null;
     final token = Object();
     _requestToken = token;
     _transportSuppressionToken = token;
@@ -543,6 +545,7 @@ extension PlayerControllerQueue on PlayerController {
   }
 
   void _rebuildPlayOrder({required int anchorIndex, int? forcedNextIndex}) {
+    _reservedShuffleNext = null;
     if (anchorIndex < 0 || anchorIndex >= _queue.length) {
       _playOrder = const [];
       _playOrderCursor = -1;
@@ -607,7 +610,7 @@ extension PlayerControllerQueue on PlayerController {
     return _queueIndex > 0 ? _queueIndex - 1 : _queue.length - 1;
   }
 
-  int? _nextQueueIndex({bool automatic = false}) {
+  int? _nextQueueIndex({bool automatic = false, bool peek = false}) {
     if (_queue.isEmpty) return null;
     if (!_hasCurrentQueueTrack) return state.track == null ? null : 0;
     if (automatic && state.playbackMode == PlayerPlaybackMode.repeatOne) {
@@ -618,7 +621,17 @@ extension PlayerControllerQueue on PlayerController {
       if (_playOrderCursor + 1 < _playOrder.length) {
         return _playOrder[_playOrderCursor + 1];
       }
-      _rebuildPlayOrder(anchorIndex: _queueIndex);
+      // At the end of a shuffle cycle, looking ahead must not change the
+      // previous-song order. Reserve one choice until the actual advance.
+      if (peek) {
+        return _reservedShuffleNext ??=
+            (_queueIndex + 1 + _random.nextInt(_queue.length - 1)) %
+            _queue.length;
+      }
+      _rebuildPlayOrder(
+        anchorIndex: _queueIndex,
+        forcedNextIndex: _reservedShuffleNext,
+      );
       return _playOrder.length > 1 ? _playOrder[1] : _queueIndex;
     }
     return _queueIndex + 1 < _queue.length ? _queueIndex + 1 : 0;
@@ -635,6 +648,30 @@ extension PlayerControllerQueue on PlayerController {
       if (index != _queueIndex && _isPlayableEntry(_queue[index])) return index;
     }
     return null;
+  }
+
+  void _scheduleNextTrack() {
+    if (state.loading || _transportSuppressionToken != null) return;
+    final remaining = state.duration - state.position;
+    if (_queue.length < 2 ||
+        state.playbackMode == PlayerPlaybackMode.repeatOne ||
+        remaining > const Duration(seconds: 15)) {
+      _preloader?.clear();
+      return;
+    }
+    if (!state.playing ||
+        remaining <= Duration.zero ||
+        _audioHandler.isOffline ||
+        _pausedBySleepTimer) {
+      return;
+    }
+    final index = _nextQueueIndex(automatic: true, peek: true);
+    if (index == null || index == _queueIndex) return;
+    _nextTrack.prepare(
+      _queue[index],
+      _ref.read(playerUrlResolverProvider),
+      _ref.read(settingsProvider).onlinePlaybackQuality,
+    );
   }
 
   int? _nextQueueIndexAfterFailure() {
@@ -655,6 +692,8 @@ extension PlayerControllerQueue on PlayerController {
     final index = _hasCurrentQueueTrack ? _queueIndex : null;
     if (!identical(_publishedQueue, _queue) ||
         _publishedQueueMode != state.playbackMode) {
+      _reservedShuffleNext = null;
+      _preloader?.clear();
       _publishedQueue = _queue;
       _publishedQueueMode = state.playbackMode;
       _audioHandler.publishQueue(
@@ -670,6 +709,6 @@ extension PlayerControllerQueue on PlayerController {
       queue: _queue,
       queueIndex: _queueIndex,
     );
+    _scheduleNextTrack();
   }
-
 }

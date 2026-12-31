@@ -76,6 +76,9 @@ class BassPlayerPlugin :
     private var stream = 0
     private var sourceDescriptor: ParcelFileDescriptor? = null
     private var remoteSource = false
+    private var monitorM4a = false
+    private var lastLevelSecond = -1L
+    private val level = FloatArray(1)
     // Remote files stream through this cache unless the format needs BASS's
     // own HTTP stream (remoteSource), eg. AAC decoded by Android codecs.
     @Volatile private var httpSource: ProgressiveHttpSource? = null
@@ -393,6 +396,8 @@ class BassPlayerPlugin :
         val format = normalizedFormat(formatHint, parsed)
         val scheme = parsed.scheme?.lowercase()
         val isRemote = scheme in setOf("http", "https", "ftp")
+        val localM4a = shortNetworkPrebuffer && format == "m4a" && parsed.host == "127.0.0.1"
+        val knownAlac = localM4a && parsed.getQueryParameter("codec") == "alac"
         var openedDescriptor: ParcelFileDescriptor? = null
         var progressive: ProgressiveHttpSource? = null
         var requestToken: Any? = null
@@ -413,10 +418,12 @@ class BassPlayerPlugin :
                             requestToken = token
                             pendingNetworkRequest = token
                             withShortNetworkPrebuffer(shortNetworkPrebuffer) {
+                                // Keep the URL stream seekable, but don't drain the entire
+                                // local producer at full speed as soon as playback starts.
                                 createNetworkStream(
-                                    format,
+                                    if (knownAlac) "alac" else format,
                                     urlWithHeaders(source, headers),
-                                    flags,
+                                    if (knownAlac) flags or BASS.BASS_STREAM_RESTRATE else flags,
                                     token,
                                     generation,
                                 )
@@ -467,6 +474,17 @@ class BassPlayerPlugin :
         }
 
         stream = handle
+        monitorM4a = localM4a
+        if (localM4a && diagnostics.playbackEnabled) {
+            val info = BASS.BASS_CHANNELINFO()
+            if (BASS.BASS_ChannelGetInfo(handle, info)) {
+                tracePlayback("m4a_open", mapOf(
+                    "alacRequested" to knownAlac,
+                    "bassAlac" to (info.ctype == BASSALAC.BASS_CTYPE_STREAM_ALAC),
+                    "ctype" to info.ctype, "hz" to info.freq, "channels" to info.chans,
+                ))
+            }
+        }
         sourceDescriptor = openedDescriptor
         remoteSource = isRemote && progressive == null
         httpSource = progressive
@@ -939,6 +957,21 @@ class BassPlayerPlugin :
 
     private fun snapshot(): Map<String, Any?> {
         val position = pendingSeekMs ?: readPositionMs()
+        if (monitorM4a && diagnostics.playbackEnabled && playing &&
+            processingState == STATE_READY && position in 0L..40_000L
+        ) {
+            val second = position / 1000
+            if (second != lastLevelSecond) {
+                lastLevelSecond = second
+                val ok = BASS.BASS_ChannelGetLevelEx(stream, level, 0.05f,
+                    BASS.BASS_LEVEL_MONO or BASS.BASS_LEVEL_RMS)
+                tracePlayback("m4a_level", mapOf(
+                    "positionMs" to position,
+                    "rms" to level[0].takeIf { ok && it.isFinite() },
+                    "bassCode" to if (ok) 0 else BASS.BASS_ErrorGetCode(),
+                ))
+            }
+        }
         val sourceId = grooveShift.sourceId() ?: "load-${loadGeneration.get()}"
         val now = SystemClock.elapsedRealtime()
         if (diagnostics.smartTransitionEnabled && grooveShift.active && (previousClockSource != sourceId ||
@@ -1214,6 +1247,8 @@ class BassPlayerPlugin :
         sourceDescriptor?.close()
         sourceDescriptor = null
         remoteSource = false
+        monitorM4a = false
+        lastLevelSecond = -1L
         endSync = 0
         stallSync = 0
         downloadSync = 0

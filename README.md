@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./logo.png" width="112" alt="CyshineMusic Logo">
   <h1>CyshineMusic</h1>
-  <p>面向 Android 的自定义源音乐播放器</p>
+  <p>支持 Android、iOS 和 Windows 的自定义源音乐播放器</p>
   <p>
     <a href="https://github.com/KevinllBin/CyShineMusic"><strong>项目主页</strong></a>
     ·
@@ -20,7 +20,7 @@
 
 ## 项目简介
 
-CyshineMusic 是一个使用 Flutter 构建的 Android 音乐客户端，提供自定义源管理、音乐检索、下载管理、本地歌曲库和播放器能力。项目重点放在移动端体验、本地媒体整理、歌词展示和 Material 3 界面。
+CyshineMusic 是一个使用 Flutter 构建的跨平台音乐客户端，提供自定义源管理、音乐检索、下载管理、本地歌曲库和播放器能力。项目重点放在移动端体验、本地媒体整理、歌词展示和 Material 3 界面。
 
 项目不内置或分发任何音乐内容。用户需要自行配置可用的自定义源，并自行确认相关内容来源的合法性。
 
@@ -106,6 +106,26 @@ flutter build apk --target-platform=android-arm64
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
+
+### iOS 侧载
+
+支持 iOS 15 及以上的 arm64 真机。应用使用 BASS 播放音频，支持锁屏控制和后台播放。
+
+1. 推送到 `main` 分支后，在 [iOS IPA 构建记录](https://github.com/KevinllBin/CyShineMusic/actions/workflows/ios-release.yml) 下载对应提交的构件。解压后可得到未签名的 `.ipa` 和 SHA-256 校验文件。
+2. 使用自己的侧载工具对 IPA 及内嵌框架签名并安装。覆盖更新时请保持相同的签名团队和应用标识，避免卸载导致本地文件丢失。
+3. 在本地歌曲页选择「从“文件”导入音乐」，也可把音频复制到「文件 → 我的 iPhone 或 iPad → CyShine → Music」后下拉刷新。需要直接扫描其他文件夹时，在「设置 → 下载与目录」添加目录并授权。
+
+发布时，从包含 iOS 工作流的提交推送 `ios-vX.Y.Z` 标签。版本号必须与 `pubspec.yaml` 中加号前的部分一致。工作流会生成带 IPA 和校验文件的 GitHub Release 草稿。测试分支推送不创建 Release。
+
+如需在 Mac 手动构建，安装 Flutter 3.47.9、Xcode、CocoaPods 和 CMake 后，在仓库根目录执行以下命令。
+
+```bash
+flutter pub get
+bash tools/prepare_ios.sh
+flutter build ios --release --no-codesign --no-pub
+```
+
+准备脚本从 [BASS 官网](https://www.un4seen.com/bass.html) 获取 iOS SDK 并校验哈希，再用仓库内的 TagLib 源码构建真机库。更换 SDK 时请同时核对版本、校验值和各组件的授权条款。
 
 ## 项目结构
 

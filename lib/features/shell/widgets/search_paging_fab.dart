@@ -150,11 +150,10 @@ class _SearchPagingFabMenu extends StatelessWidget {
               : const SizedBox.shrink(key: ValueKey('paging-fab-menu-closed')),
         ),
         const SizedBox(height: 10),
-        FloatingActionButton.extended(
+        ShellFab(
+          key: const ValueKey('search-paging-fab'),
           heroTag: 'search-paging-fab',
           tooltip: expanded ? '收起翻页菜单' : '展开翻页菜单',
-          elevation: 3,
-          highlightElevation: 4,
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
           icon: AnimatedSwitcher(

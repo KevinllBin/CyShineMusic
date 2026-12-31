@@ -119,12 +119,12 @@ class DesktopSearchSuggestionPopover extends StatelessWidget {
               ),
             ),
             if (kind == DesktopSuggestionKind.history && query.trim().isEmpty)
-              TextButton(
+              prism.TextButton(
                 onPressed: onClearHistory,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                style: const prism.ButtonStyle(
+                  minimumSize: Size(0, 28),
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                 ),
                 child: const Text('清空'),
               ),
@@ -220,16 +220,16 @@ class _SuggestionRowState extends State<_SuggestionRow> {
               ),
         trailing: local != null
             ? (format.isEmpty ? null : prism.MetaChip(label: format))
-            : IconButton(
+            : prism.IconButton(
                 tooltip: history ? '删除记录' : '补全 (Tab)',
                 onPressed: () => history
                     ? widget.onDeleteHistory(entry.keyword)
                     : widget.onCompleteTip(entry.keyword),
-                style: IconButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   fixedSize: const Size.square(28),
                   minimumSize: Size.zero,
                   padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: prism.TapTargetSize.shrinkWrap,
                   foregroundColor: scheme.onSurfaceVariant,
                 ),
                 icon: history

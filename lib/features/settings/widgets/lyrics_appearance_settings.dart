@@ -5,6 +5,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/app_font_service.dart';
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/widgets/header_control_style.dart';
 import 'lyric_font_controls.dart';
 import 'settings_action.dart';
 
@@ -36,16 +37,17 @@ class LyricsAppearanceSettings extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!isDefault)
-                IconButton(
-                    tooltip: '恢复默认字体',
-                    icon: const GlyphIcon(AppGlyphs.reset),
-                    onPressed: () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      notifier.setLyricFontStyle(
-                        weight: kLyricFontWeightDefault,
-                        size: kLyricFontSizeDefault,
-                      );
-                    },
+                HeaderIconButton(
+                  size: prism.TonalButtonSize.section,
+                  tooltip: '恢复默认字体',
+                  icon: const GlyphIcon(AppGlyphs.reset),
+                  onPressed: () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    notifier.setLyricFontStyle(
+                      weight: kLyricFontWeightDefault,
+                      size: kLyricFontSizeDefault,
+                    );
+                  },
                 ),
             ],
           ),

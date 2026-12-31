@@ -517,17 +517,16 @@ class _FontFamilySheetState extends ConsumerState<FontFamilySheet> {
 
     const headerActionGap = 10.0;
     final showRefresh = _supportsSystemFontRefresh;
-    final refreshButton = IconButton(
+    final refreshButton = HeaderIconButton(
       key: const ValueKey('font-sheet-refresh-button'),
       tooltip: '刷新系统字体',
       onPressed: _refreshing ? null : _refreshFonts,
-      style: headerControlButtonStyle(context),
       icon: _refreshing
           ? const SizedBox.square(
               dimension: 18,
               child: CircularProgressIndicator.adaptive(strokeWidth: 2),
             )
-          : GlyphIcon(AppGlyphs.refresh, size: 20),
+          : GlyphIcon(AppGlyphs.refresh, size: prism.TonalButtonSize.bar.icon),
     );
 
     final closedBar = Row(

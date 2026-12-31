@@ -1,4 +1,5 @@
 import '../../core/models/music_info.dart';
+import '../../core/services/ios_paths.dart';
 import '../downloads/download_history_entry.dart';
 
 const Object _unsetPlayerSessionValue = Object();
@@ -58,7 +59,7 @@ class PersistedPlayerTrack {
       return null;
     }
 
-    final localPath = _optionalString(json['localPath']);
+    final localPath = IosPaths.restore(_optionalString(json['localPath']));
     if (kindCode == localFileKindCode &&
         (localPath == null || localPath.trim().isEmpty)) {
       return null;

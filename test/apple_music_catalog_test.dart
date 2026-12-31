@@ -10,6 +10,7 @@ import 'package:cy_shine_music/core/models/search_category.dart';
 import 'package:cy_shine_music/core/sdk/catalog/apple_music_catalog.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ceru_apple_music_client.dart';
 import 'package:cy_shine_music/core/sdk/catalog/ikun_apple_music_client.dart';
+import 'package:ikun_sdk/ikun_sdk.dart' show IkunOperation;
 import 'package:cy_shine_music/core/sdk/internal/apple_lyrics.dart';
 import 'package:cy_shine_music/core/sdk/internal/builders.dart';
 import 'package:cy_shine_music/features/player/lyric_parser.dart';
@@ -502,14 +503,13 @@ void _registerIkunAndTtmlTests() {
   });
 
   test('IkunAppleMusicClient searches songs, albums, artists, details, and lyrics', () async {
-    final calls = <({String path, Map<String, dynamic> body})>[];
-    final client = IkunAppleMusicClient(({required path, required body}) async {
-      calls.add((path: path, body: body));
-      expect(body['source'], 'am');
-      expect(body['authst'], _card);
-      switch (path) {
-        case '/app/search':
-          if (body['type'] == 'song') {
+    final calls = <({IkunOperation operation, Map<String, dynamic> arguments})>[];
+    final client = IkunAppleMusicClient(({required operation, required arguments}) async {
+      calls.add((operation: operation, arguments: arguments));
+      expect(arguments['card'], _card);
+      switch (operation) {
+        case IkunOperation.search:
+          if (arguments['type'] == 'song') {
             return {
               'code': 200,
               'hasNext': true,
@@ -535,7 +535,7 @@ void _registerIkunAndTtmlTests() {
               ],
             };
           }
-          if (body['type'] == 'album') {
+          if (arguments['type'] == 'album') {
             return {
               'code': 200,
               'hasNext': false,
@@ -558,8 +558,8 @@ void _registerIkunAndTtmlTests() {
               {'id': '999', 'name': '安藤裕子'},
             ],
           };
-        case '/app/album':
-          final page = body['page'] as int;
+        case IkunOperation.album:
+          final page = arguments['page'] as int;
           return {
             'code': 200,
             'hasNext': page == 1,
@@ -574,7 +574,7 @@ void _registerIkunAndTtmlTests() {
               ],
             ],
           };
-        case '/app/artist':
+        case IkunOperation.artist:
           return {
             'code': 200,
             'hasNext': false,
@@ -584,8 +584,8 @@ void _registerIkunAndTtmlTests() {
               {'id': '1', 'name': 'Track 1', 'artist': '安藤裕子'},
             ],
           };
-        case '/app/lyric':
-          if (body['musicId'] == '1') {
+        case IkunOperation.lyrics:
+          if (arguments['id'] == '1') {
             return {
               'code': 200,
               'data': {
@@ -598,7 +598,7 @@ void _registerIkunAndTtmlTests() {
               },
             };
           }
-          if (body['musicId'] == '2') {
+          if (arguments['id'] == '2') {
             return {
               'code': 200,
               'data': {
@@ -609,7 +609,7 @@ void _registerIkunAndTtmlTests() {
           }
           return {'code': 200, 'data': null};
         default:
-          throw StateError('Unexpected path $path');
+          throw StateError('Unexpected operation $operation');
       }
     });
 
@@ -633,8 +633,8 @@ void _registerIkunAndTtmlTests() {
     final artistDetail = await client.detail(_card, '999', artist: true);
     expect(artistDetail.tracks.single.meta.songId, '1');
     expect(
-      calls.where((c) => c.path == '/app/artist').single.body['view'],
-      'songs',
+      calls.where((c) => c.operation == IkunOperation.artist).single.arguments['id'],
+      '999',
     );
 
     final ttmlLyric = await client.getLyric(
@@ -662,7 +662,7 @@ void _registerIkunAndTtmlTests() {
 
   test('IkunAppleMusicClient never leaks card on auth or transport errors', () async {
     final authClient = IkunAppleMusicClient(
-      ({required path, required body}) async => {
+      ({required operation, required arguments}) async => {
         'code': 403,
         'message': 'invalid $_card',
       },
@@ -678,7 +678,7 @@ void _registerIkunAndTtmlTests() {
       ),
     );
     final netClient = IkunAppleMusicClient(
-      ({required path, required body}) async => throw Exception('leak $_card'),
+      ({required operation, required arguments}) async => throw Exception('leak $_card'),
     );
     await expectLater(
       netClient.searchSongs(_card, 'x', 1, 10),

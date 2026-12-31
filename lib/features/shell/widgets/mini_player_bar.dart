@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart' as prism_icons;
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/storage/settings_store.dart';
 import '../../../core/ui/music_player_glyphs.dart';
@@ -262,11 +263,15 @@ class _MiniControlButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
-    return IconButton(
+    return prism.IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
       padding: EdgeInsets.zero,
-      constraints: BoxConstraints.tightFor(width: size, height: size),
+      style: prism.ButtonStyle(
+        minimumSize: Size.zero,
+        fixedSize: Size.square(size),
+        tapTargetSize: prism.TapTargetSize.shrinkWrap,
+      ),
       icon: Icon(
         icon,
         size: iconSize,
@@ -324,7 +329,7 @@ class _MiniPlayButton extends StatelessWidget {
         color: color,
       );
     }
-    return IconButton.filledTonal(
+    return prism.IconButton.filled(
       tooltip: ended
           ? '重播'
           : playing
@@ -334,13 +339,13 @@ class _MiniPlayButton extends StatelessWidget {
           ? (ended ? controller.replay : controller.toggle)
           : null,
       padding: EdgeInsets.zero,
-      constraints: BoxConstraints.tightFor(width: size, height: size),
-      style: IconButton.styleFrom(
+      style: prism.ButtonStyle.from(
+        fixedSize: Size.square(size),
         backgroundColor: scheme.primaryContainer,
         disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.05),
         shape: const CircleBorder(),
         minimumSize: Size.square(size),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        tapTargetSize: prism.TapTargetSize.shrinkWrap,
       ),
       icon: AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)

@@ -11,10 +11,13 @@ import '../storage/settings_store.dart';
 const _githubApiBaseUrl = 'https://api.github.com';
 const _releasesPath = '/repos/KevinllBin/CyShineMusic/releases';
 
-enum AppReleasePlatform { android, windows }
+enum AppReleasePlatform { android, ios, windows }
 
-AppReleasePlatform currentAppReleasePlatform() =>
-    Platform.isWindows ? AppReleasePlatform.windows : AppReleasePlatform.android;
+AppReleasePlatform currentAppReleasePlatform() {
+  if (Platform.isWindows) return AppReleasePlatform.windows;
+  if (Platform.isIOS) return AppReleasePlatform.ios;
+  return AppReleasePlatform.android;
+}
 
 class AppRelease {
   const AppRelease({
@@ -103,6 +106,9 @@ Version? parseReleaseTagVersion(
   final trimmed = tagName.trim();
   final String remainder;
   switch (platform) {
+    case AppReleasePlatform.ios:
+      if (!trimmed.toLowerCase().startsWith('ios-v')) return null;
+      remainder = trimmed.substring(5);
     case AppReleasePlatform.windows:
       if (trimmed.length <= 5 ||
           !trimmed.toLowerCase().startsWith('win-v')) {
@@ -152,6 +158,7 @@ Dio _createGithubDio({
   required AppReleasePlatform platform,
 }) {
   final userAgent = switch (platform) {
+    AppReleasePlatform.ios => 'CyShineMusic-iOS',
     AppReleasePlatform.windows => 'CyShineMusic-Windows',
     AppReleasePlatform.android => 'CyShineMusic-Android',
   };

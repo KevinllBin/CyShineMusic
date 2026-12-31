@@ -2,6 +2,8 @@
 package com.cyshine.apple_music_stream
 
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -21,16 +23,19 @@ internal val sharedAppleHttpClient: OkHttpClient by lazy {
         .build()
 }
 
+internal const val APPLE_RANGE_CONCURRENCY = 2
+private val rangeSlots = Semaphore(APPLE_RANGE_CONCURRENCY)
+
 class AppleRangeClient(
     private val client: OkHttpClient = sharedAppleHttpClient
 ) {
-    suspend fun fetch(url: String, start: Long, end: Long): ByteArray {
+    suspend fun fetch(url: String, start: Long, end: Long): ByteArray = rangeSlots.withPermit {
         require(start >= 0L && end >= start) { "无效的 Apple Range: $start-$end" }
         val length = end - start + 1L
         require(length <= Int.MAX_VALUE) { "Apple Range 过大: $length" }
         val request = Request.Builder().url(url).header("Range", "bytes=$start-$end").build()
         val call = client.newCall(request)
-        return suspendCancellableCoroutine { continuation ->
+        suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

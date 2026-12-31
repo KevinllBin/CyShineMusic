@@ -103,7 +103,7 @@ Write-Host "Packaging Windows release $versionName+$buildNumber..."
 if (-not $SkipBuild) {
     Push-Location $repoRoot
     try {
-        & flutter build windows --release "--build-name=$versionName" "--build-number=$buildNumber"
+        & flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows "--build-name=$versionName" "--build-number=$buildNumber"
         if ($LASTEXITCODE -ne 0) {
             throw "flutter build windows failed with exit code $LASTEXITCODE."
         }
@@ -124,6 +124,7 @@ $requiredRelativePaths = @(
     'bass.dll',
     'bassalac.dll',
     'bassflac.dll',
+    'bssl_dart.dll',
     'temari.dll'
 )
 foreach ($relPath in $requiredRelativePaths) {
@@ -180,6 +181,10 @@ try {
             $issScriptPath = Join-Path $repoRoot 'windows\packaging\CyShineMusic.iss'
             if (-not (Test-Path -LiteralPath $issScriptPath)) {
                 throw "Inno Setup script not found: $issScriptPath"
+            }
+            $chineseLanguagePath = Join-Path $repoRoot 'windows\packaging\ChineseSimplified.isl'
+            if (-not (Test-Path -LiteralPath $chineseLanguagePath)) {
+                throw "Chinese Simplified Inno Setup language file not found: $chineseLanguagePath"
             }
 
             $setupBaseName = "$bundleBaseName-setup"

@@ -416,7 +416,7 @@ class _PlaylistManagementTile extends StatelessWidget {
                 ),
               ),
               prism.PopupAnchor(
-                targetBuilder: (open) => IconButton(
+                targetBuilder: (open) => prism.IconButton(
                   tooltip: '歌单选项',
                   onPressed: open,
                   icon: const glyph.GlyphIcon(prism_glyphs.AppGlyphs.more),

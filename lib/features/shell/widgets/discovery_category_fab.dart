@@ -71,12 +71,10 @@ class _DiscoveryCategoryFabLayerState
         _ => 82,
       },
     );
-    final categoryFab = FloatingActionButton.extended(
+    final categoryFab = ShellFab(
       key: const ValueKey('discovery-category-fab'),
       heroTag: 'discovery-category-fab',
       tooltip: _expanded ? '收起分类菜单' : '切换歌单分类',
-      elevation: 3,
-      highlightElevation: 4,
       backgroundColor: scheme.secondaryContainer,
       foregroundColor: scheme.onSecondaryContainer,
       icon: AnimatedSwitcher(

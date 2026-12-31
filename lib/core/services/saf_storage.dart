@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'desktop_window_service.dart';
+import 'ios_files.dart';
+import 'ios_paths.dart';
 import 'storage_location.dart';
 import 'local_audio_library_events.dart';
 
@@ -22,13 +24,15 @@ class SafStorage {
     }
   }
 
-  static String label(String location) =>
-      _labels[location] ?? storageLocationLabel(location);
+  static String label(String location) => Platform.isIOS
+      ? IosPaths.label(location)
+      : _labels[location] ?? storageLocationLabel(location);
 
   static Future<String?> pickDirectory({
     required bool writable,
     String? initialLocation,
   }) async {
+    if (Platform.isIOS) return IosFiles.pickDirectory(initialLocation);
     if (!Platform.isAndroid) {
       return FilePicker.platform.getDirectoryPath(lockParentWindow: true);
     }

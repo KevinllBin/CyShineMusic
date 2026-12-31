@@ -228,8 +228,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final source = tester.getRect(find.widgetWithText(TextButton, '自动识别'));
-    final parse = tester.getRect(find.widgetWithText(FilledButton, '解析歌单'));
+    final source = tester.getRect(
+      find.widgetWithText(prism.TextButton, '自动识别'),
+    );
+    final parse = tester.getRect(
+      find.widgetWithText(prism.FilledButton, '解析歌单'),
+    );
     expect(
       source.top,
       greaterThan(tester.getBottomLeft(find.byType(prism.TextField)).dy),
@@ -247,8 +251,8 @@ void main() {
     await tester.pumpWidget(_testApp(prefs, const OnlinePlaylistImportPage()));
     await tester.pumpAndSettle();
 
-    final source = find.widgetWithText(TextButton, '自动识别');
-    final parse = find.widgetWithText(FilledButton, '解析歌单');
+    final source = find.widgetWithText(prism.TextButton, '自动识别');
+    final parse = find.widgetWithText(prism.FilledButton, '解析歌单');
     final input = find.byType(prism.TextField);
     expect(tester.getCenter(source).dy, tester.getCenter(parse).dy);
     expect(
@@ -288,7 +292,7 @@ void main() {
 
     await tester.pumpWidget(_testApp(prefs, const OnlinePlaylistImportPage()));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '自动识别'));
+    await tester.tap(find.widgetWithText(prism.TextButton, '自动识别'));
     await tester.pumpAndSettle();
     expect(find.byType(prism.PopupMenu), findsOneWidget);
     for (final label in ['酷我音乐', '酷狗音乐', 'QQ音乐', '网易云音乐', '咪咕音乐', '汽水音乐']) {
@@ -296,7 +300,7 @@ void main() {
     }
     await tester.tap(find.text('网易云音乐'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextButton, '网易云'), findsOneWidget);
+    expect(find.widgetWithText(prism.TextButton, '网易云'), findsOneWidget);
     expect(find.text('解析歌单'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../shell/shell_bottom_area.dart';
 
@@ -57,7 +58,11 @@ class MissingPlaylist extends StatelessWidget {
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS;
     return Center(
-      child: FilledButton.tonalIcon(
+      child: prism.FilledButton.icon(
+        style: prism.ButtonStyle.from(
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+        ),
         onPressed: () => context.go(isDesktop ? '/songs' : '/playlists'),
         icon: Icon(
           isDesktop ? Icons.library_music_rounded : Icons.queue_music_rounded,

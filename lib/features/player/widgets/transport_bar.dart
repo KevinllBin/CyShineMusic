@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart' as prism_icons;
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/music_player_glyphs.dart';
 import '../../../theme/app_motion.dart';
@@ -167,7 +168,7 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                     enabled: vm.hasTrack,
                     onPressed: controller.cyclePlaybackMode,
                   ),
-                  IconButton(
+                  prism.IconButton(
                     tooltip: '上一首',
                     onPressed: canControl ? controller.playPrevious : null,
                     icon: Icon(
@@ -184,7 +185,7 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                     canControl: canControl,
                     controller: controller,
                   ),
-                  IconButton(
+                  prism.IconButton(
                     tooltip: '下一首',
                     onPressed: canControl ? controller.playNext : null,
                     icon: Icon(
@@ -241,10 +242,10 @@ class _PlaybackModeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconColor = enabled ? color : playerMuted(context);
-    return IconButton(
+    return prism.IconButton(
       tooltip: mode.label,
       onPressed: enabled ? onPressed : null,
-      style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+      style: prism.ButtonStyle.from(fixedSize: const Size.square(48)),
       icon: AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero

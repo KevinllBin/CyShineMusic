@@ -469,17 +469,22 @@ class _ShelfSectionHeader extends StatelessWidget {
                 .copyWith(color: scheme.onSurface),
           ),
           const Spacer(),
-          TextButton.icon(
+          prism.TextButton(
             onPressed: onMore,
-            style: TextButton.styleFrom(
+            style: prism.ButtonStyle.from(
               minimumSize: const Size(0, 28),
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              tapTargetSize: prism.TapTargetSize.shrinkWrap,
               foregroundColor: scheme.onSurfaceVariant,
             ),
-            iconAlignment: IconAlignment.end,
-            icon: const Icon(Icons.chevron_right_rounded, size: 16),
-            label: const Text('查看全部', style: TextStyle(fontSize: 13)),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                Text('查看全部', style: TextStyle(fontSize: 13)),
+                Icon(Icons.chevron_right_rounded, size: 16),
+              ],
+            ),
           ),
         ],
       ),

@@ -55,10 +55,10 @@ class PlaybackQueueButton extends StatelessWidget {
     final color = enabled
         ? (this.color ?? playerInk(context))
         : playerMuted(context);
-    return IconButton(
+    return prism.IconButton(
       tooltip: count > 0 ? '播放列表，共 $count 首' : '播放列表',
       onPressed: enabled ? onPressed : null,
-      style: IconButton.styleFrom(fixedSize: const Size.square(48)),
+      style: prism.ButtonStyle.from(fixedSize: const Size.square(48)),
       icon: ExcludeSemantics(
         child: SizedBox.square(
           dimension: 30,

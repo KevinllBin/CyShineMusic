@@ -127,7 +127,11 @@ class PlaylistPreviewDialog extends ConsumerWidget {
           children: [
             Text(discoveryFriendlyError(error), textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            IconButton.filledTonal(
+            prism.IconButton.filled(
+              style: prism.ButtonStyle.from(
+                backgroundColor: scheme.secondaryContainer,
+                foregroundColor: scheme.onSecondaryContainer,
+              ),
               tooltip: '重试',
               onPressed: () =>
                   ref.invalidate(onlinePlaylistDetailProvider(key)),

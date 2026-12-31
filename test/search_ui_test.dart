@@ -202,7 +202,9 @@ void main() {
       await _pumpUi(tester);
 
       expect(tester.getSize(find.byType(NavigationBar)).width, 1280);
-      final fabRect = tester.getRect(find.byType(FloatingActionButton));
+      final fabRect = tester.getRect(
+        find.byKey(const ValueKey('search-paging-fab')),
+      );
       final menuRect = tester.getRect(find.byType(SongActionsMenu).last);
       expect(fabRect.right, lessThan(menuRect.left));
       expect(tester.takeException(), isNull);

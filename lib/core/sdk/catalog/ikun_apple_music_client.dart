@@ -1,3 +1,5 @@
+import 'package:ikun_sdk/ikun_sdk.dart';
+
 import '../../models/apple_music_service.dart';
 import '../../models/catalog_result.dart';
 import '../../models/enums.dart';
@@ -10,15 +12,10 @@ import '../internal/apple_lyrics.dart';
 import '../internal/builders.dart';
 import '../internal/format.dart';
 
-typedef IkunEncryptedPost = Future<Map<String, dynamic>> Function({
-  required String path,
-  required Map<String, dynamic> body,
-});
-
 class IkunAppleMusicClient {
   IkunAppleMusicClient(this._post);
 
-  final IkunEncryptedPost _post;
+  final IkunPost _post;
   static final _catalogId = RegExp(r'^\d+$');
 
   Future<({List<MusicInfo> songs, bool hasMore, int? total})> searchSongs(
@@ -105,13 +102,8 @@ class IkunAppleMusicClient {
     int? total;
     for (var page = 1; page <= 50 && tracks.length < maximum; page++) {
       final result = await _request(
-        artist ? '/app/artist' : '/app/album',
-        {
-          'musicId': id,
-          if (artist) 'view': 'songs',
-          'page': page,
-          'limit': artist ? 30 : 100,
-        },
+        artist ? IkunOperation.artist : IkunOperation.album,
+        {'id': id, 'page': page, 'limit': artist ? 30 : 100},
         card,
       );
       if (page == 1 && result['info'] is Map) {
@@ -143,11 +135,9 @@ class IkunAppleMusicClient {
   }
 
   Future<LyricInfo> getLyric(String card, MusicInfo music) async {
-    final result = await _request(
-      '/app/lyric',
-      {'musicId': music.meta.songId.toString()},
-      card,
-    );
+    final result = await _request(IkunOperation.lyrics, {
+      'id': music.meta.songId.toString(),
+    }, card);
     final rawData = result['data'];
     if (rawData is! Map) return const LyricInfo(lyric: '');
     final data = Map<String, dynamic>.from(rawData);
@@ -174,16 +164,12 @@ class IkunAppleMusicClient {
     int page,
     int limit,
   ) async {
-    final result = await _request(
-      '/app/search',
-      {
-        'keyword': keyword,
-        'type': type,
-        'page': page < 1 ? 1 : page,
-        'limit': limit,
-      },
-      card,
-    );
+    final result = await _request(IkunOperation.search, {
+      'keyword': keyword,
+      'type': type,
+      'page': page < 1 ? 1 : page,
+      'limit': limit,
+    }, card);
     if (result['data'] is! List) {
       throw const AppleMusicException('ikun Apple Music 搜索失败，请重试');
     }
@@ -191,8 +177,8 @@ class IkunAppleMusicClient {
   }
 
   Future<Map<String, dynamic>> _request(
-    String path,
-    Map<String, dynamic> body,
+    IkunOperation operation,
+    Map<String, dynamic> arguments,
     String card,
   ) async {
     final trimmedCard = card.trim();
@@ -202,8 +188,8 @@ class IkunAppleMusicClient {
     final Map<String, dynamic> result;
     try {
       result = await _post(
-        path: path,
-        body: {'source': 'am', ...body, 'authst': trimmedCard},
+        operation: operation,
+        arguments: {...arguments, 'card': trimmedCard},
       );
     } on AppleMusicException {
       rethrow;
@@ -245,9 +231,7 @@ class IkunAppleMusicClient {
                 QualityOption(
                   type: quality,
                   size: sizeFormat(
-                    entry.value is Map
-                        ? entry.value['filesize']
-                        : entry.value,
+                    entry.value is Map ? entry.value['filesize'] : entry.value,
                   ),
                 ),
       ];

@@ -18,6 +18,8 @@ extension PlayerControllerTransport on PlayerController {
     }
 
     final token = Object();
+    _preloader?.clear();
+    _invalidateSource = null;
     _invalidateGrooveShift();
     _cancelNetworkResume();
     _requestToken = token;

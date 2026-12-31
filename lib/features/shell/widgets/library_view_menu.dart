@@ -48,9 +48,9 @@ class LibraryViewMenu extends ConsumerWidget {
       targetBuilder: (open) => Semantics(
         button: true,
         hint: '切换歌单视图',
-        child: TextButton(
+        child: prism.TextButton(
           onPressed: open,
-          style: TextButton.styleFrom(
+          style: prism.ButtonStyle.from(
             foregroundColor: scheme.onSurface,
             padding: const EdgeInsets.fromLTRB(2, 4, 0, 4),
           ),

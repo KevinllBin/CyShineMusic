@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/icons/icons.dart' show AppGlyphs;
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/enums.dart';
 import '../../../core/models/leaderboard_info.dart';
@@ -39,13 +41,18 @@ class LeaderboardSpotlight extends ConsumerWidget {
                   ),
                 ),
               ),
-              TextButton.icon(
+              prism.TextButton(
                 key: ValueKey('leaderboard-all-${source.code}'),
                 onPressed: () =>
                     context.push('/discover/leaderboards/${source.code}'),
-                label: const Text('查看全部'),
-                icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                iconAlignment: IconAlignment.end,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    Text('查看全部'),
+                    Icon(Icons.arrow_forward_rounded, size: 17),
+                  ],
+                ),
               ),
             ],
           ),
@@ -363,10 +370,10 @@ class _SpotlightError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: FilledButton.tonalIcon(
+      child: prism.TonalButton(
         onPressed: onRetry,
-        icon: const Icon(Icons.refresh_rounded),
-        label: const Text('重新加载排行榜'),
+        glyph: AppGlyphs.refresh,
+        label: '重新加载排行榜',
       ),
     );
   }

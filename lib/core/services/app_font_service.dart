@@ -11,6 +11,7 @@ import 'package:xml/xml.dart';
 
 import '../storage/settings_store.dart';
 import 'desktop_window_service.dart';
+import 'ios_paths.dart';
 
 const _presetKey = 'app_font_preset';
 const _systemFontFamilyKey = 'app_system_font_family';
@@ -192,6 +193,14 @@ Future<List<SystemFontFamily>> loadAndroidSystemFonts({
 Future<List<SystemFontFamily>> loadInstalledSystemFonts() async {
   if (Platform.isWindows) return DesktopWindowService.getSystemFonts();
   if (Platform.isAndroid) return loadAndroidSystemFonts();
+  if (Platform.isIOS) {
+    const channel = MethodChannel('cy_shine_music/ios_fonts');
+    final names = await channel.invokeListMethod<String>('list');
+    return [
+      for (final name in names ?? const <String>[])
+        SystemFontFamily(family: name, displayName: name),
+    ];
+  }
   return const [];
 }
 
@@ -251,7 +260,7 @@ class AppFontSettingsNotifier extends Notifier<AppFontSettings> {
     final preset = AppFontPreset.fromCode(_prefs.getString(_presetKey));
     final systemFamily = _prefs.getString(_systemFontFamilyKey);
     final systemName = _prefs.getString(_systemFontNameKey);
-    final customPath = _prefs.getString(_customFontPathKey);
+    final customPath = IosPaths.restore(_prefs.getString(_customFontPathKey));
     final customFamily = _prefs.getString(_customFontFamilyKey);
     final customName = _prefs.getString(_customFontNameKey);
 
@@ -289,7 +298,7 @@ class AppFontSettingsNotifier extends Notifier<AppFontSettings> {
       }
       return;
     }
-    final path = prefs.getString(_customFontPathKey);
+    final path = IosPaths.restore(prefs.getString(_customFontPathKey));
     final family = prefs.getString(_customFontFamilyKey);
     if (path == null || family == null || !await File(path).exists()) {
       if (preset == AppFontPreset.custom || path != null || family != null) {

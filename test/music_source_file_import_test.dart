@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fake_music_source_engine.dart';
@@ -181,7 +182,9 @@ void main() {
       expect(container.read(shellToolbarVisibleProvider), isTrue);
       expect(
         tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '本地导入'))
+            .widget<prism.FilledButton>(
+              find.widgetWithText(prism.FilledButton, '本地导入'),
+            )
             .onPressed,
         isNotNull,
       );

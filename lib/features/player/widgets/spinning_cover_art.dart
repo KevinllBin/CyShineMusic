@@ -106,18 +106,19 @@ class _SpinningCoverArtState extends ConsumerState<SpinningCoverArt>
             ? const AlwaysStoppedAnimation<double>(0)
             : PlayerTransitionScope.maybeOf(context)?.rotation ??
                   _rotationController,
-        child: Container(
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            shape: square ? BoxShape.rectangle : BoxShape.circle,
-            borderRadius: square
-                ? BorderRadius.circular(widget.size * kSquareCoverRadiusFactor)
-                : null,
-            boxShadow: widget.boxShadow,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: RepaintBoundary(
+        // Keep the clip and the blurred shadow in the reusable artwork layer.
+        child: RepaintBoundary(
+          child: Container(
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              shape: square ? BoxShape.rectangle : BoxShape.circle,
+              borderRadius: square
+                  ? BorderRadius.circular(widget.size * kSquareCoverRadiusFactor)
+                  : null,
+              boxShadow: widget.boxShadow,
+            ),
+            clipBehavior: Clip.antiAlias,
             child: widget.blurSigma > 0
                 ? ImageFiltered(
                     imageFilter: ImageFilter.blur(

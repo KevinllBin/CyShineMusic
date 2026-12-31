@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/services/embedded_audio_tags.dart';
+import '../../core/services/ios_paths.dart';
 import '../../core/services/m4a_codec_detector.dart';
 import '../../core/services/storage_location.dart';
 
@@ -133,7 +134,7 @@ class LocalSongFileSnapshot {
   factory LocalSongFileSnapshot.fromJson(Map<String, dynamic> json) {
     final tags = json['tags'];
     return LocalSongFileSnapshot(
-      path: json['path'] as String? ?? '',
+      path: IosPaths.restore(json['path'] as String?) ?? '',
       fileName: json['fileName'] as String? ?? '',
       extension: json['extension'] as String? ?? '',
       createdAt:
@@ -143,7 +144,7 @@ class LocalSongFileSnapshot {
           DateTime.tryParse(json['modifiedAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
-      directory: json['directory'] as String?,
+      directory: IosPaths.restore(json['directory'] as String?),
       contentUri: json['contentUri'] as String?,
       aliases:
           (json['aliases'] as List?)?.whereType<String>().toList() ?? const [],
@@ -266,7 +267,7 @@ class LocalSongScanSnapshot {
 List<String> normalizeScanDirectories(List<String> values) =>
     List.unmodifiable({
       for (final value in values)
-        if (value.trim().isNotEmpty) normalizeStorageLocation(value),
+        if (value.trim().isNotEmpty) normalizeStorageLocation(IosPaths.restore(value)!),
     });
 
 String localSongPathKey(String path) {

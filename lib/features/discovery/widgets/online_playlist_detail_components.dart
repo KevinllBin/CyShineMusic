@@ -131,6 +131,7 @@ class OnlinePlaylistDetailError extends StatelessWidget {
         );
     final detailLabel = '${kind.label}详情';
     final title = item?.name ?? detailLabel;
+    final colors = Theme.of(context).colorScheme;
     final errorContent = Center(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -146,7 +147,11 @@ class OnlinePlaylistDetailError extends StatelessWidget {
             const SizedBox(height: 14),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 14),
-            IconButton.filledTonal(
+            prism.IconButton.filled(
+              style: prism.ButtonStyle.from(
+                backgroundColor: colors.secondaryContainer,
+                foregroundColor: colors.onSecondaryContainer,
+              ),
               tooltip: '重试',
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded),
@@ -302,10 +307,10 @@ class OnlinePlaylistTracksHeading extends StatelessWidget {
                   ),
                 ),
                 if (onBatch != null)
-                  IconButton(
+                  prism.IconButton(
                     tooltip: '批量操作',
                     onPressed: onBatch,
-                    style: IconButton.styleFrom(
+                    style: prism.ButtonStyle.from(
                       foregroundColor: Theme.of(
                         context,
                       ).colorScheme.onSurfaceVariant,
@@ -380,7 +385,11 @@ class OnlinePlaylistLoadMoreError extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filledTonal(
+              prism.IconButton.filled(
+                style: prism.ButtonStyle.from(
+                  backgroundColor: scheme.secondaryContainer,
+                  foregroundColor: scheme.onSecondaryContainer,
+                ),
                 tooltip: '重试',
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded),

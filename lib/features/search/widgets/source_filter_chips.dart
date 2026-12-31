@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -14,12 +13,16 @@ class SourceFilterChips extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = ref.watch(searchControllerProvider).source;
-    final settings = ref.watch(settingsProvider);
+    final selected = ref.watch(
+      searchControllerProvider.select((s) => s.source),
+    );
+    final order = ref.watch(
+      settingsProvider.select((s) => s.discoverySourceOrder),
+    );
     final enabled = ref.watch(effectiveSearchSourcesProvider);
     final sources = [
       MusicSource.all,
-      ...{...settings.discoverySourceOrder, ...enabled}.where(enabled.contains),
+      ...{...order, ...enabled}.where(enabled.contains),
     ];
     final selectedIndex = sources.indexOf(selected);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -125,7 +128,7 @@ class _SourceSlidingIndicator extends StatelessWidget {
   }
 }
 
-class _SourceChip extends StatefulWidget {
+class _SourceChip extends StatelessWidget {
   const _SourceChip({
     super.key,
     required this.source,
@@ -138,93 +141,41 @@ class _SourceChip extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_SourceChip> createState() => _SourceChipState();
-}
-
-class _SourceChipState extends State<_SourceChip>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _scale;
-
-  @override
-  void initState() {
-    super.initState();
-    _scale = AnimationController.unbounded(vsync: this, value: 1);
-  }
-
-  @override
-  void dispose() {
-    _scale.dispose();
-    super.dispose();
-  }
-
-  void _springTo(double target) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _scale.value = target;
-      return;
-    }
-    _scale.animateWith(
-      SpringSimulation(AppMotion.expressiveSpring, _scale.value, target, 0),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final duration = reduceMotion ? Duration.zero : AppMotion.medium;
-    final foreground = widget.selected
+    final foreground = selected
         ? scheme.onSecondaryContainer
         : scheme.onSurfaceVariant;
 
     return SizedBox.expand(
       child: Semantics(
-        button: true,
-        selected: widget.selected,
-        label: '${widget.source.label}音乐来源',
-        excludeSemantics: true,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(13),
-          clipBehavior: Clip.antiAlias,
-          child: AnimatedBuilder(
-            animation: _scale,
-            builder: (context, child) =>
-                Transform.scale(scale: _scale.value, child: child),
-            child: InkWell(
-              onTap: widget.onTap,
-              onHighlightChanged: (highlighted) =>
-                  _springTo(highlighted ? 0.94 : 1),
-              borderRadius: BorderRadius.circular(13),
-              overlayColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.pressed)) {
-                  return scheme.primary.withValues(alpha: 0.12);
-                }
-                if (states.contains(WidgetState.hovered) ||
-                    states.contains(WidgetState.focused)) {
-                  return scheme.primary.withValues(alpha: 0.08);
-                }
-                return null;
-              }),
-              child: AnimatedDefaultTextStyle(
-                duration: duration,
-                curve: AppMotion.emphasized,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 12,
-                  fontWeight: widget.selected
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                  height: 1,
-                  letterSpacing: 0,
-                ),
-                child: Center(
-                  child: Text(
-                    widget.source.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.fade,
-                    softWrap: false,
-                  ),
-                ),
+        selected: selected,
+        child: prism.ElasticPress(
+          child: prism.TextButton(
+            onPressed: onTap,
+            style: const prism.ButtonStyle(
+              minimumSize: Size.zero,
+              padding: EdgeInsets.zero,
+              tapTargetSize: prism.TapTargetSize.shrinkWrap,
+            ),
+            child: AnimatedDefaultTextStyle(
+              duration: duration,
+              curve: AppMotion.emphasized,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                height: 1,
+                letterSpacing: 0,
+              ),
+              child: Text(
+                source.label,
+                semanticsLabel: '${source.label}音乐来源',
+                maxLines: 1,
+                overflow: TextOverflow.fade,
+                softWrap: false,
               ),
             ),
           ),

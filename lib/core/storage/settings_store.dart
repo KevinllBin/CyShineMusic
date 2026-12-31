@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/desktop_window_service.dart';
+import '../services/ios_paths.dart';
 import '../services/storage_location.dart';
 import '../services/saf_storage.dart';
 import '../api/dio_factory.dart';
@@ -29,8 +30,9 @@ bool get _usesWindowsDefaultDirectories =>
 
 /// Synchronous platform default download directory:
 /// Windows uses the user's Music library (`FOLDERID_Music` when resolved, or
-/// `%USERPROFILE%\Music`), while mobile platforms keep [kDefaultDownloadDir].
+/// `%USERPROFILE%\Music`). iOS resolves its sandbox before providers start.
 String defaultDownloadDir() {
+  if (Platform.isIOS && IosPaths.music != null) return IosPaths.music!;
   if (!_usesWindowsDefaultDirectories) return kDefaultDownloadDir;
   final cached = DesktopWindowService.cachedMusicDirectory?.trim();
   if (cached != null && cached.isNotEmpty) {
@@ -43,6 +45,7 @@ String defaultDownloadDir() {
 /// `FOLDERID_Music` known folder when available so user-relocated Music
 /// folders are respected.
 Future<String> resolveDefaultDownloadDir() async {
+  if (Platform.isIOS) return defaultDownloadDir();
   if (!_usesWindowsDefaultDirectories) return kDefaultDownloadDir;
   final resolved = await DesktopWindowService.getMusicDirectory();
   if (resolved != null && resolved.trim().isNotEmpty) {
@@ -142,9 +145,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
       unawaited(_prefs.remove(_kLegacyBaseUrlKey));
     }
     final fallbackDownloadDir = defaultDownloadDir();
-    final storedDownloadDir = _prefs.getString(_kDownloadDirKey);
+    final storedDownloadDir = IosPaths.restore(_prefs.getString(_kDownloadDirKey));
     final isStaleAndroidDefault =
-        _usesWindowsDefaultDirectories &&
+        (_usesWindowsDefaultDirectories || Platform.isIOS) &&
         fallbackDownloadDir != kDefaultDownloadDir &&
         storedDownloadDir != null &&
         normalizeStorageLocation(storedDownloadDir) == kDefaultDownloadDir;
@@ -194,7 +197,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _prefs.getStringList(_kLocalMusicDirsKey) ??
         [_prefs.getString(_kLocalMusicDirKey) ?? downloadDir];
     final shouldMigrateLocalDirs =
-        _usesWindowsDefaultDirectories &&
+        (_usesWindowsDefaultDirectories || Platform.isIOS) &&
         fallbackDownloadDir != kDefaultDownloadDir &&
         storedLocalDirs.length == 1 &&
         normalizeStorageLocation(storedLocalDirs.first) == kDefaultDownloadDir;
@@ -375,7 +378,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     for (final value in values) {
       final trimmed = value.trim();
       if (trimmed.isEmpty) continue;
-      final directory = normalizeStorageLocation(trimmed);
+      final directory = normalizeStorageLocation(IosPaths.restore(trimmed)!);
       if (directories.any((existing) => existing == directory)) {
         continue;
       }
@@ -606,8 +609,19 @@ class SettingsNotifier extends Notifier<AppSettings> {
       SettingsBackupCodec.exportForBackup(state);
 
   /// Parses a versioned settings backup without modifying persisted state.
-  AppSettings parseBackup(Object? value) =>
-      SettingsBackupCodec.parseBackup(value, current: state);
+  AppSettings parseBackup(Object? value) {
+    final next = SettingsBackupCodec.parseBackup(value, current: state);
+    if (!Platform.isIOS) return next;
+    // A backup cannot grant permission to an Android or another device's path.
+    final download = IosPaths.restore(next.downloadDir)!;
+    final local = _normalizeLocalMusicDirs(
+      next.localMusicDirs, fallback: download,
+    ).where(IosPaths.canRestoreFolder).toList();
+    return next.copyWith(
+      downloadDir: IosPaths.canRestoreFolder(download) ? download : state.downloadDir,
+      localMusicDirs: local.isEmpty ? state.localMusicDirs : local,
+    );
+  }
 
   Future<void> applyFromBackup(Object? value) async {
     final next = parseBackup(value);

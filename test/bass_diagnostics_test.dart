@@ -51,6 +51,35 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test(
+    'iOS playback accepts integer flags in replies and network events',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        if (call.method != 'load' && call.method != 'play') return {};
+        return {
+          ...snapshot('remote-1', 1, 0),
+          'networkAvailable': 1,
+          'playing': call.method == 'play' ? 1 : 0,
+        };
+      });
+
+      final duration = await player.load(
+        Uri.parse('https://example.invalid/a.flac'),
+      );
+      expect(duration, const Duration(minutes: 3));
+      expect(player.playing, isFalse);
+      expect(player.networkAvailable, isTrue);
+      await player.play();
+      expect(player.playing, isTrue);
+      await emit({'event': 'network', 'available': 0});
+      expect(player.networkUsable, isFalse);
+      await emit({...snapshot('remote-1', 2, 1000), 'networkAvailable': 1});
+      expect(player.networkUsable, isTrue);
+      expect(player.playing, isFalse);
+    },
+  );
+
   test('network state follows native events and snapshots', () async {
     await player.initialize();
     final flips = <bool>[];

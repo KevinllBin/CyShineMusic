@@ -20,6 +20,7 @@ import 'package:cy_shine_music/core/music_sources/music_source_runtime.dart';
 import 'package:cy_shine_music/core/music_sources/music_url_resolver.dart';
 import 'package:cy_shine_music/core/services/app_logger.dart';
 import 'package:cy_shine_music/core/services/log_category.dart';
+import 'package:cy_shine_music/core/services/m4a_frame_guard.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
@@ -33,6 +34,90 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  group('next track preparation', () {
+    Future<_Harness> start() async {
+      final h = await _Harness.create(loadFailures: 0);
+      addTearDown(h.dispose);
+      final queue = _remoteQueue(3);
+      await h.controller.playFromPlaylistQueue(queue.first, queue);
+      h.audio.emitPlaybackState(bass.BassProcessingState.ready);
+      return h;
+    }
+
+    test(
+      'prepares once at 15s, transfers the lease without a second resolve',
+      () async {
+        final h = await start();
+        h.audio.emitPosition(const Duration(seconds: 164));
+        expect(h.resolver.highestQualityRequests, ['song-0']);
+        h.audio.emitPosition(const Duration(seconds: 165));
+        h.audio.emitPosition(const Duration(seconds: 166));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        expect(h.resolver.warmed, ['song-1']);
+        expect(h.audio.loadedUris, hasLength(1));
+        expect(h.container.read(playerControllerProvider).queueIndex, 0);
+        h.audio.emitPlaybackState(bass.BassProcessingState.completed);
+        await _waitUntil(() => h.audio.loadedUris.length == 2);
+        expect(h.resolver.requestedQualities, hasLength(2));
+        expect(h.container.read(playerControllerProvider).queueIndex, 1);
+        expect(h.resolver.released, isEmpty);
+      },
+    );
+
+    test(
+      'queue edits release the old candidate and predict the replacement',
+      () async {
+        final h = await start();
+        h.audio.emitPosition(const Duration(seconds: 170));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        final entries = h.container.read(playerControllerProvider).queue;
+        await h.controller.enqueueNext(entries[2]);
+        await _waitUntil(() => h.resolver.warmed.length == 2);
+        expect(h.resolver.warmed, ['song-1', 'song-2']);
+        expect(h.resolver.released, ['song-1']);
+        h.audio.emitPosition(const Duration(seconds: 10));
+        await _waitUntil(() => h.resolver.released.length == 2);
+        expect(h.resolver.released.last, 'song-2');
+      },
+    );
+
+    test(
+      'repeat-one and a failed preload never change current playback',
+      () async {
+        final h = await start();
+        h.controller.setPlaybackMode(PlayerPlaybackMode.repeatOne);
+        h.audio.emitPosition(const Duration(seconds: 170));
+        expect(h.resolver.requestedQualities, hasLength(1));
+        h.resolver.resolveError = Exception('unavailable');
+        h.controller.setPlaybackMode(PlayerPlaybackMode.shuffle);
+        await _waitUntil(() => h.resolver.requestedQualities.length == 2);
+        expect(h.audio.loadedUris, hasLength(1));
+        expect(h.container.read(playerControllerProvider).error, isNull);
+        h.resolver.resolveError = null;
+        await h.controller.playNext();
+        expect(h.audio.loadedUris, hasLength(2));
+      },
+    );
+
+    test(
+      'a quality change cancels pending work, with no stale lease',
+      () async {
+        final h = await start();
+        final gate = Completer<Quality>();
+        h.resolver.highestQualityResponses['song-1'] = gate;
+        h.audio.emitPosition(const Duration(seconds: 170));
+        await h.container
+            .read(settingsProvider.notifier)
+            .setOnlinePlaybackQuality(OnlinePlaybackQuality.high);
+        gate.complete(Quality.flac);
+        h.audio.emitPosition(const Duration(seconds: 171));
+        await _waitUntil(() => h.resolver.warmed.isNotEmpty);
+        expect(h.resolver.warmed, ['song-1']);
+        expect(h.resolver.requestedQualities, isNot(contains(Quality.flac)));
+      },
+    );
   });
 
   group('online quality preference', () {
@@ -821,6 +906,44 @@ void main() {
       expect(state.error, contains('音频输出设备不可用'));
     },
   );
+
+  test(
+    'late corrupt audio resumes only the current track at its position',
+    () async {
+      final harness = await _Harness.create(loadFailures: 0);
+      addTearDown(harness.dispose);
+      final stale = Completer<Exception>();
+      final active = Completer<Exception>();
+      final queue = _remoteQueue(3);
+      harness.resolver.nextFailure = stale.future;
+      await harness.controller.playFromHistoryQueue(queue.first, queue);
+      harness.resolver.nextFailure = active.future;
+      await harness.controller.playQueueItem(1);
+      harness.audio.emitPosition(const Duration(seconds: 15));
+      stale.complete(const InvalidAudioFrames('alac', 1, 1));
+      await Future<void>.delayed(Duration.zero);
+      expect(harness.audio.loadedUris, hasLength(2));
+      active.complete(const InvalidAudioFrames('alac', 1, 0));
+      await _waitUntil(() => harness.audio.playCount == 3);
+      expect(harness.audio.seekPositions.last, const Duration(seconds: 15));
+      expect(harness.container.read(playerControllerProvider).queueIndex, 1);
+      expect(harness.resolver.attemptedIds, ['first', 'first', 'second']);
+    },
+  );
+
+  test('corrupt audio pauses on the selected song after fallback', () async {
+    final harness = await _Harness.create(loadFailures: 0);
+    addTearDown(harness.dispose);
+    harness.resolver.resolveError = const InvalidAudioFrames('alac', 5, 0);
+    final queue = _remoteQueue(3);
+    await harness.controller.playFromHistoryQueue(queue.first, queue);
+    final state = harness.container.read(playerControllerProvider);
+    expect(state.queueIndex, 0);
+    expect(state.playing, isFalse);
+    expect(state.error, contains('音频损坏'));
+    expect(harness.audio.hasPendingSourceRetry, isTrue);
+    expect(harness.audio.playCount, 0);
+  });
 
   test(
     'losing the network stays on the song instead of skipping the queue',
@@ -1713,7 +1836,10 @@ class _ScriptedResolver implements MusicUrlResolver {
   final List<MusicSourceRecord> sources;
   final List<String> attemptedIds = [];
   final List<Quality> requestedQualities = [];
+  final List<String> warmed = [];
+  final List<String> released = [];
   final Set<Quality> failingQualities = {};
+  Future<Exception>? nextFailure;
   Object? resolveError;
   Quality highestQuality = Quality.k128;
   final List<String> highestQualityRequests = [];
@@ -1765,7 +1891,11 @@ class _ScriptedResolver implements MusicUrlResolver {
         final url = MusicUrl(
           url: 'https://audio.test/${source.id}.mp3',
           type: quality,
+          warmUp: () async => warmed.add(music.id),
+          release: () async => released.add(music.id),
+          playbackFailure: nextFailure,
         );
+        nextFailure = null;
         final value = await use(source, url);
         return MusicSourceFallbackResult(
           source: source,

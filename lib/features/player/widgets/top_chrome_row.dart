@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../core/ui/music_player_glyphs.dart';
@@ -136,7 +137,7 @@ class _ChromeIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const buttonSize = 48.0;
+    const size = prism.TonalButtonSize.section;
     final scheme = Theme.of(context).colorScheme;
     final countdown = this.countdown;
     final Widget content;
@@ -151,7 +152,7 @@ class _ChromeIconButton extends StatelessWidget {
       );
     } else if (badge) {
       content = SizedBox.square(
-        dimension: buttonSize,
+        dimension: size.button,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -176,22 +177,31 @@ class _ChromeIconButton extends StatelessWidget {
       content = icon;
     }
 
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      style: countdown == null
-          ? IconButton.styleFrom(
-              foregroundColor: playerInk(context),
-              backgroundColor: Colors.white.withValues(alpha: 0.28),
-            )
-          : IconButton.styleFrom(
-              foregroundColor: scheme.onPrimaryContainer,
-              backgroundColor: scheme.primaryContainer,
-              iconSize: 18,
-              fixedSize: const Size(double.infinity, buttonSize),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-            ),
-      icon: content,
+    return prism.TonalButtonTheme(
+      size: size,
+      child: prism.ElasticPress(
+        child: prism.IconButton(
+          onPressed: onPressed,
+          tooltip: tooltip,
+          style: countdown == null
+              ? prism.ButtonStyle.from(
+                  foregroundColor: playerInk(context),
+                  backgroundColor: Colors.white.withValues(alpha: 0.28),
+                )
+              : prism.ButtonStyle.from(
+                  foregroundColor: scheme.onPrimaryContainer,
+                  backgroundColor: scheme.primaryContainer,
+                  iconSize: 18,
+                  fixedSize: Size(double.infinity, size.button),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+          icon: content,
+        ),
+      ),
     );
   }
 }

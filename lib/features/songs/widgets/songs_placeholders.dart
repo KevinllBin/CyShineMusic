@@ -88,10 +88,10 @@ class _SummaryIconButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox.square(
       dimension: 48,
-      child: IconButton(
+      child: prism.IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        style: IconButton.styleFrom(
+        style: prism.ButtonStyle.from(
           minimumSize: const Size.square(48),
           foregroundColor: scheme.onSurfaceVariant,
           disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.34),

@@ -11,6 +11,7 @@ import '../../core/services/app_logger.dart';
 import '../../core/services/artwork_disk_cache.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/embedded_audio_tags.dart';
+import '../../core/services/ios_paths.dart';
 import '../../core/services/local_audio_library_events.dart';
 import '../../core/services/m4a_codec_detector.dart';
 import '../../core/services/permission_service.dart';
@@ -21,6 +22,17 @@ import 'local_song_scan_models.dart';
 import 'local_song_scanner.dart';
 
 export 'local_song_scan_models.dart';
+
+Future<void> refreshIosImports(WidgetRef ref) async {
+  final cache = ref.read(localSongScanCacheProvider);
+  final music = IosPaths.music!;
+  final roots = [...ref.read(settingsProvider).localMusicDirs];
+  if (!roots.any((root) => isFileInScanDirectory(music, root))) {
+    roots.add(music);
+    await ref.read(settingsProvider.notifier).setLocalMusicDirs(roots);
+  }
+  await cache.refresh(directories: roots);
+}
 
 /// A durable library index. Only first import, folder changes and explicit
 /// refresh enumerate storage; downloads and deletions update individual rows.

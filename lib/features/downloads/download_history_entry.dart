@@ -1,5 +1,6 @@
 import '../../core/models/enums.dart';
 import '../../core/models/music_info.dart';
+import '../../core/services/ios_paths.dart';
 
 /// Pure-Dart download-history model, split from download_history_store.dart
 /// (which is re-exported there) so that test/unit_test.dart and
@@ -72,7 +73,7 @@ class DownloadHistoryEntry {
           DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       modifiedAt: DateTime.tryParse(json['modifiedAt'] as String? ?? ''),
-      savedPath: json['savedPath'] as String?,
+      savedPath: IosPaths.restore(json['savedPath'] as String?),
       message: json['message'] as String?,
       picUrl: json['picUrl'] as String?,
       sizeBytes: json['sizeBytes'] as int?,

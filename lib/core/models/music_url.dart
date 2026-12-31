@@ -1,7 +1,15 @@
 import 'enums.dart';
 
 class MusicUrl {
-  const MusicUrl({required this.url, this.type, this.fileName, this.release});
+  const MusicUrl({
+    required this.url,
+    this.type,
+    this.fileName,
+    this.release,
+    this.playbackFailure,
+    this.warmUp,
+    this.invalidate,
+  });
 
   final String url;
   final Quality? type;
@@ -9,6 +17,14 @@ class MusicUrl {
 
   /// Ephemeral stream resources; credentials and callbacks are never serialized.
   final Future<void> Function()? release;
+
+  /// Optional, playback-only hooks. Neither one owns the current track.
+  final Future<void> Function()? warmUp;
+  final Future<void> Function()? invalidate;
+
+  /// The local producer can reject later audio after the player has opened it.
+  /// Completes with a value, never a thrown error, and is scoped to this URL.
+  final Future<Exception>? playbackFailure;
 
   factory MusicUrl.fromJson(Map<String, dynamic> json) => MusicUrl(
     url: (json['url'] as String?) ?? '',

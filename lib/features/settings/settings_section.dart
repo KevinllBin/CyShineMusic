@@ -44,7 +44,8 @@ enum SettingsSection {
   String get displayTitle =>
       this == downloads &&
           !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.windows
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.iOS)
       ? '下载与目录'
       : title;
 

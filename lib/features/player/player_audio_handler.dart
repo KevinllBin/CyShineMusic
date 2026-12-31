@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show FrameTiming;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -151,7 +152,35 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     };
   }
 
+  bool _recordFrames = false;
+
+  void _recordSlowFrames(List<FrameTiming> frames) {
+    if (frames.isEmpty || (!_trackTransitionActive && !playing)) return;
+    final worst = frames.reduce((a, b) => a.totalSpan > b.totalSpan ? a : b);
+    if (worst.totalSpan.inMilliseconds < 40) return;
+    unawaited(
+      AppLogger.write(
+        'player-frames',
+        'loading=$_trackTransitionActive positionMs=${position.inMilliseconds} '
+            'totalMs=${worst.totalSpan.inMilliseconds} '
+            'vsyncDelayMs=${worst.vsyncOverhead.inMilliseconds} '
+            'buildMs=${worst.buildDuration.inMilliseconds} '
+            'rasterMs=${worst.rasterDuration.inMilliseconds}',
+      ),
+    );
+  }
+
   void _syncDiagnosticRecording() {
+    final traceFrames =
+        Platform.isAndroid && AppLogger.isRecording(AppLogCategory.playback);
+    if (_recordFrames != traceFrames) {
+      _recordFrames = traceFrames;
+      if (traceFrames) {
+        SchedulerBinding.instance.addTimingsCallback(_recordSlowFrames);
+      } else {
+        SchedulerBinding.instance.removeTimingsCallback(_recordSlowFrames);
+      }
+    }
     unawaited(
       _player
           .setDiagnosticRecording(
@@ -838,6 +867,10 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> disposeHandler() async {
     AppLogger.recordingCategories.removeListener(_syncDiagnosticRecording);
+    if (_recordFrames) {
+      SchedulerBinding.instance.removeTimingsCallback(_recordSlowFrames);
+      _recordFrames = false;
+    }
     await _playbackSubscription?.cancel();
     await _diagnosticSubscription?.cancel();
     await _durationSubscription?.cancel();

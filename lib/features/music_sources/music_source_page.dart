@@ -458,9 +458,9 @@ class _ImportToolbar extends StatelessWidget {
           const SizedBox(width: 12),
           SizedBox(
             height: 38,
-            child: FilledButton.icon(
+            child: prism.FilledButton.icon(
               onPressed: busy ? null : onFile,
-              style: FilledButton.styleFrom(
+              style: prism.ButtonStyle.from(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
               icon: const Icon(Icons.file_open_rounded, size: 18),
@@ -470,9 +470,9 @@ class _ImportToolbar extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             height: 38,
-            child: OutlinedButton.icon(
+            child: prism.OutlinedButton.icon(
               onPressed: busy ? null : onUrl,
-              style: OutlinedButton.styleFrom(
+              style: prism.ButtonStyle.from(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
               icon: const Icon(Icons.link_rounded, size: 18),
@@ -488,7 +488,7 @@ class _ImportToolbar extends StatelessWidget {
         Expanded(
           child: SizedBox(
             height: 44,
-            child: FilledButton.icon(
+            child: prism.FilledButton.icon(
               onPressed: busy ? null : onFile,
               icon: const Icon(Icons.file_open_rounded, size: 20),
               label: const Text('本地导入'),
@@ -499,7 +499,7 @@ class _ImportToolbar extends StatelessWidget {
         Expanded(
           child: SizedBox(
             height: 44,
-            child: OutlinedButton.icon(
+            child: prism.OutlinedButton.icon(
               onPressed: busy ? null : onUrl,
               icon: const Icon(Icons.link_rounded, size: 20),
               label: const Text('URL 导入'),

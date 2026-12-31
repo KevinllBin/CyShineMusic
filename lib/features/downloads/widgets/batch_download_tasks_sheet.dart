@@ -25,7 +25,11 @@ class BatchDownloadTasksButton extends ConsumerWidget {
     final count = ref.watch(
       batchDownloadProvider.select((tasks) => tasks.length),
     );
-    return FilledButton.tonalIcon(
+    return prism.FilledButton.icon(
+      style: prism.ButtonStyle.from(
+        backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+        foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+      ),
       onPressed: () => showBatchDownloadTasksSheet(context),
       icon: const Icon(Icons.playlist_add_check_rounded, size: 20),
       label: Text(count == 0 ? '全部任务' : '全部任务 · $count'),
@@ -169,19 +173,19 @@ class _BatchTaskCard extends ConsumerWidget {
             runSpacing: 4,
             alignment: WrapAlignment.end,
             children: [
-              TextButton.icon(
+              prism.TextButton.icon(
                 onPressed: () => _remove(context, controller),
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
                 label: const Text('删除任务'),
               ),
               if (!task.isRunning && task.failedCount > 0)
-                TextButton.icon(
+                prism.TextButton.icon(
                   onPressed: () => controller.retryFailed(task.id),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('重试失败'),
                 ),
               if (task.hasPending)
-                FilledButton.icon(
+                prism.FilledButton.icon(
                   onPressed: () => task.isRunning
                       ? controller.pause(task.id)
                       : controller.resume(task.id),

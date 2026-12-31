@@ -117,7 +117,7 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                            child: FilledButton.icon(
+                            child: prism.FilledButton.icon(
                               key: const ValueKey('webdav-connect-button'),
                               onPressed: _initialized && !busy
                                   ? _connect
@@ -145,13 +145,13 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
                               spacing: 12,
                               runSpacing: 10,
                               children: [
-                                FilledButton.icon(
+                                prism.FilledButton.icon(
                                   key: const ValueKey('webdav-sync-now-button'),
                                   onPressed: busy ? null : _syncNow,
                                   icon: const Icon(Icons.sync_rounded),
                                   label: const Text('立即同步'),
                                 ),
-                                OutlinedButton.icon(
+                                prism.OutlinedButton.icon(
                                   key: const ValueKey('webdav-unlink-button'),
                                   onPressed: busy ? null : _unlink,
                                   icon: const Icon(Icons.link_off_rounded),

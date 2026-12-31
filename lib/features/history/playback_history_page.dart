@@ -218,12 +218,14 @@ class _PlaybackHistoryPageState extends ConsumerState<PlaybackHistoryPage> {
                           ),
                         ),
                         const Spacer(),
-                        FilledButton.tonalIcon(
+                        prism.FilledButton.icon(
                           key: const ValueKey('history-play-all-button'),
                           onPressed: playableSongs.isEmpty
                               ? null
                               : () => unawaited(_playAll(playableSongs)),
-                          style: FilledButton.styleFrom(
+                          style: prism.ButtonStyle.from(
+                            backgroundColor: scheme.secondaryContainer,
+                            foregroundColor: scheme.onSecondaryContainer,
                             minimumSize: const Size(0, 34),
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             textStyle: const TextStyle(

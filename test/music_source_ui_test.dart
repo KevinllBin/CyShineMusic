@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cy_shine_music/core/models/enums.dart';
@@ -76,13 +77,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(SliverAppBar), findsNothing);
-      expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-      expect(find.byTooltip('返回上一页').hitTestable(), findsOneWidget);
-      final localImport = find.widgetWithText(FilledButton, '本地导入');
-      final buttonTheme = FilledButtonTheme.of(
-        tester.element(localImport),
-      ).style;
-      expect(buttonTheme?.shape?.resolve({}), isA<StadiumBorder>());
+      expect(
+        find.ancestor(
+          of: find.byTooltip('返回上一页').hitTestable(),
+          matching: find.byType(prism.IconButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(prism.FilledButton, '本地导入'), findsOneWidget);
 
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _pumpUi(tester);
@@ -140,7 +142,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       await tester.pump(const Duration(milliseconds: 700));
 
-      await tester.tap(find.widgetWithText(OutlinedButton, 'URL 导入'));
+      await tester.tap(find.widgetWithText(prism.OutlinedButton, 'URL 导入'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(EditableText),

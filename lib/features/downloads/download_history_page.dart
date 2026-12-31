@@ -314,7 +314,7 @@ class _SectionHeader extends StatelessWidget {
         ),
         const Spacer(),
         if (actionLabel != null)
-          TextButton(onPressed: onAction, child: Text(actionLabel!)),
+          prism.TextButton(onPressed: onAction, child: Text(actionLabel!)),
       ],
     );
   }
@@ -629,7 +629,7 @@ class _HistoryTileContent extends StatelessWidget {
               ),
               if (onRemove != null) ...[
                 const SizedBox(width: 4),
-                IconButton(
+                prism.IconButton(
                   tooltip: '删除',
                   onPressed: onRemove,
                   icon: Icon(
@@ -640,14 +640,14 @@ class _HistoryTileContent extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 6),
-              FilledButton(
+              prism.IconButton.filled(
                 onPressed: entry.isCompleted ? onPlay : null,
-                style: FilledButton.styleFrom(
+                style: prism.ButtonStyle.from(
                   fixedSize: const Size(44, 44),
                   shape: const CircleBorder(),
                   padding: EdgeInsets.zero,
                 ),
-                child: Icon(
+                icon: Icon(
                   entry.isCompleted
                       ? Icons.play_arrow_rounded
                       : Icons.error_outline_rounded,

@@ -219,6 +219,27 @@ List<Mp4Box> findMp4Boxes(
   return result;
 }
 
+/// For flat audio tracks whose chunk table references only description 1.
+/// BASSALAC 2.4.1 rejects redundant entries even when their bytes are identical.
+Uint8List singleChunkAudioDescription(Uint8List data, Mp4Box stsd) {
+  final original = Uint8List.sublistView(data, stsd.start, stsd.end);
+  final count = readU32(data, stsd.body + 4, stsd.end);
+  if (count < 2) return original;
+  final first = readMp4Box(data, stsd.body + 8, stsd.end);
+  if (first.type != 'alac' || first.size * count != stsd.end - first.start) {
+    return original;
+  }
+  final entry = Uint8List.sublistView(data, first.start, first.end);
+  for (var pos = first.end; pos < stsd.end; pos += first.size) {
+    if (!bytesEqual(data, pos, entry, first.size)) return original;
+  }
+  return makeMp4Box('stsd', [
+    Uint8List.sublistView(data, stsd.body, stsd.body + 4),
+    u32Bytes(1),
+    entry,
+  ]);
+}
+
 Uint8List concatBytes(List<Uint8List> parts) {
   var total = 0;
   for (final part in parts) {

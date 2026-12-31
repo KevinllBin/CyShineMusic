@@ -439,8 +439,10 @@ class BassPlayer {
       _windowsBackend = backend;
       return info;
     }
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      throw UnsupportedError('BASS playback is available on Android and Windows only');
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      throw UnsupportedError('BASS playback requires Android, iOS or Windows');
     }
     _eventSubscription ??= _events.receiveBroadcastStream().listen(
       _handleEvent,
@@ -532,7 +534,7 @@ class BassPlayer {
         _clock.elapsed + const Duration(milliseconds: 800);
     final windows = _windowsBackend;
     if (windows != null) {
-      windows.seek(position);
+      await windows.seek(position);
       return;
     }
     _updateFromMap(
@@ -665,7 +667,7 @@ class BassPlayer {
     }
     if (map['event'] == 'network') {
       _updateNetwork(
-        available: map['available'] as bool?,
+        available: _nativeFlag(map['available']),
         error: _networkError,
       );
       return;
@@ -691,6 +693,14 @@ class BassPlayer {
     _errorController.add(exception);
   }
 
+  // The original iOS bridge boxed C comparison results as integers.
+  static bool? _nativeFlag(Object? value) => switch (value) {
+    bool flag => flag,
+    1 => true,
+    0 => false,
+    _ => null,
+  };
+
   void _updateNetwork({required bool? available, required String? error}) {
     final wasUsable = networkUsable;
     _networkAvailable = available ?? _networkAvailable;
@@ -704,7 +714,7 @@ class BassPlayer {
   }) {
     if (_disposed || !map.containsKey('processingState')) return;
     _updateNetwork(
-      available: map['networkAvailable'] as bool?,
+      available: _nativeFlag(map['networkAvailable']),
       error: map['networkError']?.toString(),
     );
     final processingState = _processingState(
@@ -775,7 +785,7 @@ class BassPlayer {
       position = previousDuration;
     }
     final next = BassPlaybackSnapshot(
-      playing: map['playing'] as bool? ?? false,
+      playing: _nativeFlag(map['playing']) ?? false,
       processingState: processingState,
       position: position,
       bufferedPosition: _duration(map['bufferedPositionMs']) ?? Duration.zero,

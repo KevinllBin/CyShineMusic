@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/app_info.dart';
 import '../../core/api/dio_factory.dart';
@@ -21,6 +22,7 @@ import '../../core/services/saf_storage.dart';
 import '../../core/services/storage_location.dart';
 import '../../core/services/app_icon_service.dart';
 import '../../core/services/desktop_window_service.dart';
+import '../../core/storage/ikun_card_store.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
@@ -62,6 +64,7 @@ class SettingsPage extends ConsumerWidget {
       return const DesktopShortcutSettings();
     }
     final isWindows = _isWindowsPlatform;
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
     final settings = ref.watch(settingsProvider);
     final sourceState = section == SettingsSection.network
         ? ref.watch(musicSourceControllerProvider)
@@ -88,6 +91,13 @@ class SettingsPage extends ConsumerWidget {
         : null;
     final baseTheme = Theme.of(context);
     final scheme = baseTheme.colorScheme;
+    final folderButtonStyle = prism.ButtonStyle.from(
+      backgroundColor: scheme.secondaryContainer,
+      foregroundColor: scheme.onSecondaryContainer,
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      shape: const StadiumBorder(),
+    );
 
     return Theme(
       data: baseTheme.copyWith(
@@ -145,7 +155,8 @@ class SettingsPage extends ConsumerWidget {
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/sources',
                               ),
-                              const IkunDirectSettingsAction(),
+                              if (ikunDirectAvailable)
+                                const IkunDirectSettingsAction(),
                               SettingsMenuAction(
                                 key: const ValueKey('apple-music-service-menu'),
                                 menuId: 'apple-music-service-menu',
@@ -156,7 +167,12 @@ class SettingsPage extends ConsumerWidget {
                                       in AppleMusicService.values)
                                     SettingsMenuOption(
                                       id: service.code,
-                                      label: service.label,
+                                      label: service == AppleMusicService.ikun &&
+                                              !ikunDirectAvailable
+                                          ? 'ikun（此版本未包含）'
+                                          : service.label,
+                                      enabled: service != AppleMusicService.ikun ||
+                                          ikunDirectAvailable,
                                       selected:
                                           service == settings.appleMusicService,
                                       onSelected: () => ref
@@ -195,7 +211,7 @@ class SettingsPage extends ConsumerWidget {
                                       ),
                                   ],
                                 ),
-                              if (!isWindows)
+                              if (!isWindows && !isIOS)
                                 SettingsSwitchAction(
                                   key: const ValueKey(
                                     'source-file-picker-setting',
@@ -394,7 +410,7 @@ class SettingsPage extends ConsumerWidget {
                                 SettingsSwitchAction(
                                   key: const ValueKey('groove-shift-setting'),
                                   icon: Icons.auto_awesome_rounded,
-                                  title: '智能过渡',
+                                  title: isIOS ? '本地歌曲淡入淡出' : '智能过渡',
                                   value: settings.grooveShiftEnabled,
                                   onChanged: (value) => ref
                                       .read(settingsProvider.notifier)
@@ -442,7 +458,7 @@ class SettingsPage extends ConsumerWidget {
                               ],
                             ],
                           ),
-                        if (section == SettingsSection.downloads && !isWindows) ...[
+                        if (section == SettingsSection.downloads && !isWindows && !isIOS) ...[
                           const StoragePermissionCard(),
                           const SizedBox(height: 24),
                         ],
@@ -515,7 +531,7 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      prism.FilledButton.icon(
                                         onPressed: () =>
                                             _resetDownloadDir(context, ref),
                                         icon: VariedIcon.varied(
@@ -524,17 +540,10 @@ class SettingsPage extends ConsumerWidget {
                                           weight: 300,
                                         ),
                                         label: const Text('恢复默认'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
+                                        style: folderButtonStyle,
                                       ),
-                                      if (!isWindows)
-                                        FilledButton.tonalIcon(
+                                      if (!isWindows && !isIOS)
+                                        prism.FilledButton.icon(
                                           onPressed: () => _browseDownloadDir(
                                             context,
                                             ref,
@@ -544,14 +553,7 @@ class SettingsPage extends ConsumerWidget {
                                             size: 18,
                                           ),
                                           label: const Text('浏览U盘'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 40),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 10,
-                                            ),
-                                            shape: const StadiumBorder(),
-                                          ),
+                                          style: folderButtonStyle,
                                         ),
                                     ],
                                   ),
@@ -581,7 +583,7 @@ class SettingsPage extends ConsumerWidget {
                                         ),
                                       ),
                                     ),
-                                    IconButton(
+                                    prism.IconButton(
                                       tooltip: '移除扫描文件夹',
                                       onPressed:
                                           settings.localMusicDirs.length > 1
@@ -616,7 +618,7 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      prism.FilledButton.icon(
                                         onPressed: () =>
                                             _resetLocalMusicDir(context, ref),
                                         icon: const Icon(
@@ -624,17 +626,10 @@ class SettingsPage extends ConsumerWidget {
                                           size: 18,
                                         ),
                                         label: const Text('仅扫描下载位置'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
+                                        style: folderButtonStyle,
                                       ),
-                                      if (!isWindows)
-                                        FilledButton.tonalIcon(
+                                      if (!isWindows && !isIOS)
+                                        prism.FilledButton.icon(
                                           onPressed: () => _browseLocalMusicDir(
                                             context,
                                             ref,
@@ -644,14 +639,7 @@ class SettingsPage extends ConsumerWidget {
                                             size: 18,
                                           ),
                                           label: const Text('添加 U 盘文件夹'),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(0, 40),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 10,
-                                            ),
-                                            shape: const StadiumBorder(),
-                                          ),
+                                          style: folderButtonStyle,
                                         ),
                                     ],
                                   ),
@@ -1296,7 +1284,7 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可写或授权已失效，请通过系统选择器重新选择'
-            : _isWindowsPlatform
+            : _isWindowsPlatform || Platform.isIOS
             ? '所选文件夹不可写，请重新选择'
             : '所选文件夹不可写，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,
@@ -1323,7 +1311,7 @@ class SettingsPage extends ConsumerWidget {
         context,
         isContentLocation(path)
             ? '文件夹不可读取或授权已失效，请通过系统选择器重新选择'
-            : _isWindowsPlatform
+            : _isWindowsPlatform || Platform.isIOS
             ? '所选文件夹不可读取，请重新选择'
             : '所选文件夹不可读取，请重新选择，或在「权限、下载与目录」中授予存储权限',
         type: AppToastType.error,

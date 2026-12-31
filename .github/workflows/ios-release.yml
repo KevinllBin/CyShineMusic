@@ -1,0 +1,120 @@
+name: iOS IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ['ios-v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build sideload IPA
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      APP_CHANNEL: main
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Read version and validate release tag
+        run: |
+          version=$(awk '/^version:/ { print $2 }' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "ios-v${version%+*}" ]]; then
+            echo "::error::Expected ios-v${version%+*} for pubspec.yaml $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PACKAGE=CyShineMusic-ios-v$version-${GITHUB_SHA:0:7}-arm64-unsigned" >> "$GITHUB_ENV"
+          xcodebuild -version
+          pod --version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Prepare optional private SDK
+        env:
+          IKUN_SDK_B64: ${{ secrets.IKUN_SDK_B64 }}
+        run: dart tools/prepare_ikun.dart
+
+      - name: Install Flutter dependencies
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+
+      - uses: actions/cache@v4
+        with:
+          path: build/ios-native/*.zip
+          key: ios-bass-${{ hashFiles('tools/prepare_ios.sh') }}
+
+      - name: Prepare BASS and TagLib for iPhone
+        run: bash tools/prepare_ios.sh
+
+      - name: Build unsigned Release app
+        run: flutter build ios --release --no-codesign --no-pub --obfuscate --split-debug-info=build/symbols/ios
+
+      - name: Verify native dependencies and package IPA
+        run: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          frameworks="$app/Frameworks"
+          plutil -lint "$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.cyshine.music
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "${VERSION%+*}"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "${VERSION#*+}"
+          lipo "$app/Runner" -verify_arch arm64
+          for lib in Flutter App bass_player bass bass_fx bassflac bassape bassopus basswv bassdsd audio_service flutter_qjs_next taglib_tagger; do
+            binary="$frameworks/$lib.framework/$lib"
+            test -s "$binary" || { echo "::error::Missing $lib"; exit 1; }
+            lipo "$binary" -verify_arch arm64
+          done
+          for lib in flutter_qjs_next taglib_tagger; do
+            nm -gU "$frameworks/$lib.framework/$lib" > "$RUNNER_TEMP/$lib.exports"
+          done
+          for symbol in jsBeginCall jsNewWebNatives jsCompile jsNativeHeapUsage; do
+            grep -w "_$symbol" "$RUNNER_TEMP/flutter_qjs_next.exports"
+          done
+          for symbol in taglib_read_tags taglib_write_tags taglib_free_read_result taglib_free_write_result; do
+            grep -w "_$symbol" "$RUNNER_TEMP/taglib_tagger.exports"
+          done
+          mkdir -p release-ios/Payload
+          ditto "$app" release-ios/Payload/Runner.app
+          cd release-ios
+          zip -qry "$PACKAGE.ipa" Payload
+          unzip -tq "$PACKAGE.ipa"
+          shasum -a 256 "$PACKAGE.ipa" | tee "$PACKAGE.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            release-ios/*.ipa
+            release-ios/*.sha256
+
+      - name: Attach IPA to draft iOS release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-ios/*.ipa release-ios/*.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-ios/*.ipa release-ios/*.sha256 \
+              --verify-tag --draft --latest=false --title "CyShineMusic iOS ${VERSION%+*}" \
+              --notes "iOS 15+ arm64 侧载包。安装前请用自己的签名工具重新签名。"
+          fi
