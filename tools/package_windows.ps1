@@ -182,6 +182,10 @@ try {
             if (-not (Test-Path -LiteralPath $issScriptPath)) {
                 throw "Inno Setup script not found: $issScriptPath"
             }
+            $chineseLanguagePath = Join-Path $repoRoot 'windows\packaging\ChineseSimplified.isl'
+            if (-not (Test-Path -LiteralPath $chineseLanguagePath)) {
+                throw "Chinese Simplified Inno Setup language file not found: $chineseLanguagePath"
+            }
 
             $setupBaseName = "$bundleBaseName-setup"
             $setupExePath = Join-Path $resolvedOutputDir "$setupBaseName.exe"
